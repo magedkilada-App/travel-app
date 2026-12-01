@@ -55,7 +55,7 @@ async function shareOrDownload(name, type, content) {
 const SETTINGS_KEY = 'travel.settings';
 const settings = Object.assign({ home: 'USD', lastTrip: null, units: 'C' }, (() => { try { return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch { return {}; } })());
 const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-const CURRENCIES = ['USD', 'EUR', 'GBP', 'EGP', 'AED', 'SAR', 'QAR', 'KWD', 'BHD', 'OMR', 'JOD', 'TRY', 'CHF', 'JPY', 'CNY', 'INR', 'CAD', 'AUD', 'THB', 'MAD', 'TND', 'GEL', 'SEK', 'NOK', 'DKK', 'CZK', 'HUF', 'PLN', 'SGD', 'MYR', 'IDR', 'KRW', 'ZAR', 'MXN', 'BRL'];
+const CURRENCIES = ['USD', 'EUR', 'GBP', 'EGP', 'AED', 'SAR', 'QAR', 'KWD', 'BHD', 'OMR', 'JOD', 'TRY', 'CHF', 'JPY', 'CNY', 'INR', 'CAD', 'AUD', 'THB', 'MAD', 'TND', 'GEL', 'SEK', 'NOK', 'DKK', 'CZK', 'HUF', 'PLN', 'SGD', 'MYR', 'IDR', 'KRW', 'ZAR', 'MXN', 'BRL', 'HKD', 'NZD', 'TWD', 'VND', 'PHP', 'LBP', 'RON', 'ISK'];
 const EXP_CATS = [['transport', '🚆', 'Transport'], ['lodging', '🏨', 'Housing'], ['activities', '🎟', 'Activities'], ['food', '🍽', 'Food'], ['shopping', '🛍', 'Shopping'], ['other', '•', 'Other']];
 const EMOJIS = ['✈️', '🏖', '🏔', '🏙', '🗽', '🗼', '🏛', '🕌', '⛪', '🌴', '🎿', '🚢', '🏕', '🎓', '💼', '❤️'];
 const PACK_CATS = ['Clothes', 'Toiletries', 'Electronics', 'Health', 'Documents', 'Other'];
