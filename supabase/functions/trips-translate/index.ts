@@ -59,8 +59,8 @@ Deno.serve(async (req) => {
 
   try {
     const res = await client.beta.messages.create({
-      model: "claude-opus-5-5",
-      max_tokens: 16000,
+      model: "claude-haiku-5-5",
+      max_tokens: 8000,
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
       output_config: {
