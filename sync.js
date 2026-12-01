@@ -174,7 +174,7 @@ const Sync = (() => {
   }
   async function dropTrip(tripId) {
     for (const d of await DB.all('docs')) {
-      if (d.id === tripId || (d.kind === 'file' && d.data.tripId === tripId)) { await DB.del('docs', d.id); await DB.del('blobs', d.id); }
+      if (d.id === tripId || ((d.kind === 'file' || d.kind === 'item') && d.data.tripId === tripId)) { await DB.del('docs', d.id); await DB.del('blobs', d.id); }
     }
   }
   async function pullTrip(c, tripId) {

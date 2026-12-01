@@ -1,9 +1,9 @@
 // Bump VERSION on every change to an app file so devices pick up the update
 // (they show a "new version ready" banner with a Reload button).
-const VERSION = 'trips-v3';
+const VERSION = 'trips-v4';
 const SHELL = [
-  './', 'index.html', 'app.css', 'app.js', 'db.js', 'merge.js', 'sync.js', 'importer.js',
-  'vendor/supabase.js', 'manifest.webmanifest',
+  './', 'index.html', 'app.css', 'app.js', 'sec-money.js', 'sec-docs.js', 'sec-places.js', 'main.js', 'db.js', 'merge.js', 'sync.js', 'importer.js',
+  'vendor/supabase.js', 'vendor/leaflet.js', 'vendor/leaflet.css', 'manifest.webmanifest',
   'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/favicon.png',
 ];
 

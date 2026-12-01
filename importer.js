@@ -113,13 +113,17 @@ const Parse = (() => {
   const TRANSPORT_RE = /\b(flights?|flt|airline|boarding|airport|trains?|rail|taxi|uber|careem|cab|transfer|ferry|boat|bus|coach|car rental|rental car|hertz|avis|sixt|europcar|metro|tram)\b/i;
   const HOUSING_RE = /\b(hotel|airbnb|hostel|resort|apartment|villa|guest ?house|check-?in|check-?out|accommodation|stay(ing)? at)\b/i;
   const FOOD_RE = /\b(restaurant|dinner|lunch|breakfast|brunch|caf[eé]|coffee|bistro|trattoria|osteria|pizzeria|gelato|bakery|table for|food|eat)\b/i;
-  const TODO_RE = /^(pack|bring|buy|to ?do|call|email|book|renew|print|check|remember to|don'?t forget|need to)\b/i;
+  const TODO_RE = /^(to ?do|call|email|book|renew|print|check|remember to|need to)\b/i;
+  const PACK_RE = /^(pack|bring|don'?t forget( to)? (pack|bring))\b/i;
+  const SHOP_RE = /^(buy|get a gift|souvenir|gift for)\b|\b(souvenirs?|gifts? for)\b/i;
 
   // Quick-add: which section does this line most likely belong to?
   // → transport | housing | activities | food | todo | expense | note
   function guess(text) {
     const t = text.trim();
     if (!t) return 'note';
+    if (PACK_RE.test(t)) return 'packing';
+    if (SHOP_RE.test(t)) return 'shopping';
     if (TODO_RE.test(t)) return 'todo';
     const hasConf = !!confCode(t) && /\b(conf|pnr|booking|ref|reservation)/i.test(t);
     if (money(t) && !hasConf) return 'expense';

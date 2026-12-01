@@ -248,3 +248,71 @@ input[type=date], input[type=time] { -webkit-appearance: none; appearance: none;
 .preview-box ul { margin: 4px 0 8px; padding-left: 20px; }
 ol.steps { padding-left: 22px; margin: 6px 0; line-height: 1.5; }
 ol.steps li { margin: 3px 0; }
+
+/* ---------- v3: trip home tiles ---------- */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.tile { background: var(--card); border-radius: var(--r); box-shadow: var(--shadow); padding: 10px 11px; min-height: 76px; display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto 1fr; color: var(--label); }
+.tile:active { background: var(--fill); }
+.tile .ti-i { font-size: 24px; }
+.tile .ti-n { font-size: 13px; color: var(--label2); align-self: start; font-variant-numeric: tabular-nums; }
+.tile .ti-l { grid-column: 1 / -1; align-self: end; font-weight: 600; font-size: 14px; line-height: 1.2; }
+
+/* ---------- notes ---------- */
+.note-card { margin-bottom: 12px; }
+.note-body { padding: 0 16px 12px; font-size: 16px; line-height: 1.45; }
+.note-line { overflow-wrap: anywhere; padding: 1px 0; }
+.note-line.bullet::before { content: "•"; margin-right: 8px; color: var(--label2); }
+.note-line.ck { display: flex; gap: 10px; align-items: center; cursor: pointer; padding: 4px 0; }
+.note-gap { height: 8px; }
+.check.sm { width: 20px; height: 20px; font-size: 12px; }
+.note-line.ck .check.sm:not(:empty) { background: var(--green); border-color: var(--green); }
+.strike { text-decoration: line-through; }
+.chip.small { padding: 5px 10px; min-height: 30px; font-size: 13px; }
+.hint-card { background: var(--card); border-radius: var(--r); padding: 10px 14px 6px; margin-bottom: 10px; box-shadow: var(--shadow); }
+[data-form] select { flex: none; width: auto; color: var(--blue); }
+.switch { appearance: none; -webkit-appearance: none; width: 51px !important; height: 31px; flex: none !important; border-radius: 99px; background: var(--fill); position: relative; cursor: pointer; transition: .2s; padding: 0 !important; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,.2); transition: .2s; }
+.switch:checked { background: var(--green); }
+.switch:checked::after { left: 22px; }
+.edit-mini[disabled] { opacity: .25; }
+
+/* ---------- weather ---------- */
+.wx-strip { display: flex; gap: 6px; overflow-x: auto; padding: 4px 12px 10px; scrollbar-width: none; }
+.wx-strip::-webkit-scrollbar { display: none; }
+.wx-day { flex: none; min-width: 64px; text-align: center; background: var(--card2); border-radius: 12px; padding: 8px 6px; font-size: 15px; }
+.wx-day.typical { background: transparent; border: 1px dashed var(--sep); }
+.wx-i { font-size: 26px; margin: 2px 0; }
+
+/* ---------- map ---------- */
+.map { height: 55vh; min-height: 300px; border-radius: var(--r); overflow: hidden; margin-top: 6px; box-shadow: var(--shadow); z-index: 0; }
+.pin span { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.35); font-size: 17px; }
+.leaflet-popup-content { font: 14px/1.5 -apple-system, system-ui, sans-serif; }
+.leaflet-popup-content a { color: #007AFF; }
+
+/* ---------- itinerary ---------- */
+.day-card { scroll-margin-top: 10px; }
+.day-card .row .time { width: 46px; }
+
+/* ---------- calendar ---------- */
+.legend { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--label2); margin-right: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.cal-chip { display: block; width: 100%; text-align: left; border: 0; cursor: pointer; font-size: 13px; line-height: 1.25; padding: 4px 7px; margin: 3px 0; border-radius: 7px; color: var(--label); background: color-mix(in srgb, var(--c) 16%, transparent); border-left: 3px solid var(--c); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-chip.band { background: var(--c); color: #fff; border-left: 0; border-radius: 0; margin-left: -6px; margin-right: -6px; width: calc(100% + 12px); padding-left: 10px; }
+.cal-chip.band.first { border-radius: 7px 0 0 7px; margin-left: 0; width: calc(100% + 6px); }
+.cal-chip.band.last { border-radius: 0 7px 7px 0; margin-right: 0; width: calc(100% + 6px); }
+.cal-chip.band.first.last { border-radius: 7px; width: 100%; }
+.cal-row { display: flex; gap: 12px; background: var(--card); border-radius: var(--r); padding: 8px 12px; margin-bottom: 6px; box-shadow: var(--shadow); }
+.cal-row.today { outline: 2px solid var(--blue); }
+.cal-date { width: 40px; flex: none; text-align: center; display: flex; flex-direction: column; }
+.cal-date b { font-size: 20px; }
+.cal-date span { font-size: 12px; color: var(--label2); }
+.cal-items { flex: 1; min-width: 0; overflow: hidden; }
+.cal-row .cal-chip.band { margin-left: 0; margin-right: 0; width: 100%; border-radius: 7px; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 1px; background: var(--sep); border-radius: var(--r); overflow: hidden; }
+.cal-hd { background: var(--card2); font-size: 12px; color: var(--label2); text-align: center; padding: 6px 0; }
+.cal-cell { background: var(--card); min-height: 96px; padding: 4px 6px; overflow: hidden; opacity: .5; }
+.cal-grid.week .cal-cell { min-height: 180px; }
+.cal-cell.in { opacity: 1; }
+.cal-cell.today .cal-n { color: #fff; background: var(--blue); border-radius: 99px; padding: 0 6px; display: inline-block; }
+.cal-n { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+@media (min-width: 900px) { #app:has(.cal-grid), #app:has(.map) { max-width: 1100px; } }

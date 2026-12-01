@@ -1,0 +1,330 @@
+/* Documents (tickets, passports…, with a per-traveller checklist) and Health & insurance.
+   Privacy: passports, IDs, visas and personal health details are PRIVATE by default — stored with
+   visibility 'private', which the database and the file bucket only release to the person who added
+   them. Each item has its own "share with trip members" switch. */
+'use strict';
+const Docs = (() => {
+  const TYPES = [['ticket', '🎫', 'Ticket'], ['boarding', '🛫', 'Boarding pass'], ['booking', '🏨', 'Booking'], ['passport', '🛂', 'Passport'], ['id', '🪪', 'ID card'],
+    ['visa', '📑', 'Visa'], ['insurance', '🛡', 'Insurance'], ['health', '💊', 'Prescription / health'], ['other', '📎', 'Other']];
+  const PRIVATE_TYPES = ['passport', 'id', 'visa', 'health'];
+  const typeOf = (k) => TYPES.find((x) => x[0] === k) || TYPES[TYPES.length - 1];
+  const urlCache = new Map();
+  const blobURL = (id, blob) => { if (!urlCache.has(id)) urlCache.set(id, URL.createObjectURL(blob)); return urlCache.get(id); };
+  const lockNote = (d) => isPrivate(d) ? (isMineDoc(d) ? '🔒 Only you' : '🔒 Private') : isShared(d.data.tripId) ? '👥 Trip members' : '';
+
+  // ------------------------------------------------------------ upload
+  function uploadSheet(tripId, pre = {}, done) {
+    let type = pre.docType || 'ticket';
+    let shared = !PRIVATE_TYPES.includes(type);
+    let touched = false;
+    sheet({
+      title: 'Add document',
+      saveLabel: 'Add',
+      body: `<div class="group"><label class="row add" style="justify-content:center">📷 Choose photo or PDF…<input type="file" name="files" accept="image/*,application/pdf,.pdf,.pkpass" multiple hidden></label></div>
+        <p class="hint" id="up-names">No file chosen.</p>
+        <h2 class="section">What is it</h2>
+        <div class="chips" id="up-types">${TYPES.map(([k, i, l]) => `<button type="button" class="chip ${k === type ? 'on' : ''}" data-type="${k}">${i} ${l}</button>`).join('')}</div>
+        <div class="group">${fld('Title', inp('title', pre.title || '', 'placeholder="e.g. MS777 boarding pass"'))}${travellerField(tripId, pre.traveller || '')}</div>
+        <div id="up-share">${shareSwitch(shared, 'Share with trip members', '')}</div>
+        <p class="hint" id="up-hint"></p>`,
+      onOpen(form) {
+        const paintHint = () => {
+          $('#up-hint', form).innerHTML = form.elements.shared.checked
+            ? 'Everyone on this trip can open it on their devices.'
+            : '🔒 Private: only you can open it, on your own signed-in devices. The file is kept in a private storage bucket — no public links.';
+        };
+        form.elements.files.addEventListener('change', () => { const f = [...form.elements.files.files]; $('#up-names', form).textContent = f.length ? f.map((x) => x.name).join(', ') : 'No file chosen.'; });
+        $('#up-types', form).addEventListener('click', (e) => {
+          const c = e.target.closest('[data-type]'); if (!c) return;
+          type = c.dataset.type; $$('#up-types .chip', form).forEach((x) => x.classList.toggle('on', x === c));
+          if (!touched) { form.elements.shared.checked = !PRIVATE_TYPES.includes(type); paintHint(); }
+        });
+        form.elements.shared.addEventListener('change', () => { touched = true; paintHint(); });
+        paintHint();
+        setTimeout(() => form.elements.files.click(), 80);
+      },
+      async onSave(v, form) {
+        const files = [...form.elements.files.files];
+        if (!files.length) { toast('Choose a photo or PDF first'); return false; }
+        const ids = [];
+        for (const f of files) {
+          if (f.size > 50 * 1024 * 1024) { toast(`${f.name} is over 50 MB — skipped`); continue; }
+          const id = uid();
+          await DB.put('blobs', { id, blob: f, uploaded: false });
+          await saveDoc({ id, kind: 'file', deleted: false, visibility: form.elements.shared.checked ? 'trip' : 'private',
+            data: { tripId, name: f.name || 'photo.jpg', type: f.type || 'application/octet-stream', size: f.size, added: Date.now(), docType: type, title: files.length === 1 ? v.title.trim() : '', traveller: v.traveller.trim() } });
+          ids.push(id);
+        }
+        toast(ids.length === 1 ? 'Document added' : `${ids.length} documents added`);
+        if (done) done(ids); else render();
+      },
+    });
+  }
+
+  // ------------------------------------------------------------ viewer
+  async function openFile(id) {
+    const f = store.docs.get(id); if (!f || f.deleted) return;
+    let b = await DB.get('blobs', id);
+    if (!b) {
+      toast('Downloading…');
+      try { b = await Sync.download(id); } catch { b = null; }
+      if (!b) { toast('Not on this device yet — connect to the internet and sync.'); return; }
+    }
+    const url = blobURL(id, b.blob);
+    const isImg = /image/.test(f.data.type), isPdf = /pdf/.test(f.data.type);
+    const mine = isMineDoc(f);
+    const v = document.createElement('div');
+    v.className = 'viewer';
+    v.innerHTML = `<div class="vbar"><button data-v="close">Done</button><span class="nm">${esc(f.data.title || f.data.name)}<br><small style="opacity:.7">${esc(lockNote(f))}</small></span>${mine || !isPrivate(f) ? '<button data-v="info">Details</button>' : ''}<button data-v="share">Share</button></div>
+      <div class="vbody">${isImg ? `<img src="${url}" alt="">` : isPdf ? `<iframe src="${url}" title="${esc(f.data.name)}"></iframe>` : `<div style="color:#fff;text-align:center;padding:30px">📎 ${esc(f.data.name)}<br><br><a href="${url}" download="${esc(f.data.name)}" style="color:#64D2FF">Open / save file</a></div>`}</div>`;
+    document.body.appendChild(v); document.body.classList.add('sheet-open');
+    const close = () => { v.remove(); if (!$('#sheet-root').children.length) document.body.classList.remove('sheet-open'); };
+    v.addEventListener('click', async (e) => {
+      const a = e.target.closest('[data-v]')?.dataset.v;
+      if (a === 'close') close();
+      if (a === 'info') { close(); fileForm(id); }
+      if (a === 'share') {
+        if (isPrivate(f) && !confirm('This is a private document. Share a copy outside the app?')) return;
+        const file = new File([b.blob], f.data.name, { type: f.data.type });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: f.data.title || f.data.name }); } catch {} }
+        else { const l = document.createElement('a'); l.href = url; l.download = f.data.name; l.click(); }
+      }
+    });
+  }
+  function fileForm(id) {
+    const f = store.docs.get(id); if (!f) return;
+    const mine = isMineDoc(f);
+    sheet({
+      title: 'Document details',
+      body: `<div class="chips" id="ff-types">${TYPES.map(([k, i, l]) => `<button type="button" class="chip ${k === (f.data.docType || 'other') ? 'on' : ''}" data-type="${k}">${i} ${l}</button>`).join('')}</div><input type="hidden" name="docType" value="${esc(f.data.docType || 'other')}">
+        <div class="group">${fld('Title', inp('title', f.data.title || '', `placeholder="${esc(f.data.name)}"`))}${travellerField(f.data.tripId, f.data.traveller)}</div>
+        ${mine ? shareSwitch(!isPrivate(f), 'Share with trip members', isPrivate(f) ? '🔒 Private: only you can open it.' : 'Everyone on this trip can open it. Switching this off removes it from their devices at their next sync.') : `<p class="hint">${isPrivate(f) ? '🔒 Private to whoever added it.' : 'Shared with the trip by whoever added it; only they can make it private.'}</p>`}`,
+      onOpen(form) {
+        $('#ff-types', form).addEventListener('click', (e) => { const c = e.target.closest('[data-type]'); if (!c) return; form.elements.docType.value = c.dataset.type; $$('#ff-types .chip', form).forEach((x) => x.classList.toggle('on', x === c)); });
+      },
+      async onSave(v, form) {
+        let doc = { ...f, data: { ...f.data, docType: v.docType, title: v.title.trim(), traveller: v.traveller.trim() } };
+        await saveDoc(doc);
+        if (mine) {
+          const want = form.elements.shared.checked ? 'trip' : 'private';
+          if (want !== (f.visibility || 'trip')) {
+            if (want === 'trip' && ['passport', 'id', 'visa'].includes(v.docType) && !confirm('Share this with everyone on the trip? They will be able to open and save it.')) return false;
+            doc = await setVisibility(store.docs.get(f.id), want);
+            toast(want === 'private' ? 'Now private to you' : 'Shared with the trip');
+          }
+        }
+        render();
+      },
+      onDelete: mine || !isPrivate(f) ? async () => {
+        await saveDoc({ ...f, deleted: true }); await DB.del('blobs', id);
+        await updateTrip(f.data.tripId, (d) => { for (const s of SEC_KEYS) d[s].forEach((x) => { if (x.fileIds) x.fileIds = x.fileIds.filter((y) => y !== id); }); });
+        render(); toast('Deleted');
+      } : null,
+      deleteLabel: isShared(f.data.tripId) && !isPrivate(f) ? 'Delete for everyone' : 'Delete document',
+    });
+  }
+
+  // ------------------------------------------------------------ document checklist (per traveller)
+  // Each entry is its own row (kind 'item', section 'doccheck') so it can be private to its creator.
+  const checks = (tripId) => tripItems(tripId, 'doccheck');
+  function expiryNote(t, x) {
+    if (!x.expiry) return '';
+    const end = t.data.end || t.data.start || todayISO();
+    const extra = /passport/i.test(x.text) ? ' Many countries require a passport to stay valid for some months beyond your stay — <a href="https://www.iatatravelcentre.com/" target="_blank" rel="noopener" onclick="event.stopPropagation()">check entry rules</a> (IATA Travel Centre) or the destination’s embassy.' : '';
+    if (x.expiry < (t.data.start || todayISO())) return `<div class="meta" style="color:var(--red)">⚠️ Expired ${esc(fmtDay(x.expiry, { day: 'numeric', month: 'short', year: 'numeric' }))} — before the trip starts.</div>`;
+    if (x.expiry <= end) return `<div class="meta" style="color:var(--red)">⚠️ Expires ${esc(fmtDay(x.expiry, { day: 'numeric', month: 'short', year: 'numeric' }))}, during the trip.</div>`;
+    const months = daysBetween(end, x.expiry) / 30.4;
+    if (months < 12) return `<div class="meta" style="color:var(--orange)">Valid until ${esc(fmtDay(x.expiry, { day: 'numeric', month: 'short', year: 'numeric' }))} — ${months < 1 ? 'less than a month' : Math.floor(months) + ' month' + (Math.floor(months) === 1 ? '' : 's')} after the trip.${extra}</div>`;
+    return `<div class="meta">Valid until ${esc(fmtDay(x.expiry, { day: 'numeric', month: 'short', year: 'numeric' }))}</div>`;
+  }
+  function checklistHTML(t) {
+    const list = checks(t.id);
+    const byWho = {};
+    list.forEach((c) => { const k = c.data.traveller || myName(); (byWho[k] = byWho[k] || []).push(c); });
+    const row = (c) => {
+      const x = c.data, f = x.fileId && store.docs.get(x.fileId);
+      return `<div class="row ${x.packed ? 'done' : ''}" data-act="dc-toggle" data-item="${c.id}" role="checkbox" aria-checked="${!!x.packed}" tabindex="0">
+        <span class="check">${x.packed ? '✓' : ''}</span><div class="grow"><div class="title">${esc(x.text)}</div>
+        ${expiryNote(t, x)}
+        <div class="meta">${f && !f.deleted ? `<button class="chip small" data-act="open-file" data-file="${f.id}">${isPrivate(f) ? '🔒' : '📎'} ${esc(f.data.title || f.data.name)}</button> ` : ''}${isPrivate(c) ? '🔒 only you' : isShared(t.id) ? '👥 shared' : ''}</div></div>
+        <button class="edit-mini" data-act="dc-edit" data-item="${c.id}" aria-label="Edit">⋯</button></div>`;
+    };
+    return `<h2 class="section">Checklist — documents to bring</h2>
+      ${list.length ? Object.entries(byWho).map(([who, l]) => `${Object.keys(byWho).length > 1 || isShared(t.id) ? `<div class="sub" style="margin:10px 4px 6px">${esc(who)} · ${l.filter((c) => c.data.packed).length}/${l.length} packed</div>` : ''}<div class="group">${l.map(row).join('')}</div>`).join('')
+        : '<div class="group"><div class="row muted small" style="cursor:default">No checklist yet — start from the template below.</div></div>'}
+      <div class="toolbar"><button class="btn primary" data-act="dc-template" data-id="${t.id}">＋ Checklist from template</button><button class="btn" data-act="dc-add" data-id="${t.id}">＋ Item</button>
+        ${list.length ? `<button class="btn" data-act="dc-save-template" data-id="${t.id}">Save as template</button>` : ''}</div>
+      <p class="hint">Checklist items, numbers and expiry dates are private to you unless you switch on sharing for an item. Entry rules (visas, passport validity) differ by country — check the <a href="https://www.iatatravelcentre.com/" target="_blank" rel="noopener">IATA Travel Centre</a> or the destination’s official embassy site.</p>`;
+  }
+  function checkForm(tripId, c, pre = {}) {
+    const x = c ? c.data : { text: '', traveller: pre.traveller || myName(), expiry: '', number: '', fileId: '', packed: false };
+    const mine = !c || isMineDoc(c);
+    const files = tripFiles(tripId);
+    sheet({
+      title: c ? 'Checklist item' : 'New checklist item',
+      body: `<div class="group">${fld('Item', inp('text', x.text, 'placeholder="e.g. Passport" autofocus'))}${travellerField(tripId, x.traveller)}
+        ${fld('Expires', inp('expiry', x.expiry || '', 'type="date"'))}${fld('Number', inp('number', x.number || '', 'placeholder="Optional" autocapitalize="characters"'))}
+        ${fld('Scan', sel('fileId', [['', 'None'], ...files.map((f) => [f.id, (isPrivate(f) ? '🔒 ' : '') + (f.data.title || f.data.name)])], x.fileId || ''))}</div>
+        <div class="toolbar"><button type="button" class="btn" data-scan>＋ Add a scan</button></div>
+        ${mine ? shareSwitch(c ? !isPrivate(c) : false, 'Share with trip members', 'Off: only you see this item, its number and its expiry date.') : ''}`,
+      onOpen(form) {
+        $('[data-scan]', form).addEventListener('click', () => uploadSheet(tripId, { docType: /passport/i.test(form.elements.text.value) ? 'passport' : /visa/i.test(form.elements.text.value) ? 'visa' : /\bid\b|identity/i.test(form.elements.text.value) ? 'id' : 'other', title: form.elements.text.value, traveller: form.elements.traveller.value }, (ids) => {
+          const s = form.elements.fileId;
+          const f = store.docs.get(ids[0]);
+          s.insertAdjacentHTML('beforeend', `<option value="${f.id}">${isPrivate(f) ? '🔒 ' : ''}${esc(f.data.title || f.data.name)}</option>`); s.value = f.id;
+        }));
+      },
+      async onSave(v, form) {
+        if (!v.text.trim()) return false;
+        const data = { text: v.text.trim(), traveller: v.traveller.trim(), expiry: v.expiry, number: v.number.trim(), fileId: v.fileId };
+        const vis = form.elements.shared ? (form.elements.shared.checked ? 'trip' : 'private') : null;
+        if (!c) await newItem(tripId, 'doccheck', { ...data, packed: false }, vis || 'private');
+        else {
+          await updateItem(c.id, (d) => Object.assign(d, data));
+          if (vis && mine) await setVisibility(store.docs.get(c.id), vis);
+        }
+        render();
+      },
+      onDelete: c && mine ? async () => { await saveDoc({ ...store.docs.get(c.id), deleted: true }); render(); } : null,
+    });
+  }
+  function applyTemplate(tripId) {
+    templatePicker(tripId, 'documents', (tp) => {
+      sheet({
+        title: tp.data.name,
+        saveLabel: 'Add',
+        body: `<div class="group">${travellerField(tripId, myName())}</div><p class="hint">Adds ${tp.data.items.length} items for this traveller, private to you. Items they already have are skipped.</p>`,
+        async onSave(v) {
+          const who = v.traveller.trim() || myName();
+          const have = new Set(checks(tripId).filter((c) => (c.data.traveller || myName()) === who).map((c) => c.data.text.toLowerCase()));
+          let n = 0;
+          for (const it of tp.data.items) if (!have.has(it.text.toLowerCase())) { await newItem(tripId, 'doccheck', { text: it.text, traveller: who, packed: false, expiry: '', number: '', fileId: '' }, 'private'); n++; }
+          render(); toast(`${n} item${n === 1 ? '' : 's'} added`);
+        },
+      });
+    });
+  }
+
+  VIEWS.documents = (t) => {
+    const files = tripFiles(t.id);
+    const groups = TYPES.map(([k, i, l]) => [k, i, l, files.filter((f) => (f.data.docType || 'other') === k)]).filter((g) => g[3].length);
+    return `${checklistHTML(t)}
+      <h2 class="section">Files</h2>
+      <div class="toolbar"><button class="btn primary" data-act="doc-upload" data-id="${t.id}">＋ Add photo or PDF</button></div>
+      ${groups.length ? groups.map(([k, i, l, fs]) => `<div class="sub" style="margin:12px 4px 6px">${i} ${esc(l)}</div><div class="files">${fs.map((f) => `<button class="file-tile" data-act="open-file" data-file="${f.id}"><div class="th" data-thumb="${f.id}">${/pdf/.test(f.data.type) ? '📄' : /image/.test(f.data.type) ? '' : '📎'}</div><div class="fn">${isPrivate(f) ? '🔒 ' : ''}${esc(f.data.title || f.data.name)}${f.data.traveller ? ' · ' + esc(f.data.traveller) : ''}</div></button>`).join('')}</div>`).join('')
+        : '<div class="empty small">Tickets, boarding passes, bookings, visas, passport scans — snap a photo or add a PDF. They are kept on each device for offline use.</div>'}
+      <div class="preview-box" style="margin-top:16px;font-size:14px"><b>What is protected</b><ul>
+        <li>🔒 Private documents (passport, ID, visa and health by default) can only be opened by the person who added them — the database and the private file bucket check this on every request. There are no public links.</li>
+        <li>Shared documents can be opened by everyone on this trip, and are saved on their devices for offline use.</li>
+        <li>Files are kept unencrypted on each device that has them and in your Supabase project, protected by your sign-in. Anyone who can unlock a device with the app — or who has your Supabase dashboard login — can see what is on it.</li>
+        <li>“Share” in the viewer sends a copy outside the app; the app cannot take that copy back.</li></ul></div>`;
+  };
+  AFTER.documents = AFTER.health = (t) => {
+    tripFiles(t.id).filter((f) => /image/.test(f.data.type)).forEach(async (f) => {
+      const el = $(`[data-thumb="${f.id}"]`); if (!el) return;
+      const b = await DB.get('blobs', f.id);
+      if (b) el.style.backgroundImage = `url(${blobURL(f.id, b.blob)})`; else el.textContent = '☁️';
+    });
+  };
+
+  // ------------------------------------------------------------ Health & insurance
+  const CDC = 'https://wwwnc.cdc.gov/travel', WHO = 'https://www.who.int/health-topics/travel-and-health';
+  const tel = (n) => n ? `<a href="tel:${esc(n.replace(/[^\d+]/g, ''))}" onclick="event.stopPropagation()">📞 ${esc(n)}</a>` : '';
+  function coverWarning(t, x) {
+    const { start, end } = t.data;
+    if (!start || !x.from || !x.to) return '';
+    if (x.from > start || x.to < (end || start)) return `<div class="meta" style="color:var(--red)">⚠️ Cover (${esc(fmtDay(x.from))} – ${esc(fmtDay(x.to))}) does not span the whole trip (${esc(fmtRange(start, end))}).</div>`;
+    return `<div class="meta" style="color:var(--green)">✓ Covers the whole trip</div>`;
+  }
+  VIEWS.health = (t) => {
+    const all = tripItems(t.id, 'health');
+    const ins = all.filter((x) => x.data.htype === 'travel'), hi = all.filter((x) => x.data.htype === 'health'), hc = all.filter((x) => x.data.htype === 'check');
+    const vis = (c) => isPrivate(c) ? '🔒 only you' : isShared(t.id) ? '👥 shared' : '';
+    const file = (id) => { const f = id && store.docs.get(id); return f && !f.deleted ? `<button class="chip small" data-act="open-file" data-file="${f.id}">${isPrivate(f) ? '🔒' : '📎'} ${esc(f.data.title || f.data.name)}</button>` : ''; };
+    const insCard = (c) => { const x = c.data; return `<div class="row" data-act="health-edit" data-item="${c.id}" role="button" tabindex="0"><span class="lead">🛡</span><div class="grow">
+        <div class="title"><b>${esc(x.insurer || 'Travel insurance')}</b></div>
+        ${x.policy ? `<div class="conf"><code>${esc(x.policy)}</code><button class="copy-btn" data-act="copy" data-text="${esc(x.policy)}">Copy</button></div>` : ''}
+        ${x.from || x.to ? `<div class="meta">Cover ${esc(fmtRange(x.from, x.to))}</div>` : ''}${coverWarning(t, x)}
+        ${x.people ? `<div class="meta">👥 ${esc(x.people)}</div>` : ''}
+        ${[['medical', 'Medical'], ['cancel', 'Cancellation'], ['baggage', 'Baggage']].filter(([k]) => x[k]).map(([k, l]) => `<div class="meta">${l}: ${esc(x[k])}</div>`).join('')}
+        ${x.phone ? `<div class="meta">24/7: ${tel(x.phone)}</div>` : ''}
+        ${x.claim ? `<div class="meta">How to claim: ${linkify(x.claim)}</div>` : ''}
+        <div class="meta">${file(x.fileId)} ${vis(c)}</div></div></div>`; };
+    const hiCard = (c) => { const x = c.data; return `<div class="row" data-act="health-edit" data-item="${c.id}" role="button" tabindex="0"><span class="lead">🏥</span><div class="grow">
+        <div class="title"><b>${esc(x.insurer || 'Health insurance')}</b>${x.traveller ? ` <span class="muted small">· ${esc(x.traveller)}</span>` : ''}</div>
+        ${x.member ? `<div class="conf"><code>${esc(x.member)}</code><button class="copy-btn" data-act="copy" data-text="${esc(x.member)}">Copy</button></div>` : ''}
+        ${x.phone ? `<div class="meta">International: ${tel(x.phone)}</div>` : ''}
+        <div class="meta">Care abroad: ${x.abroad === 'yes' ? '✅ covered' : x.abroad === 'no' ? '❌ not covered' : 'not sure — check with the insurer'}</div>
+        <div class="meta">${file(x.fileId)} ${vis(c)}</div></div></div>`; };
+    const byWho = {};
+    hc.forEach((c) => { const k = c.data.traveller || myName(); (byWho[k] = byWho[k] || []).push(c); });
+    const kinds = { vaccination: '💉', medicine: '💊', prescription: '📄', other: '•' };
+    return `<h2 class="section">Travel insurance</h2>
+      <div class="group">${ins.map(insCard).join('')}<button class="row add" data-act="health-add" data-id="${t.id}" data-h="travel">＋ Add travel insurance policy</button></div>
+      <h2 class="section">Health insurance</h2>
+      <div class="group">${hi.map(hiCard).join('')}<button class="row add" data-act="health-add" data-id="${t.id}" data-h="health">＋ Add health insurance</button></div>
+      <h2 class="section">Health checklist</h2>
+      ${Object.entries(byWho).map(([who, l]) => `<div class="sub" style="margin:10px 4px 6px">${esc(who)}</div><div class="group">${l.map((c) => `<div class="row ${c.data.done ? 'done' : ''}" data-act="hc-toggle" data-item="${c.id}" role="checkbox" aria-checked="${!!c.data.done}" tabindex="0"><span class="check">${c.data.done ? '✓' : ''}</span><div class="grow"><div class="title">${kinds[c.data.kind] || '•'} ${esc(c.data.name)}</div>${c.data.notes ? `<div class="meta">${linkify(c.data.notes)}</div>` : ''}<div class="meta">${file(c.data.fileId)} ${vis(c)}</div></div><button class="edit-mini" data-act="health-edit" data-item="${c.id}" aria-label="Edit">⋯</button></div>`).join('')}</div>`).join('')}
+      <div class="group" style="margin-top:10px"><button class="row add" data-act="health-add" data-id="${t.id}" data-h="check">＋ Vaccination, medicine or prescription letter</button></div>
+      <p class="hint">This app gives no medical advice and does not say which vaccines or medicines you need. For destination advice see <a href="${CDC}" target="_blank" rel="noopener">CDC Travelers’ Health</a> and <a href="${WHO}" target="_blank" rel="noopener">WHO travel and health</a>, and ask your doctor or a travel clinic.</p>
+      <p class="hint">Travel insurance is shared with the trip by default; health insurance and the health checklist are private to you unless you switch on sharing for an item.</p>`;
+  };
+  function healthForm(tripId, c, htype) {
+    htype = c ? c.data.htype : htype;
+    const x = c ? c.data : { traveller: myName(), kind: 'vaccination' };
+    const mine = !c || isMineDoc(c);
+    const defShared = htype === 'travel';
+    const files = tripFiles(tripId);
+    const fileSel = fld(htype === 'travel' ? 'Policy PDF' : htype === 'health' ? 'Card / policy' : 'Linked document', sel('fileId', [['', 'None'], ...files.map((f) => [f.id, (isPrivate(f) ? '🔒 ' : '') + (f.data.title || f.data.name)])], x.fileId || ''));
+    const bodies = {
+      travel: `<div class="group">${fld('Insurer', inp('insurer', x.insurer, 'autofocus'))}${fld('Policy no.', inp('policy', x.policy, 'autocapitalize="characters"'))}
+        ${fld('Cover from', inp('from', x.from || getTrip(tripId).data.start || '', 'type="date"'))}${fld('Cover to', inp('to', x.to || getTrip(tripId).data.end || '', 'type="date"'))}
+        ${fld('People', inp('people', x.people, 'placeholder="Who is covered"'))}${fld('24/7 phone', inp('phone', x.phone, 'type="tel" placeholder="+44 …"'))}</div>
+        <h2 class="section">Cover limits</h2><div class="group">${fld('Medical', inp('medical', x.medical, 'placeholder="e.g. €1,000,000"'))}${fld('Cancellation', inp('cancel', x.cancel))}${fld('Baggage', inp('baggage', x.baggage))}</div>
+        <div class="group" style="margin-top:12px">${fld('How to claim', `<textarea name="claim" rows="3" placeholder="Steps, website, email">${esc(x.claim || '')}</textarea>`, 'stack')}${fileSel}</div>`,
+      health: `<div class="group">${fld('Insurer', inp('insurer', x.insurer, 'autofocus'))}${travellerField(tripId, x.traveller)}${fld('Member no.', inp('member', x.member))}
+        ${fld('Int’l phone', inp('phone', x.phone, 'type="tel"'))}${fld('Care abroad', sel('abroad', [['', 'Not sure'], ['yes', 'Yes, covered'], ['no', 'No']], x.abroad || ''))}${fileSel}</div>`,
+      check: `<div class="chips" id="hc-kinds">${[['vaccination', '💉 Vaccination'], ['medicine', '💊 Medicine'], ['prescription', '📄 Prescription / letter'], ['other', '• Other']].map(([k, l]) => `<button type="button" class="chip ${k === x.kind ? 'on' : ''}" data-k="${k}">${l}</button>`).join('')}</div><input type="hidden" name="kind" value="${esc(x.kind || 'other')}">
+        <div class="group">${fld('Name', inp('name', x.name, 'autofocus placeholder="As written by your doctor"'))}${travellerField(tripId, x.traveller)}${fld('Notes', `<textarea name="notes" rows="2" placeholder="Date given, dose as prescribed, where it is packed…">${esc(x.notes || '')}</textarea>`, 'stack')}${fileSel}</div>`,
+    };
+    sheet({
+      title: { travel: 'Travel insurance', health: 'Health insurance', check: 'Health checklist item' }[htype],
+      body: bodies[htype] + `<div class="toolbar"><button type="button" class="btn" data-scan>＋ Add a document</button></div>` + (mine ? shareSwitch(c ? !isPrivate(c) : defShared, 'Share with trip members', htype === 'travel' ? 'On by default so everyone travelling can find the policy and the emergency number.' : 'Off by default: only you see it.') : ''),
+      onOpen(form) {
+        $('#hc-kinds', form)?.addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; form.elements.kind.value = b.dataset.k; $$('#hc-kinds .chip', form).forEach((y) => y.classList.toggle('on', y === b)); });
+        $('[data-scan]', form).addEventListener('click', () => uploadSheet(tripId, { docType: htype === 'travel' ? 'insurance' : 'health', title: form.elements.insurer?.value || form.elements.name?.value || '' }, (ids) => {
+          const s = form.elements.fileId, f = store.docs.get(ids[0]);
+          s.insertAdjacentHTML('beforeend', `<option value="${f.id}">${isPrivate(f) ? '🔒 ' : ''}${esc(f.data.title || f.data.name)}</option>`); s.value = f.id;
+        }));
+      },
+      async onSave(v, form) {
+        const data = { htype };
+        for (const [k, val] of Object.entries(v)) if (k !== 'shared') data[k] = String(val).trim();
+        if (!(data.insurer || data.name || data.policy)) { toast(htype === 'check' ? 'Give it a name' : 'Add the insurer'); return false; }
+        if (htype === 'travel' && data.from && data.to && data.to < data.from) { toast('Cover end is before cover start'); return false; }
+        const vis = form.elements.shared ? (form.elements.shared.checked ? 'trip' : 'private') : null;
+        if (!c) await newItem(tripId, 'health', { ...data, done: false }, vis || (defShared ? 'trip' : 'private'));
+        else { await updateItem(c.id, (d) => Object.assign(d, data)); if (vis && mine) await setVisibility(store.docs.get(c.id), vis); }
+        render();
+      },
+      onDelete: c && mine ? async () => { await saveDoc({ ...store.docs.get(c.id), deleted: true }); render(); } : null,
+    });
+  }
+
+  const tripOfItem = (el) => el.dataset.id || store.docs.get(el.dataset.item)?.data.tripId;
+  Object.assign(ACTIONS, {
+    'open-file': (el) => openFile(el.dataset.file),
+    'doc-upload': (el) => uploadSheet(el.dataset.id),
+    'dc-template': (el) => applyTemplate(el.dataset.id),
+    'dc-add': (el) => checkForm(el.dataset.id),
+    'dc-edit': (el) => { const c = store.docs.get(el.dataset.item); checkForm(c.data.tripId, c); },
+    'dc-toggle': async (el, e) => { if (e.target.closest('.edit-mini, [data-act=open-file], a')) return; await updateItem(el.dataset.item, (d) => { d.packed = !d.packed; }); render(); },
+    'dc-save-template': (el) => saveTemplate(checks(el.dataset.id).map((c) => ({ text: c.data.text, cat: 'Documents' })).filter((x, i, a) => a.findIndex((y) => y.text.toLowerCase() === x.text.toLowerCase()) === i), 'documents'),
+    'health-add': (el) => healthForm(el.dataset.id, null, el.dataset.h),
+    'health-edit': (el, e) => { if (e.target.closest('.copy-btn, a, [data-act=open-file]') && !e.target.closest('.edit-mini')) return; const c = store.docs.get(el.dataset.item); healthForm(tripOfItem(el), c); },
+    'hc-toggle': async (el, e) => { if (e.target.closest('.edit-mini, [data-act=open-file], a')) return; await updateItem(el.dataset.item, (d) => { d.done = !d.done; }); render(); },
+  });
+  STOP.push('dc-edit', 'health-edit');
+
+  return { uploadSheet, openFile, TYPES };
+})();

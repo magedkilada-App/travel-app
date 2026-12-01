@@ -7,7 +7,7 @@ const server = { docs: new Map(), members: [], invites: new Map(), clock: 0, blo
 const now = () => new Date(Date.UTC(2030, 0, 1) + ++server.clock * 20000).toISOString();
 const isMember = (uid, t) => server.members.some((m) => m.trip_id === t && m.user_id === uid);
 const isOwner = (uid, t) => server.members.some((m) => m.trip_id === t && m.user_id === uid && m.role === 'owner');
-const canSee = (uid, r) => (r.trip_id == null && r.user_id === uid) || isMember(uid, r.trip_id);
+const canSee = (uid, r) => (r.trip_id == null && r.user_id === uid) || (isMember(uid, r.trip_id) && (r.visibility !== 'private' || r.user_id === uid));
 
 function fakeClient(uid) {
   const table = (name) => {
@@ -26,7 +26,8 @@ function fakeClient(uid) {
           if (old) {
             if (!canSee(uid, old)) return { error: { message: 'RLS' } };
             if (old.kind === 'trip' && r.deleted && !old.deleted && !isOwner(uid, old.id)) return { error: { message: 'Only the trip owner can delete a trip' } };
-            server.docs.set(r.id, { ...old, data: r.data, updated_at: r.updated_at, deleted: r.deleted, synced_at: now() });
+            if (r.visibility !== old.visibility && old.user_id !== uid) return { error: { message: 'Only the person who added this can change who sees it' } };
+            server.docs.set(r.id, { ...old, data: r.data, updated_at: r.updated_at, deleted: r.deleted, visibility: r.visibility, synced_at: now() });
           } else {
             const row = { ...r, user_id: uid, trip_id: r.kind === 'trip' ? r.id : r.trip_id, synced_at: now() };
             const ok = (row.kind === 'template' && row.trip_id == null) || isMember(uid, row.trip_id) || (row.kind === 'trip' && !server.members.some((m) => m.trip_id === row.id));
@@ -135,11 +136,28 @@ const edit = async (dev, id, fn) => { const d = dev.get(id); fn(d.data); await d
   await G.sync(); await A.sync(); await G.sync(); await A2.sync();
   assert(A.get('t1').data.food[0]?.title === 'Da Enzo' && G.get('t1').data.housing[0]?.title === 'Hotel Artemide' && A2.get('t1').data.food.length === 1, 'guest and owner edits reach everyone');
 
+  // Private items: a passport row added by the owner is invisible to the guest
+  await A.save({ id: 'pp1', kind: 'item', deleted: false, visibility: 'private', data: { tripId: 't1', section: 'doccheck', text: 'Passport', number: 'A1234567' } });
+  await A.save({ id: 'tk1', kind: 'item', deleted: false, visibility: 'trip', data: { tripId: 't1', section: 'health', htype: 'travel', insurer: 'AXA' } });
+  await A.sync(); await G.sync(); await A2.sync();
+  assert(!G.get('pp1') && G.get('tk1')?.data.insurer === 'AXA', 'guest sees shared items but not the owner\'s private passport');
+  assert(A2.get('pp1')?.data.number === 'A1234567', 'private item reaches the owner\'s other device');
+  // Making a shared item private: new id + tombstone, so the guest's copy disappears
+  const tk = A.get('tk1'); await A.save({ id: 'tk1-p', kind: 'item', deleted: false, visibility: 'private', data: tk.data }); tk.deleted = true; await A.save(tk);
+  await A.sync(); await G.sync();
+  assert(G.get('tk1')?.deleted === true && !G.get('tk1-p'), 'shared item made private is removed from the guest and the private copy stays hidden');
+  // The guest cannot flip the visibility of someone else's row
+  await A.save({ id: 'tk2', kind: 'item', deleted: false, visibility: 'trip', data: { tripId: 't1', section: 'health', htype: 'travel', insurer: 'Allianz' } });
+  await A.sync(); await G.sync();
+  const g2 = G.get('tk2'); g2.visibility = 'private'; await G.save(g2); await G.sync();
+  assert(server.docs.get('tk2').visibility === 'trip', 'an editor cannot make someone else\'s item private');
+  { const g3 = G.get('tk2'); g3.visibility = 'trip'; g3.dirty = false; await G.ctx.DB.put('docs', g3); }
+
   // Guest cannot delete the trip; owner can remove the guest
   const gd = G.get('t1'); gd.deleted = true; await G.save(gd); await G.sync();
   assert(!server.docs.get('t1').deleted, 'an editor cannot delete the trip for everyone');
   await A.S.removeMember('t1', 'guest'); await G.sync();
-  assert(!G.get('t1'), 'removed guest loses the trip from their device');
+  assert(!G.get('t1') && !G.get('tk2'), 'removed guest loses the trip and its items from their device');
   await A.S.cancelInvites('t1');
   let err = null; try { await G.S.acceptInvite(token, 'Mona'); } catch (e) { err = e; }
   assert(err && /expired|cancelled/.test(err.message), 'cancelled invite links stop working');
