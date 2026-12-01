@@ -32,6 +32,8 @@ Trips can be **shared**. The owner sends an invite link; whoever opens it types 
 
 **Upgrading an existing project to v4 (My people):** open **SQL Editor → New query**, paste in `supabase/add-people.sql`, and click **Run**. It only adds things and can be run again safely.
 
+**Upgrading to v5 (view-only people):** do the same with `supabase/add-viewers.sql`. When you invite people, you then choose **Can view and edit** or **Can view only**, and you can change it for each person under **Share**. Viewers see the trip live but cannot change it. The database enforces this, not just the app. A fresh project needs only `setup.sql`, which already includes v4 and v5.
+
 ## Having Claude review a trip
 
 1. In the app: **Settings → Export a trip for Claude to review**. Save the file **outside this folder** (e.g. Desktop). This repo is published on GitHub Pages, so trip files must never be committed.

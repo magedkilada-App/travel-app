@@ -388,3 +388,10 @@ ol.steps li { margin: 3px 0; }
 .imp-f { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px 10px; margin-top: 8px; }
 .imp-f label { display: flex; flex-direction: column; font-size: 11px; color: var(--label2); gap: 2px; }
 .imp-f input { font: inherit; font-size: 15px; color: var(--label); background: var(--card2); border: 0; border-radius: 8px; padding: 6px 8px; min-width: 0; }
+
+/* View-only people on a shared trip: the page reads the same, the adding / editing controls are hidden */
+.view-only-bar { margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; background: var(--card); box-shadow: var(--shadow); font-size: 14px; }
+body.view-only #fab, body.view-only .row.add, body.view-only form[data-form], body.view-only .edit-mini,
+body.view-only [data-act="edit-trip"], body.view-only [data-act="cover-change"], body.view-only [data-act^="add-"],
+body.view-only [data-act="dest-add"], body.view-only [data-act="tip-add"], body.view-only [data-act="phrase-add"],
+body.view-only [data-act="use-template"], body.view-only [data-act="day-move"] { display: none !important; }

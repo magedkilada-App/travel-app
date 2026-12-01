@@ -199,7 +199,7 @@ const Cover = (() => {
     busy.add(t.id);
     try {
       const d = t.data, name = mainDest(d);
-      if (!d.cover && name && navigator.onLine && d.coverFor !== name) {
+      if (!d.cover && name && navigator.onLine && d.coverFor !== name && canEditTrip(t.id)) {
         const c = await lookup(name).catch(() => null);
         await updateTrip(t.id, (x) => { if (!x.cover) { x.coverFor = name; if (c) x.cover = { kind: 'wiki', ...c, q: name }; } });
         t = getTrip(t.id);

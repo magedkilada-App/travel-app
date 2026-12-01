@@ -197,10 +197,16 @@ async function loadAll() {
   for (const d of all) {
     if (d.kind !== 'trip' || d.deleted) continue;
     const c = structuredClone(d.data);
-    if (migrateTrip(c, d.id)) await saveDoc({ ...d, data: c });
+    if (migrateTrip(c, d.id)) await saveDoc({ ...d, data: c }, true);
   }
 }
-async function saveDoc(doc) {
+async function saveDoc(doc, quiet) {
+  const tid = tripIdOf(doc);
+  if (tid && !canEditTrip(tid) && !(doc.visibility === 'private' && isMineDoc(doc))) {
+    if (quiet) return;
+    toast(VIEW_ONLY_MSG, 3500);
+    throw new Error('view only');
+  }
   doc.updated_at = Math.max(Date.now(), (doc.updated_at || 0) + 1);
   doc.dirty = true;
   const cur = await DB.get('docs', doc.id);   // the sync base lives in IndexedDB; never overwrite it with a stale copy
@@ -256,7 +262,10 @@ async function setVisibility(doc, vis) {
 }
 const isShared = (id) => Sync.membersOf(id).length > 1;
 const myRole = (id) => Sync.roleIn(id);
-const canManage = (id) => myRole(id) !== 'editor';
+const canManage = (id) => { const r = myRole(id); return !r || r === 'owner'; };   // not shared yet, or I own it
+const canEditTrip = (id) => myRole(id) !== 'viewer';                                  // owner, editor, or not shared
+const tripIdOf = (doc) => doc.kind === 'trip' ? doc.id : doc.data?.tripId || null;
+const VIEW_ONLY_MSG = '👀 View only — ask the trip owner if something needs changing';
 const memberName = (m) => m ? (m.name || (m.email ? m.email.split('@')[0] : 'Guest')) : '';
 const tripMembers = (id) => Sync.membersOf(id);
 const myName = () => Sync.state.name || (Sync.state.email || '').split('@')[0] || 'Me';
@@ -395,11 +404,13 @@ function render() {
     const t = getTrip(r.id);
     if (!t) { location.hash = '#/'; return; }
     settings.lastTrip = t.id; saveSettings();
-    app.innerHTML = r.sec ? viewSection(t, r.sec) : viewTripHome(t);
+    app.innerHTML = (canEditTrip(t.id) ? '' : `<div class="view-only-bar" role="note">👀 <b>View only</b> — you can see everything on this trip, but only ${esc(memberName(Sync.membersOf(t.id).find((m) => m.role === 'owner')) || 'the owner')} and the people they allow can change it.</div>`)
+      + (r.sec ? viewSection(t, r.sec) : viewTripHome(t));
     lastView = key;
     if (r.sec && AFTER[r.sec]) AFTER[r.sec](t, same);
   } else if (r.view === 'search') { if (!same || !$('#q')) app.innerHTML = viewSearch(); runSearch(); }
   else if (r.view === 'settings') app.innerHTML = viewSettings();
+  document.body.classList.toggle('view-only', r.view === 'trip' && !!getTrip(r.id) && !canEditTrip(r.id));
   $('#fab').style.display = r.view === 'settings' ? 'none' : '';
   window.scrollTo(0, same ? y : 0);
   lastView = key;
@@ -914,7 +925,7 @@ function noteForm(tripId, note) {
 // ---------------------------------------------------------------- quick add
 const QA_KINDS = [['transport', '🚆 Transport'], ['car', '🚗 Car / parking'], ['housing', '🏨 Housing'], ['activities', '🎟 Activity'], ['food', '🍽 Food'], ['todo', '✅ To-do'], ['packing', '🧳 Pack'], ['shopping', '🛍 Buy'], ['expense', '💵 Expense'], ['note', '📝 Note']];
 function quickAdd() {
-  const all = trips().sort((a, b) => (a.data.start || '9').localeCompare(b.data.start || '9'));
+  const all = trips().filter((t) => canEditTrip(t.id)).sort((a, b) => (a.data.start || '9').localeCompare(b.data.start || '9'));
   if (!all.length) return tripForm(null);
   const r = route();
   const tripId = r.view === 'trip' ? r.id : defaultTripId();
@@ -1079,7 +1090,7 @@ function moveImp(x, sec) {
   x.sec = sec;
 }
 function importNote(initialImages) {
-  const all = trips();
+  const all = trips().filter((t) => canEditTrip(t.id));
   let res = null, timer = null;
   const paint = (form) => {
     const p = $('#imp-prev', form);
@@ -1227,14 +1238,18 @@ function peopleSheet(tripId) {
     });
   }
   const people = Sync.membersOf(tripId);
-  const owner = myRole(tripId) !== 'editor';
+  const owner = canManage(tripId);
+  const roleLabel = (m) => m.role === 'owner' ? 'Owner' : m.role === 'viewer' ? 'Can view only' : 'Can view and edit';
+  const rolePick = (m) => `<select class="imp-sec" data-role="${m.user_id}" aria-label="What ${esc(memberName(m))} may do"><option value="editor" ${m.role !== 'viewer' ? 'selected' : ''}>Can edit</option><option value="viewer" ${m.role === 'viewer' ? 'selected' : ''}>View only</option></select>`;
   sheet({
     title: 'People on this trip',
-    body: `<div class="group">${people.length ? people.map((m) => `<div class="row"><span class="lead">${m.role === 'owner' ? '👑' : '👤'}</span><div class="grow"><div class="title">${esc(memberName(m))}${m.user_id === s.userId ? ' <span class="muted">(you)</span>' : ''}</div><div class="meta">${m.role === 'owner' ? 'Owner' : 'Can view and edit'}</div></div>
+    body: `<div class="group">${people.length ? people.map((m) => `<div class="row"><span class="lead">${m.role === 'owner' ? '👑' : '👤'}</span><div class="grow"><div class="title">${esc(memberName(m))}${m.user_id === s.userId ? ' <span class="muted">(you)</span>' : ''}</div><div class="meta">${roleLabel(m)}</div></div>
+        ${owner && m.role !== 'owner' ? rolePick(m) : ''}
         ${owner && m.role !== 'owner' ? `<button type="button" class="copy-btn" style="color:var(--red)" data-remove="${m.user_id}" data-name="${esc(memberName(m))}">Remove</button>` : ''}</div>`).join('')
         : `<div class="row muted small" style="cursor:default">Only you, so far.</div>`}</div>
-      ${owner ? `<div class="toolbar"><button type="button" class="btn primary block" data-invite>＋ Invite family or friends</button></div>
-        <p class="hint">You get a link to send by WhatsApp, Messages or email yourself. Whoever opens it types their name and can then see and edit this trip — no password needed. Links work for 30 days. Passport scans and health details stay private to whoever added them unless they switch on sharing for that item.</p>
+      ${owner ? `<div class="group" style="margin-top:14px">${fld('People who join with the next link', sel('inviteRole', [['editor', 'Can view and edit'], ['viewer', 'Can view only']], 'editor'))}</div>
+        <div class="toolbar"><button type="button" class="btn primary block" data-invite>＋ Invite family or friends</button></div>
+        <p class="hint">You get a link to send by WhatsApp, Messages or email yourself. Whoever opens it types their name and can then see this trip — and change it, if you chose “Can view and edit”. No password needed. You can change what each person may do here at any time. Links work for 30 days. Passport scans and health details stay private to whoever added them unless they switch on sharing for that item.</p>
         <div id="invite-out"></div>
         ${people.length > 1 ? '<div class="toolbar"><button type="button" class="btn danger" data-cancel-links>Cancel all invite links</button></div>' : ''}
         ${People.pickerHTML(tripId)}`
@@ -1247,21 +1262,31 @@ function peopleSheet(tripId) {
       $('[data-invite]', form)?.addEventListener('click', async (e) => {
         const btn = e.currentTarget; btn.disabled = true; btn.textContent = 'Creating link…';
         try {
-          const token = await Sync.createInvite(tripId);
+          const role = form.elements.inviteRole?.value === 'viewer' ? 'viewer' : 'editor';
+          const token = await Sync.createInvite(tripId, role);
           const c = Sync.cfg();
           const link = `${appURL()}#join=${b64url(JSON.stringify({ u: c.url, k: c.key, t: token, n: t.data.name }))}`;
-          const msg = `Join my trip “${t.data.name}” on Trips — open this link, type your name, and you can see and add to the plan:`;
+          const msg = role === 'viewer'
+            ? `Follow my trip “${t.data.name}” on Trips — open this link and type your name to see the plan as it changes:`
+            : `Join my trip “${t.data.name}” on Trips — open this link, type your name, and you can see and add to the plan:`;
           $('#invite-out', form).innerHTML = `<div class="group" style="padding:12px 16px;word-break:break-all;font:12px ui-monospace,Menlo,monospace">${esc(link)}</div>
             <div class="toolbar"><button type="button" class="btn primary" data-share-link>Send link…</button><button type="button" class="btn" data-copy-link>Copy link</button></div>`;
           $('[data-copy-link]', form).addEventListener('click', () => copy(msg + '\n' + link, 'invite link'));
           $('[data-share-link]', form).addEventListener('click', async () => { if (navigator.share) { try { await navigator.share({ title: t.data.name, text: msg, url: link }); } catch {} } else copy(msg + '\n' + link, 'invite link'); });
           btn.textContent = '＋ New invite link';
+          $('#invite-out', form).insertAdjacentHTML('afterbegin', `<p class="hint" style="margin:0 4px 6px">This link lets people <b>${role === 'viewer' ? 'view only' : 'view and edit'}</b>.</p>`);
         } catch (err) { toast(err.message, 4500); btn.textContent = '＋ Invite family or friends'; }
         btn.disabled = false;
       });
       $('[data-cancel-links]', form)?.addEventListener('click', async () => {
         if (!confirm('Cancel every invite link for this trip? People already on the trip stay.')) return;
         try { await Sync.cancelInvites(tripId); toast('Invite links cancelled'); } catch (err) { toast(err.message, 4000); }
+      });
+      form.addEventListener('change', async (e) => {
+        const r = e.target.closest('[data-role]'); if (!r) return;
+        r.disabled = true;
+        try { await Sync.setRole(tripId, r.dataset.role, r.value); toast(r.value === 'viewer' ? 'Now view only' : 'Can edit now'); close(); peopleSheet(tripId); }
+        catch (err) { toast(err.message, 5000); r.value = r.value === 'viewer' ? 'editor' : 'viewer'; r.disabled = false; }
       });
       form.addEventListener('click', async (e) => {
         const b = e.target.closest('[data-remove]'); if (!b) return;

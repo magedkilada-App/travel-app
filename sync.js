@@ -116,12 +116,19 @@ const Sync = (() => {
     await run();
     return data; // trip id
   }
-  async function createInvite(tripId) {
+  // role: 'editor' (can change the trip) or 'viewer' (can only look)
+  async function createInvite(tripId, role = 'editor') {
     await run(); // make sure the trip itself is on the server first
     if (!members.some((m) => m.trip_id === tripId && m.user_id === state.userId)) throw new Error('This trip has not reached the cloud yet — check your connection and try again.');
-    const { data, error } = await need().from('travel_invites').insert({ trip_id: tripId }).select('token').single();
-    if (error) throw error;
+    const row = role === 'viewer' ? { trip_id: tripId, role } : { trip_id: tripId };
+    const { data, error } = await need().from('travel_invites').insert(row).select('token').single();
+    if (error) throw new Error(/column .*role|role.* column/i.test(error.message) ? 'One-time setup needed: run supabase/add-viewers.sql in your Supabase SQL editor.' : error.message);
     return data.token;
+  }
+  async function setRole(tripId, userId, role) {
+    const { error } = await need().rpc('travel_set_role', { p_trip: tripId, p_user: userId, p_role: role });
+    if (error) throw new Error(/function .*does not exist|Could not find the function/i.test(error.message) ? 'One-time setup needed: run supabase/add-viewers.sql in your Supabase SQL editor.' : error.message);
+    await run();
   }
   async function cancelInvites(tripId) {
     const { error } = await need().from('travel_invites').update({ revoked: true }).eq('trip_id', tripId).eq('revoked', false);
@@ -133,8 +140,8 @@ const Sync = (() => {
     await run();
   }
   // "My people": the owner adds someone who already shares (or shared) a trip with them — checked again by the server
-  async function addMember(tripId, userId) {
-    const { error } = await need().rpc('travel_add_member', { p_trip: tripId, p_user: userId });
+  async function addMember(tripId, userId, role = 'editor') {
+    const { error } = await need().rpc('travel_add_member', role === 'viewer' ? { p_trip: tripId, p_user: userId, p_role: role } : { p_trip: tripId, p_user: userId });
     if (error) throw new Error(/function .*does not exist|Could not find the function/i.test(error.message) ? 'One-time setup needed: run supabase/add-people.sql in your Supabase SQL editor.' : error.message);
     await run();
   }
@@ -321,7 +328,7 @@ const Sync = (() => {
 
   return {
     cfg, setCfg, init, signIn, signUp, joinAsGuest, signOut, setName, sendReset, recover, changePassword,
-    acceptInvite, createInvite, cancelInvites, removeMember, addMember, allMembers, knownPeople, membersOf, roleIn,
+    acceptInvite, createInvite, setRole, cancelInvites, removeMember, addMember, allMembers, knownPeople, membersOf, roleIn,
     schedule, run, download, state,
     on: (f) => listeners.add(f), off: (f) => listeners.delete(f),
   };

@@ -64,7 +64,7 @@ const Places = (() => {
   }
   async function ensureCoords(t) {
     const missing = t.data.destinations.filter((x) => x.lat == null && !x.lookedUp && x.name);
-    if (!missing.length || !navigator.onLine) return;
+    if (!missing.length || !navigator.onLine || !canEditTrip(t.id)) return; // viewers: the owner's devices fill these in
     const found = {};
     for (const m of missing) { try { found[m.id] = (await geocodeCity(m.name))[0] || null; } catch { return; } }
     await updateTrip(t.id, (d) => d.destinations.forEach((x) => {
@@ -237,6 +237,7 @@ const Places = (() => {
     }
   }
   async function setLoc(tripId, sec, id, key, loc, q) {
+    if (!canEditTrip(tripId)) return;
     await updateTrip(tripId, (d) => { const y = (sec === 'itinerary' ? d.itinerary : d[sec]).find((z) => z.id === id); if (y) { y[key] = loc; y[key + 'Q'] = q; } });
     if (route().sec === 'map' && !$('.sheet-bg')) render();
   }
