@@ -1,46 +1,168 @@
 -- Trips app — one-time setup for a NEW, separate Supabase project.
 -- Paste the whole file into Supabase → SQL Editor → New query → Run.
--- Safe to run twice.
+-- Safe to run again (it updates what is already there).
+--
+-- Model: a trip is shared through travel_members. The person who creates a
+-- trip is its owner; people who join through an invite link are editors.
+-- Owner and editors can see and edit the trip, its files and expenses.
+-- Only the owner can invite, remove people or delete the trip.
 
--- 1. Table: one row per trip / packing template / file record
+-- ---------------------------------------------------------------- tables
 create table if not exists public.travel_docs (
   id          text primary key,
-  user_id     uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  user_id     uuid default auth.uid() references auth.users (id) on delete set null, -- creator
+  trip_id     text,                                  -- null only for personal packing templates
   kind        text not null check (kind in ('trip', 'template', 'file')),
   data        jsonb not null default '{}'::jsonb,
-  updated_at  bigint not null,               -- device clock (ms), used to pick the newer edit
+  updated_at  bigint not null,                       -- device clock (ms): newer edit wins per item
   deleted     boolean not null default false,
-  synced_at   timestamptz not null default now()  -- server clock, used as the sync cursor
+  synced_at   timestamptz not null default now()     -- server clock: the sync cursor
 );
-create index if not exists travel_docs_user_synced on public.travel_docs (user_id, synced_at);
+create index if not exists travel_docs_trip on public.travel_docs (trip_id);
+create index if not exists travel_docs_synced on public.travel_docs (synced_at);
 
-create or replace function public.travel_docs_touch() returns trigger
-language plpgsql set search_path = '' as $$
+create table if not exists public.travel_members (
+  trip_id   text not null,
+  user_id   uuid not null references auth.users (id) on delete cascade,
+  role      text not null default 'editor' check (role in ('owner', 'editor')),
+  name      text,
+  email     text,
+  added_at  timestamptz not null default now(),
+  primary key (trip_id, user_id)
+);
+create index if not exists travel_members_user on public.travel_members (user_id);
+
+create table if not exists public.travel_invites (
+  token       text primary key default replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''),
+  trip_id     text not null,
+  created_by  uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  created_at  timestamptz not null default now(),
+  expires_at  timestamptz not null default now() + interval '30 days',
+  revoked     boolean not null default false
+);
+create index if not exists travel_invites_trip on public.travel_invites (trip_id);
+
+-- ---------------------------------------------------------------- helpers
+-- security definer so policies can check membership without recursion
+create or replace function public.travel_is_member(t text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.travel_members m where m.trip_id = t and m.user_id = auth.uid())
+$$;
+create or replace function public.travel_is_owner(t text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.travel_members m where m.trip_id = t and m.user_id = auth.uid() and m.role = 'owner')
+$$;
+create or replace function public.travel_trip_claimed(t text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.travel_members m where m.trip_id = t)
+$$;
+
+-- ---------------------------------------------------------------- triggers
+create or replace function public.travel_docs_before() returns trigger
+language plpgsql security definer set search_path = '' as $$
 begin
   new.synced_at := now();
-  new.user_id := auth.uid();   -- a row always belongs to whoever wrote it
+  if tg_op = 'INSERT' then
+    new.user_id := auth.uid();
+    if new.kind = 'trip' then new.trip_id := new.id; end if;
+  else
+    new.user_id := old.user_id;   -- creator, trip and kind never change
+    new.trip_id := old.trip_id;
+    new.kind    := old.kind;
+    if old.kind = 'trip' and new.deleted and not old.deleted and not public.travel_is_owner(old.id) then
+      raise exception 'Only the trip owner can delete a trip' using errcode = '42501';
+    end if;
+  end if;
   return new;
 end $$;
-drop trigger if exists travel_docs_touch on public.travel_docs;
-create trigger travel_docs_touch before insert or update on public.travel_docs
-  for each row execute function public.travel_docs_touch();
+drop trigger if exists travel_docs_before on public.travel_docs;
+create trigger travel_docs_before before insert or update on public.travel_docs
+  for each row execute function public.travel_docs_before();
 
--- 2. Row-level security: each signed-in user sees only their own rows
+create or replace function public.travel_docs_after_insert() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if new.kind = 'trip' and auth.uid() is not null then
+    insert into public.travel_members (trip_id, user_id, role, name, email)
+    values (new.id, auth.uid(), 'owner', auth.jwt() -> 'user_metadata' ->> 'name', auth.jwt() ->> 'email')
+    on conflict do nothing;
+  end if;
+  return new;
+end $$;
+drop trigger if exists travel_docs_after_insert on public.travel_docs;
+create trigger travel_docs_after_insert after insert on public.travel_docs
+  for each row execute function public.travel_docs_after_insert();
+
+-- ---------------------------------------------------------------- joining with an invite link
+create or replace function public.travel_accept_invite(p_token text, p_name text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare v_trip text;
+begin
+  if auth.uid() is null then raise exception 'Not signed in'; end if;
+  select trip_id into v_trip from public.travel_invites
+   where token = p_token and not revoked and expires_at > now();
+  if v_trip is null then
+    raise exception 'This invite link has expired or was cancelled. Ask for a new one.';
+  end if;
+  insert into public.travel_members (trip_id, user_id, role, name, email)
+  values (v_trip, auth.uid(), 'editor', nullif(trim(p_name), ''), auth.jwt() ->> 'email')
+  on conflict (trip_id, user_id) do update set name = coalesce(excluded.name, public.travel_members.name);
+  return v_trip;
+end $$;
+
+revoke execute on function public.travel_is_member(text), public.travel_is_owner(text), public.travel_trip_claimed(text),
+  public.travel_accept_invite(text, text) from public, anon;
+grant execute on function public.travel_is_member(text), public.travel_is_owner(text), public.travel_trip_claimed(text),
+  public.travel_accept_invite(text, text) to authenticated, service_role;
+
+-- ---------------------------------------------------------------- row-level security
 alter table public.travel_docs enable row level security;
-drop policy if exists "own rows select" on public.travel_docs;
-drop policy if exists "own rows insert" on public.travel_docs;
-drop policy if exists "own rows update" on public.travel_docs;
-drop policy if exists "own rows delete" on public.travel_docs;
-create policy "own rows select" on public.travel_docs for select to authenticated using (user_id = (select auth.uid()));
-create policy "own rows insert" on public.travel_docs for insert to authenticated with check (user_id = (select auth.uid()));
-create policy "own rows update" on public.travel_docs for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
-create policy "own rows delete" on public.travel_docs for delete to authenticated using (user_id = (select auth.uid()));
+alter table public.travel_members enable row level security;
+alter table public.travel_invites enable row level security;
 
--- 3. Explicit grants (signed-in users + service role only; never anon)
-revoke all on public.travel_docs from anon;
-grant select, insert, update, delete on public.travel_docs to authenticated, service_role;
+drop policy if exists "docs read" on public.travel_docs;
+drop policy if exists "docs insert" on public.travel_docs;
+drop policy if exists "docs update" on public.travel_docs;
+create policy "docs read" on public.travel_docs for select to authenticated using (
+  (trip_id is null and user_id = (select auth.uid())) or public.travel_is_member(trip_id));
+create policy "docs insert" on public.travel_docs for insert to authenticated with check (
+  (kind = 'template' and trip_id is null and user_id = (select auth.uid()))
+  or public.travel_is_member(trip_id)
+  or (kind = 'trip' and trip_id = id and not public.travel_trip_claimed(id)));
+create policy "docs update" on public.travel_docs for update to authenticated
+  using ((trip_id is null and user_id = (select auth.uid())) or public.travel_is_member(trip_id))
+  with check ((trip_id is null and user_id = (select auth.uid())) or public.travel_is_member(trip_id));
+-- no delete policy: deletions are soft (deleted = true) so every device hears about them
 
--- 4. Private storage bucket for tickets / PDFs / photos, one folder per user
+drop policy if exists "members read" on public.travel_members;
+drop policy if exists "members remove" on public.travel_members;
+drop policy if exists "members rename self" on public.travel_members;
+create policy "members read" on public.travel_members for select to authenticated using (public.travel_is_member(trip_id));
+create policy "members remove" on public.travel_members for delete to authenticated using (
+  role <> 'owner' and (user_id = (select auth.uid()) or public.travel_is_owner(trip_id)));
+create policy "members rename self" on public.travel_members for update to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+
+drop policy if exists "invites read" on public.travel_invites;
+drop policy if exists "invites create" on public.travel_invites;
+drop policy if exists "invites cancel" on public.travel_invites;
+create policy "invites read" on public.travel_invites for select to authenticated using (public.travel_is_owner(trip_id));
+create policy "invites create" on public.travel_invites for insert to authenticated
+  with check (public.travel_is_owner(trip_id) and created_by = (select auth.uid()));
+create policy "invites cancel" on public.travel_invites for update to authenticated
+  using (public.travel_is_owner(trip_id)) with check (public.travel_is_owner(trip_id));
+
+-- ---------------------------------------------------------------- explicit grants (never anon)
+revoke all on public.travel_docs, public.travel_members, public.travel_invites from anon;
+revoke all on public.travel_docs, public.travel_members, public.travel_invites from authenticated;
+grant select, insert, update on public.travel_docs to authenticated;
+grant select, delete on public.travel_members to authenticated;
+grant update (name) on public.travel_members to authenticated;
+grant select, insert on public.travel_invites to authenticated;
+grant update (revoked) on public.travel_invites to authenticated;
+grant all on public.travel_docs, public.travel_members, public.travel_invites to service_role;
+
+-- ---------------------------------------------------------------- files: private bucket, folder per trip
 insert into storage.buckets (id, name, public, file_size_limit)
 values ('travel-files', 'travel-files', false, 52428800)
 on conflict (id) do update set public = false, file_size_limit = 52428800;
@@ -50,10 +172,20 @@ drop policy if exists "travel files insert" on storage.objects;
 drop policy if exists "travel files update" on storage.objects;
 drop policy if exists "travel files delete" on storage.objects;
 create policy "travel files select" on storage.objects for select to authenticated
-  using (bucket_id = 'travel-files' and (storage.foldername(name))[1] = (select auth.uid())::text);
+  using (bucket_id = 'travel-files' and public.travel_is_member((storage.foldername(name))[1]));
 create policy "travel files insert" on storage.objects for insert to authenticated
-  with check (bucket_id = 'travel-files' and (storage.foldername(name))[1] = (select auth.uid())::text);
+  with check (bucket_id = 'travel-files' and public.travel_is_member((storage.foldername(name))[1]));
 create policy "travel files update" on storage.objects for update to authenticated
-  using (bucket_id = 'travel-files' and (storage.foldername(name))[1] = (select auth.uid())::text);
+  using (bucket_id = 'travel-files' and public.travel_is_member((storage.foldername(name))[1]));
 create policy "travel files delete" on storage.objects for delete to authenticated
-  using (bucket_id = 'travel-files' and (storage.foldername(name))[1] = (select auth.uid())::text);
+  using (bucket_id = 'travel-files' and public.travel_is_member((storage.foldername(name))[1]));
+
+-- ---------------------------------------------------------------- live updates
+do $$ begin
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'travel_docs') then
+    alter publication supabase_realtime add table public.travel_docs;
+  end if;
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'travel_members') then
+    alter publication supabase_realtime add table public.travel_members;
+  end if;
+end $$;

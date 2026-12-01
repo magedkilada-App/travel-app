@@ -92,9 +92,11 @@ const Parse = (() => {
   function bookingType(text) {
     const t = text.toLowerCase();
     if (/hotel|airbnb|hostel|resort|check-?in|room|stay/.test(t)) return 'hotel';
+    if (/taxi|uber|careem|\bcab\b|transfer/.test(t)) return 'taxi';
     if (/flight|flt|airline|boarding|airport/.test(t) || FLIGHT_NO_RE.test(text) && /\b(to|from|→|-)\b/.test(t)) return 'flight';
     if (/train|rail/.test(t)) return 'train';
     if (/car rental|rental car|hertz|avis|sixt|europcar/.test(t)) return 'car';
+    if (/\bbus\b|coach/.test(t)) return 'bus';
     if (/ferry|cruise|boat/.test(t)) return 'ferry';
     if (/tour|ticket|museum|show|concert|restaurant|dinner|table/.test(t)) return 'activity';
     return 'other';
@@ -108,15 +110,37 @@ const Parse = (() => {
     return { type: bookingType(text), title, conf, date: d ? d.iso : '', time: time(text), place: '', details: '', link: (text.match(/https?:\/\/\S+/) || [''])[0] };
   }
 
+  const TRANSPORT_RE = /\b(flights?|flt|airline|boarding|airport|trains?|rail|taxi|uber|careem|cab|transfer|ferry|boat|bus|coach|car rental|rental car|hertz|avis|sixt|europcar|metro|tram)\b/i;
+  const HOUSING_RE = /\b(hotel|airbnb|hostel|resort|apartment|villa|guest ?house|check-?in|check-?out|accommodation|stay(ing)? at)\b/i;
+  const FOOD_RE = /\b(restaurant|dinner|lunch|breakfast|brunch|caf[eé]|coffee|bistro|trattoria|osteria|pizzeria|gelato|bakery|table for|food|eat)\b/i;
+  const TODO_RE = /^(pack|bring|buy|to ?do|call|email|book|renew|print|check|remember to|don'?t forget|need to)\b/i;
+
   // Quick-add: which section does this line most likely belong to?
+  // → transport | housing | activities | food | todo | expense | note
   function guess(text) {
     const t = text.trim();
     if (!t) return 'note';
-    if (/^(pack|bring|buy|don'?t forget)\b/i.test(t)) return 'packing';
-    if (BOOKING_RE.test(t) || confCode(t) && /\b(conf|pnr|booking|ref)/i.test(t)) return 'booking';
-    if (money(t)) return 'expense';
-    if (time(t) || DAY_RE.test(t) || dates(t).length) return 'plan';
+    if (TODO_RE.test(t)) return 'todo';
+    const hasConf = !!confCode(t) && /\b(conf|pnr|booking|ref|reservation)/i.test(t);
+    if (money(t) && !hasConf) return 'expense';
+    if (TRANSPORT_RE.test(t)) return 'transport';
+    if (HOUSING_RE.test(t)) return 'housing';
+    if (FOOD_RE.test(t)) return 'food';
+    if (BOOKING_RE.test(t) || hasConf || time(t) || DAY_RE.test(t) || dates(t).length) return 'activities';
     return 'note';
+  }
+  // Which section a booking/plan line belongs to (used when folding old data in)
+  function section(text, type) {
+    if (type === 'hotel') return 'housing';
+    if (['flight', 'train', 'car', 'ferry', 'taxi', 'bus'].includes(type)) return 'transport';
+    if (FOOD_RE.test(text)) return 'food';
+    if (HOUSING_RE.test(text)) return 'housing';
+    if (TRANSPORT_RE.test(text) && !/\b(tour|museum|ticket)\b/i.test(text)) return 'transport';
+    return 'activities';
+  }
+  function fromTo(text) {
+    const m = /(?:^|\s)([A-Z][\p{L}.-]+(?:\s[A-Z][\p{L}.-]+)?)\s*(?:→|->|–|-|\bto\b)\s*([A-Z][\p{L}.-]+(?:\s[A-Z][\p{L}.-]+)?)/u.exec(text);
+    return m ? { from: m[1], to: m[2] } : { from: '', to: '' };
   }
 
   const CHECK_RE = /^\s*(?:[☐☑✓✔✗▢□■◦○●]|\[\s?[xX✓]?\s?\]|-\s\[\s?[xX]?\s?\])\s*/;
@@ -178,5 +202,5 @@ const Parse = (() => {
     return out;
   }
 
-  return { dates, time, money, booking, bookingType, confCode, guess, note, iso };
+  return { dates, time, money, booking, bookingType, confCode, guess, section, fromTo, note, iso };
 })();

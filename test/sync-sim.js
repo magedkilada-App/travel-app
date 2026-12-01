@@ -1,29 +1,84 @@
-// Two simulated devices syncing through an in-memory fake of the Supabase table.
-// Run: node test/sync-sim.js
+// Simulated devices syncing + sharing through an in-memory fake of the
+// Supabase tables. The fake applies the same membership rules as
+// supabase/setup.sql (RLS + triggers). Run: node test/sync-sim.js
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const root = path.join(__dirname, '..');
-const server = { rows: new Map(), clock: 0, blobs: new Map() };
+const server = { docs: new Map(), members: [], invites: new Map(), clock: 0, blobs: new Map() };
+const now = () => new Date(Date.UTC(2030, 0, 1) + ++server.clock * 20000).toISOString();
+const isMember = (uid, t) => server.members.some((m) => m.trip_id === t && m.user_id === uid);
+const isOwner = (uid, t) => server.members.some((m) => m.trip_id === t && m.user_id === uid && m.role === 'owner');
+const canSee = (uid, r) => (r.trip_id == null && r.user_id === uid) || isMember(uid, r.trip_id);
+
 function fakeClient(uid) {
+  const table = (name) => {
+    let filters = [], lo = 0, hi = 1e9, since = null, op = 'select', payload = null, single = false;
+    const q = {
+      select() { return q; }, order() { return q; }, single() { single = true; return q; },
+      range(a, b) { lo = a; hi = b; return q; },
+      gte(_c, v) { since = v; return q; },
+      eq(c, v) { filters.push([c, v]); return q; },
+      insert(v) { op = 'insert'; payload = v; return q; },
+      update(v) { op = 'update'; payload = v; return q; },
+      delete() { op = 'delete'; return q; },
+      async upsert(rows) {
+        for (const r of [].concat(rows)) {
+          const old = server.docs.get(r.id);
+          if (old) {
+            if (!canSee(uid, old)) return { error: { message: 'RLS' } };
+            if (old.kind === 'trip' && r.deleted && !old.deleted && !isOwner(uid, old.id)) return { error: { message: 'Only the trip owner can delete a trip' } };
+            server.docs.set(r.id, { ...old, data: r.data, updated_at: r.updated_at, deleted: r.deleted, synced_at: now() });
+          } else {
+            const row = { ...r, user_id: uid, trip_id: r.kind === 'trip' ? r.id : r.trip_id, synced_at: now() };
+            const ok = (row.kind === 'template' && row.trip_id == null) || isMember(uid, row.trip_id) || (row.kind === 'trip' && !server.members.some((m) => m.trip_id === row.id));
+            if (!ok) return { error: { message: 'RLS insert' } };
+            server.docs.set(r.id, JSON.parse(JSON.stringify(row)));
+            if (row.kind === 'trip') server.members.push({ trip_id: row.id, user_id: uid, role: 'owner', name: 'owner', email: null, added_at: now() });
+          }
+        }
+        return { error: null };
+      },
+      then(res) {
+        const match = (r) => filters.every(([c, v]) => r[c] === v);
+        if (name === 'travel_docs') {
+          const all = [...server.docs.values()].filter((r) => canSee(uid, r) && match(r) && (!since || r.synced_at >= since)).sort((a, b) => a.synced_at.localeCompare(b.synced_at));
+          return res({ data: all.slice(lo, hi + 1).map((r) => JSON.parse(JSON.stringify(r))), error: null });
+        }
+        if (name === 'travel_members') {
+          if (op === 'delete') {
+            const before = server.members.length;
+            server.members = server.members.filter((m) => !(match(m) && m.role !== 'owner' && (m.user_id === uid || isOwner(uid, m.trip_id))));
+            return res({ error: before === server.members.length ? { message: 'nothing removed' } : null });
+          }
+          if (op === 'update') { server.members.filter((m) => m.user_id === uid && match(m)).forEach((m) => Object.assign(m, payload)); return res({ error: null }); }
+          return res({ data: server.members.filter((m) => isMember(uid, m.trip_id)).map((m) => ({ ...m })), error: null });
+        }
+        if (name === 'travel_invites') {
+          if (op === 'insert') {
+            if (!isOwner(uid, payload.trip_id)) return res({ data: null, error: { message: 'RLS invite' } });
+            const token = 'tok' + server.clock++; server.invites.set(token, { trip_id: payload.trip_id, revoked: false });
+            return res({ data: single ? { token } : [{ token }], error: null });
+          }
+          if (op === 'update') { for (const v of server.invites.values()) if (filters.every(([c, x]) => v[c] === x) && isOwner(uid, v.trip_id)) v.revoked = true; return res({ error: null }); }
+        }
+        return res({ data: [], error: null });
+      },
+    };
+    return q;
+  };
   return {
-    auth: { getSession: async () => ({ data: { session: { user: { id: uid, email: 'test@example.com' } } } }), onAuthStateChange() {} },
-    from() {
-      let since = null, lo = 0, hi = 1e9;
-      const q = {
-        select() { return q; }, order() { return q; },
-        range(a, b) { lo = a; hi = b; return q; },
-        gte(_c, v) { since = v; return q; },
-        then(res) {
-          const all = [...server.rows.values()].filter((r) => !since || r.synced_at >= since).sort((a, b) => a.synced_at.localeCompare(b.synced_at));
-          res({ data: all.slice(lo, hi + 1).map((r) => JSON.parse(JSON.stringify(r))), error: null });
-        },
-        async upsert(rows) { for (const r of rows) server.rows.set(r.id, { ...JSON.parse(JSON.stringify(r)), synced_at: new Date(Date.UTC(2030, 0, 1) + ++server.clock * 20000).toISOString() }); return { error: null }; },
-      };
-      return q;
+    auth: { getSession: async () => ({ data: { session: { user: { id: uid, email: uid + '@example.com' } } } }), onAuthStateChange() {}, updateUser: async () => ({}) },
+    from: table,
+    async rpc(fn, args) {
+      const inv = server.invites.get(args.p_token);
+      if (!inv || inv.revoked) return { data: null, error: { message: 'This invite link has expired or was cancelled.' } };
+      if (!isMember(uid, inv.trip_id)) server.members.push({ trip_id: inv.trip_id, user_id: uid, role: 'editor', name: args.p_name, email: null, added_at: now() });
+      return { data: inv.trip_id, error: null };
     },
+    channel: () => ({ on() { return this; }, subscribe() { return this; } }), removeChannel() {},
     storage: { from: () => ({ upload: async (p, b) => { server.blobs.set(p, b); return { error: null }; }, remove: async () => ({}), download: async (p) => ({ data: server.blobs.get(p), error: null }) }) },
   };
 }
-function device(name) {
+function device(name, uid) {
   const stores = { docs: new Map(), blobs: new Map(), meta: new Map() };
   const DB = {
     all: async (s) => [...stores[s].values()].map((x) => structuredClone(x)),
@@ -32,36 +87,65 @@ function device(name) {
     del: async (s, k) => { stores[s].delete(k); },
     async meta(k, v) { if (v === undefined) return stores.meta.get(k)?.v; stores.meta.set(k, { k, v }); },
   };
-  const ctx = { DB, console, structuredClone, setTimeout, clearTimeout, setInterval: () => 0, Date, JSON, Math, Map, Set, Number, String, Object, Array, Promise, CustomEvent: class { constructor(t) { this.type = t; } },
+  const ctx = { DB, console: { ...console, warn() {} }, structuredClone, setTimeout, clearTimeout, setInterval: () => 0, Date, JSON, Math, Map, Set, Number, String, Object, Array, Promise,
+    CustomEvent: class { constructor(t) { this.type = t; } },
     localStorage: { getItem: () => JSON.stringify({ url: 'x', key: 'y' }), setItem() {}, removeItem() {} },
+    location: { origin: 'https://example', pathname: '/' },
     navigator: { onLine: true }, document: { addEventListener() {}, visibilityState: 'hidden' } };
-  ctx.window = { addEventListener() {}, dispatchEvent() {}, supabase: { createClient: () => fakeClient('user-1') } };
+  ctx.window = { addEventListener() {}, dispatchEvent() {}, supabase: { createClient: () => fakeClient(uid) } };
   vm.createContext(ctx);
   for (const f of ['merge.js', 'sync.js']) vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8').replace(/^const (\w+) =/m, 'globalThis.$1 ='), ctx);
   const save = async (doc) => { const cur = stores.docs.get(doc.id); doc.base = cur?.base; doc.updated_at = Math.max(Date.now(), (cur?.updated_at || 0) + 1); doc.dirty = true; await DB.put('docs', doc); };
-  return { name, ctx, stores, save, sync: () => ctx.Sync.run(), get: (id) => structuredClone(stores.docs.get(id)) };
+  return { name, ctx, S: ctx.Sync, stores, save, sync: () => ctx.Sync.run(), get: (id) => structuredClone(stores.docs.get(id)) };
 }
 const assert = (c, m) => { if (!c) { console.error('FAIL:', m); process.exitCode = 1; } else console.log('ok  -', m); };
+const edit = async (dev, id, fn) => { const d = dev.get(id); fn(d.data); await dev.save(d); };
+
 (async () => {
-  const A = device('iPhone'), B = device('iPad');
-  await A.save({ id: 't1', kind: 'trip', deleted: false, data: { name: 'Rome', notes: 'hello', bookings: [], packing: [{ id: 'p1', text: 'Passport', done: false }] } });
-  await A.sync(); await B.sync();
-  assert(B.get('t1')?.data.name === 'Rome', 'trip created on A appears on B');
-  // concurrent edits
-  let a = A.get('t1'); a.data.bookings.push({ id: 'b1', title: 'Flight', conf: 'XK7Q2P' }); a.data.notes = 'hello\nfrom iPhone'; await A.save(a);
-  let b = B.get('t1'); b.data.packing[0].done = true; b.data.packing.push({ id: 'p2', text: 'Charger', done: false }); b.data.notes = 'hello\nfrom iPad'; await B.save(b);
-  await A.sync(); await B.sync(); await A.sync();
-  const fa = A.get('t1').data, fb = B.get('t1').data;
-  assert(JSON.stringify(fa) === JSON.stringify(fb), 'both devices converge to the same trip');
-  assert(fa.bookings.length === 1 && fa.packing.length === 2 && fa.packing[0].done, 'booking from A + packing changes from B both kept');
-  assert(fa.notes.includes('from iPhone') && fa.notes.includes('from iPad'), 'notes edited on both devices: both texts kept');
-  // deletion of an item on one device survives
-  a = A.get('t1'); a.data.packing = a.data.packing.filter((p) => p.id !== 'p2'); await A.save(a);
-  b = B.get('t1'); b.data.name = 'Rome 2027'; await B.save(b);
-  await A.sync(); await B.sync(); await A.sync();
-  assert(B.get('t1').data.packing.length === 1 && B.get('t1').data.name === 'Rome 2027' && A.get('t1').data.name === 'Rome 2027', 'item deleted on A stays deleted while B renamed the trip');
-  // trip deletion
-  a = A.get('t1'); a.deleted = true; await A.save(a); await A.sync(); await B.sync();
-  assert(B.get('t1').deleted === true, 'trip deleted on A is deleted on B');
-  assert(!A.get('t1').dirty && !B.get('t1').dirty, 'nothing left unsynced');
+  const A = device('owner iPhone', 'owner'), A2 = device('owner iPad', 'owner'), G = device('guest phone', 'guest'), X = device('stranger', 'stranger');
+  for (const d of [A, A2, G, X]) await d.ctx.Sync.init();
+
+  // Own trip syncs to the owner's second device
+  await A.save({ id: 't1', kind: 'trip', deleted: false, data: { name: 'Rome', notes: 'hello', transport: [], housing: [], activities: [], food: [], todo: [{ id: 'p1', text: 'Passport', done: false, group: 'Documents' }], expenses: [] } });
+  await A.sync(); await A2.sync();
+  assert(A2.get('t1')?.data.name === 'Rome', 'trip created on iPhone appears on iPad');
+  assert(A.S.roleIn('t1') === 'owner', 'creator is the owner');
+
+  // Concurrent edits on two devices merge
+  await edit(A, 't1', (d) => { d.transport.push({ id: 'f1', type: 'flight', title: 'MS791', conf: 'XK7Q2P' }); d.notes = 'hello\nfrom iPhone'; });
+  await edit(A2, 't1', (d) => { d.todo[0].done = true; d.todo.push({ id: 'p2', text: 'Charger', group: 'Electronics', done: false }); d.notes = 'hello\nfrom iPad'; });
+  await A.sync(); await A2.sync(); await A.sync();
+  const fa = A.get('t1').data;
+  assert(JSON.stringify(fa) === JSON.stringify(A2.get('t1').data), 'both devices converge');
+  assert(fa.transport.length === 1 && fa.todo.length === 2 && fa.todo[0].done, 'flight from one device + to-do changes from the other both kept');
+  assert(fa.notes.includes('from iPhone') && fa.notes.includes('from iPad'), 'notes edited on both devices keep both texts');
+
+  // Strangers see nothing
+  await X.sync();
+  assert(!X.get('t1'), 'someone not invited cannot see the trip');
+
+  // Invite → guest joins → sees and edits
+  const token = await A.S.createInvite('t1');
+  await G.sync();
+  const joined = await G.S.acceptInvite(token, 'Mona');
+  assert(joined === 't1' && G.get('t1')?.data.name === 'Rome', 'guest joins with the invite link and gets the trip');
+  assert(G.S.roleIn('t1') === 'editor', 'guest is an editor');
+  await edit(G, 't1', (d) => { d.food.push({ id: 'r1', title: 'Da Enzo', date: '2027-06-04', time: '20:00' }); });
+  await edit(A, 't1', (d) => { d.housing.push({ id: 'h1', type: 'hotel', title: 'Hotel Artemide' }); });
+  await G.sync(); await A.sync(); await G.sync(); await A2.sync();
+  assert(A.get('t1').data.food[0]?.title === 'Da Enzo' && G.get('t1').data.housing[0]?.title === 'Hotel Artemide' && A2.get('t1').data.food.length === 1, 'guest and owner edits reach everyone');
+
+  // Guest cannot delete the trip; owner can remove the guest
+  const gd = G.get('t1'); gd.deleted = true; await G.save(gd); await G.sync();
+  assert(!server.docs.get('t1').deleted, 'an editor cannot delete the trip for everyone');
+  await A.S.removeMember('t1', 'guest'); await G.sync();
+  assert(!G.get('t1'), 'removed guest loses the trip from their device');
+  await A.S.cancelInvites('t1');
+  let err = null; try { await G.S.acceptInvite(token, 'Mona'); } catch (e) { err = e; }
+  assert(err && /expired|cancelled/.test(err.message), 'cancelled invite links stop working');
+
+  // Owner deletes the trip
+  const ad = A.get('t1'); ad.deleted = true; await A.save(ad); await A.sync(); await A2.sync();
+  assert(A2.get('t1').deleted === true, 'trip deleted by the owner is deleted on the other device');
+  assert(![A, A2].some((d) => [...d.stores.docs.values()].some((x) => x.dirty)), 'nothing left unsynced');
 })();

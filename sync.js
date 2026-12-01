@@ -1,21 +1,30 @@
-// Optional cloud sync through the user's own Supabase project.
+// Cloud sync + trip sharing through the user's own Supabase project.
 // Nothing about the project is committed: URL + anon key live in this
-// device's localStorage, entered once in Settings (or via a setup link).
+// device's localStorage, entered once in Settings or carried by a setup /
+// invite link (in the # part, which browsers never send to a server).
 const Sync = (() => {
   const CFG_KEY = 'travel.cfg';
   const TABLE = 'travel_docs';
   const BUCKET = 'travel-files';
-  let client = null, running = false, again = false, timer = null;
+  let client = null, running = false, again = false, timer = null, channel = null;
   const listeners = new Set();
-  const state = { status: 'off', message: '', last: null, email: null };
+  const state = { status: 'off', message: '', last: null, email: null, userId: null, anon: false, name: '' };
+  let members = []; // every membership row I can see (my trips' people)
 
   function cfg() { try { return JSON.parse(localStorage.getItem(CFG_KEY) || 'null'); } catch { return null; } }
   function setCfg(c) {
+    const old = cfg();
     if (c) localStorage.setItem(CFG_KEY, JSON.stringify(c)); else localStorage.removeItem(CFG_KEY);
-    client = null; init();
+    if (!old || !c || old.url !== c.url || old.key !== c.key) { unsubscribe(); client = null; }
   }
   function emit() { listeners.forEach((f) => { try { f(state); } catch {} }); }
   function set(status, message = '') { state.status = status; state.message = message; emit(); }
+  function setUser(u) {
+    state.userId = u?.id || null;
+    state.email = u?.email || null;
+    state.anon = !!u?.is_anonymous;
+    state.name = u?.user_metadata?.name || '';
+  }
 
   function getClient() {
     if (client) return client;
@@ -24,13 +33,9 @@ const Sync = (() => {
     client = window.supabase.createClient(c.url, c.key, {
       auth: { persistSession: true, autoRefreshToken: true, storageKey: 'travel.auth', detectSessionInUrl: false },
     });
-    client.auth.onAuthStateChange((_e, session) => {
-      state.email = session?.user?.email || null;
-      emit();
-    });
+    client.auth.onAuthStateChange((_e, session) => { setUser(session?.user); emit(); });
     return client;
   }
-
   async function user() {
     const c = getClient(); if (!c) return null;
     const { data } = await c.auth.getSession();
@@ -39,38 +44,90 @@ const Sync = (() => {
 
   async function init() {
     state.last = await DB.meta('lastSyncAt') || null;
+    members = await DB.meta('members') || [];
     const c = getClient();
-    if (!c) { state.email = null; set('off'); return; }
+    if (!c) { setUser(null); set('off'); return; }
     const u = await user();
-    state.email = u?.email || null;
+    setUser(u);
     set(u ? 'idle' : 'signedout');
-    if (u) run();
+    if (u) { subscribe(); run(); }
   }
+  function need() { const c = getClient(); if (!c) throw new Error('Sync is not set up on this device.'); return c; }
 
-  async function signIn(email, password) {
-    const c = getClient(); if (!c) throw new Error('Enter the project URL and key first.');
-    const { error } = await c.auth.signInWithPassword({ email, password });
-    if (error) throw error;
-    // A fresh sign-in pulls everything again.
+  async function afterSignIn() {
     await DB.meta('lastPull', null);
-    state.email = email; set('idle'); run();
+    await DB.meta('memberTrips', null);
+    set('idle'); subscribe(); await run();
   }
-  async function signUp(email, password) {
-    const c = getClient(); if (!c) throw new Error('Enter the project URL and key first.');
-    const { data, error } = await c.auth.signUp({ email, password });
+  // Owner (and anyone who wants their trips on several devices): email + password
+  async function signIn(email, password) {
+    const { error } = await need().auth.signInWithPassword({ email, password });
     if (error) throw error;
-    if (data.session) { state.email = email; set('idle'); run(); return 'in'; }
+    await afterSignIn();
+  }
+  async function signUp(email, password, name) {
+    const { data, error } = await need().auth.signUp({ email, password, options: { data: { name }, emailRedirectTo: location.origin + location.pathname } });
+    if (error) throw error;
+    if (data.session) { await afterSignIn(); return 'in'; }
     return 'confirm';
   }
+  // Family & friends: name only (Supabase anonymous sign-in), via an invite link
+  async function joinAsGuest(name) {
+    const { error } = await need().auth.signInAnonymously({ options: { data: { name } } });
+    if (error) throw error;
+    await afterSignIn();
+  }
   async function signOut() {
+    unsubscribe();
     const c = getClient(); if (c) await c.auth.signOut();
-    state.email = null; set('signedout');
+    setUser(null); set('signedout');
+  }
+  async function setName(name) {
+    const c = need();
+    const { error } = await c.auth.updateUser({ data: { name } });
+    if (error) throw error;
+    state.name = name;
+    if (state.userId) await c.from('travel_members').update({ name }).eq('user_id', state.userId);
+    await run();
   }
 
-  function schedule(ms = 1500) {
-    clearTimeout(timer);
-    timer = setTimeout(run, ms);
+  // ---------------------------------------------------------------- sharing
+  async function acceptInvite(token, name) {
+    const { data, error } = await need().rpc('travel_accept_invite', { p_token: token, p_name: name || state.name || '' });
+    if (error) throw error;
+    await run();
+    return data; // trip id
   }
+  async function createInvite(tripId) {
+    await run(); // make sure the trip itself is on the server first
+    if (!members.some((m) => m.trip_id === tripId && m.user_id === state.userId)) throw new Error('This trip has not reached the cloud yet — check your connection and try again.');
+    const { data, error } = await need().from('travel_invites').insert({ trip_id: tripId }).select('token').single();
+    if (error) throw error;
+    return data.token;
+  }
+  async function cancelInvites(tripId) {
+    const { error } = await need().from('travel_invites').update({ revoked: true }).eq('trip_id', tripId).eq('revoked', false);
+    if (error) throw error;
+  }
+  async function removeMember(tripId, userId) {
+    const { error } = await need().from('travel_members').delete().eq('trip_id', tripId).eq('user_id', userId);
+    if (error) throw error;
+    await run();
+  }
+  const membersOf = (tripId) => members.filter((m) => m.trip_id === tripId).sort((a, b) => (a.role === 'owner' ? -1 : 0) - (b.role === 'owner' ? -1 : 0) || a.added_at.localeCompare(b.added_at));
+  const roleIn = (tripId) => members.find((m) => m.trip_id === tripId && m.user_id === state.userId)?.role || null;
+
+  // ---------------------------------------------------------------- live updates
+  function subscribe() {
+    const c = getClient(); if (!c || channel) return;
+    channel = c.channel('travel-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: TABLE }, () => schedule(400))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'travel_members' }, () => schedule(400))
+      .subscribe();
+  }
+  function unsubscribe() { if (channel && client) client.removeChannel(channel); channel = null; }
+
+  function schedule(ms = 1500) { clearTimeout(timer); timer = setTimeout(run, ms); }
 
   async function run() {
     if (running) { again = true; return; }
@@ -80,12 +137,14 @@ const Sync = (() => {
     running = true; set('busy');
     let changed = false;
     try {
-      changed = await pull(c, u) || changed;
-      changed = await push(c, u) || changed;
-      await fetchMissingBlobs(c, u);
+      changed = await syncMembers(c, u) || changed;
+      changed = await pull(c) || changed;
+      const pushedTrips = await push(c);
+      if (pushedTrips) changed = await syncMembers(c, u) || changed; // new trips now have their owner row
+      await fetchMissingBlobs(c);
       state.last = new Date().toISOString();
       await DB.meta('lastSyncAt', state.last);
-      set('ok');
+      set(state.pushProblem ? 'err' : 'ok', state.pushProblem || '');
     } catch (e) {
       console.warn('sync', e);
       set('err', e.message || String(e));
@@ -94,6 +153,57 @@ const Sync = (() => {
       if (changed) window.dispatchEvent(new CustomEvent('docs-changed'));
       if (again) { again = false; schedule(300); }
     }
+  }
+
+  // Which trips am I in? New ones are fetched whole; ones I was removed from leave this device.
+  async function syncMembers(c, u) {
+    const { data, error } = await c.from('travel_members').select('trip_id,user_id,role,name,email,added_at');
+    if (error) throw error;
+    const before = JSON.stringify(members);
+    members = data; await DB.meta('members', data);
+    const mine = new Set(data.filter((m) => m.user_id === u.id).map((m) => m.trip_id));
+    const prev = new Set(await DB.meta('memberTrips') || []);
+    const fresh = !(await DB.meta('lastPull'));
+    let changed = before !== JSON.stringify(members);
+    if (!(data.length === 0 && prev.size > 2)) { // never wipe everything on a suspicious empty answer
+      for (const t of prev) if (!mine.has(t)) { await dropTrip(t); changed = true; }
+    }
+    if (!fresh) for (const t of mine) if (!prev.has(t)) { changed = await pullTrip(c, t) || changed; }
+    await DB.meta('memberTrips', [...mine]);
+    return changed;
+  }
+  async function dropTrip(tripId) {
+    for (const d of await DB.all('docs')) {
+      if (d.id === tripId || (d.kind === 'file' && d.data.tripId === tripId)) { await DB.del('docs', d.id); await DB.del('blobs', d.id); }
+    }
+  }
+  async function pullTrip(c, tripId) {
+    const { data, error } = await c.from(TABLE).select('id,kind,data,updated_at,deleted,synced_at').eq('trip_id', tripId);
+    if (error) throw error;
+    let changed = false;
+    for (const r of data) changed = await mergeRow(r) || changed;
+    return changed;
+  }
+
+  async function mergeRow(r) {
+    r.updated_at = Number(r.updated_at);
+    const l = await DB.get('docs', r.id);
+    let next;
+    if (!l) next = { ...r, dirty: false, base: r.data };
+    else if (!l.dirty) {
+      if (Merge.eq(l.data, r.data) && !!l.deleted === !!r.deleted) next = null;
+      else next = { ...r, dirty: false, base: r.data };
+    } else if (l.deleted || r.deleted) {
+      next = l.updated_at >= r.updated_at ? { ...l, base: r.data } : { ...r, dirty: false, base: r.data };
+    } else {
+      const data = Merge.merge3(l.base || {}, l.data, r.data, l.updated_at >= r.updated_at);
+      next = { ...l, data, base: r.data, updated_at: Math.max(l.updated_at, r.updated_at) + 1, dirty: true };
+    }
+    if (r.deleted && r.kind === 'file') await DB.del('blobs', r.id);
+    if (!next) return false;
+    delete next.synced_at;
+    await DB.put('docs', next);
+    return true;
   }
 
   async function pull(c) {
@@ -106,24 +216,7 @@ const Sync = (() => {
       if (since) q = q.gte('synced_at', new Date(Date.parse(since) - 10000).toISOString());
       const { data, error } = await q;
       if (error) throw error;
-      for (const r of data) {
-        r.updated_at = Number(r.updated_at);
-        const l = await DB.get('docs', r.id);
-        let next;
-        if (!l) next = { ...r, dirty: false, base: r.data };
-        else if (!l.dirty) {
-          if (Merge.eq(l.data, r.data) && l.deleted === r.deleted) { next = null; }
-          else next = { ...r, dirty: false, base: r.data };
-        } else if (l.deleted || r.deleted) {
-          next = l.updated_at >= r.updated_at ? { ...l, base: r.data } : { ...r, dirty: false, base: r.data };
-        } else {
-          const data = Merge.merge3(l.base || {}, l.data, r.data, l.updated_at >= r.updated_at);
-          next = { ...l, data, base: r.data, updated_at: Math.max(l.updated_at, r.updated_at) + 1, dirty: true };
-        }
-        if (next) { delete next.synced_at; await DB.put('docs', next); changed = true; }
-        if (r.deleted && r.kind === 'file') await DB.del('blobs', r.id);
-        cursor = r.synced_at;
-      }
+      for (const r of data) { changed = await mergeRow(r) || changed; cursor = r.synced_at; }
       if (data.length < PAGE) break;
       from += PAGE;
     }
@@ -131,45 +224,60 @@ const Sync = (() => {
     return changed;
   }
 
-  async function push(c, u) {
+  const tripOf = (d) => d.kind === 'trip' ? d.id : d.kind === 'file' ? d.data.tripId : null;
+  async function upsertRows(c, docs) {
+    if (!docs.length) return [];
+    const rows = docs.map((d) => ({ id: d.id, kind: d.kind, trip_id: tripOf(d), data: d.data, updated_at: d.updated_at, deleted: !!d.deleted }));
+    const { error } = await c.from(TABLE).upsert(rows, { onConflict: 'id' });
+    if (!error) return docs;
+    // One bad row must not block the rest: retry one by one.
+    const ok = [];
+    for (let i = 0; i < rows.length; i++) {
+      const r = await c.from(TABLE).upsert(rows[i], { onConflict: 'id' });
+      if (!r.error) ok.push(docs[i]);
+      else { console.warn('push rejected', rows[i].id, r.error); state.pushProblem = 'Some changes could not be saved: ' + r.error.message; }
+    }
+    return ok;
+  }
+  async function push(c) {
+    state.pushProblem = '';
     const docs = (await DB.all('docs')).filter((d) => d.dirty);
     if (!docs.length) return false;
-    // Upload file contents before their record, so other devices can fetch them.
+    const done = [];
+    // Trips and templates first (a new trip creates its membership), then files.
+    done.push(...await upsertRows(c, docs.filter((d) => d.kind !== 'file')));
+    const files = [];
     for (const d of docs.filter((x) => x.kind === 'file')) {
-      const path = `${u.id}/${d.id}`;
-      if (d.deleted) { await c.storage.from(BUCKET).remove([path]); continue; }
+      const path = `${d.data.tripId}/${d.id}`;
+      if (d.deleted) { await c.storage.from(BUCKET).remove([path]); files.push(d); continue; }
       const b = await DB.get('blobs', d.id);
       if (b && !b.uploaded) {
         const { error } = await c.storage.from(BUCKET).upload(path, b.blob, { upsert: true, contentType: d.data.type || 'application/octet-stream' });
-        if (error) throw error;
+        if (error) { state.pushProblem = 'A file could not be uploaded: ' + error.message; continue; }
         await DB.put('blobs', { ...b, uploaded: true });
       }
+      files.push(d);
     }
-    const rows = docs.map((d) => ({ id: d.id, kind: d.kind, data: d.data, updated_at: d.updated_at, deleted: !!d.deleted, user_id: u.id }));
-    for (let i = 0; i < rows.length; i += 200) {
-      const { error } = await c.from(TABLE).upsert(rows.slice(i, i + 200), { onConflict: 'id' });
-      if (error) throw error;
-    }
-    for (const d of docs) {
+    done.push(...await upsertRows(c, files));
+    for (const d of done) {
       const cur = await DB.get('docs', d.id);
       if (cur && cur.updated_at === d.updated_at) await DB.put('docs', { ...cur, dirty: false, base: cur.data });
     }
-    return false;
+    return done.some((d) => d.kind === 'trip' && !d.deleted && !members.some((m) => m.trip_id === d.id));
   }
 
-  async function fetchMissingBlobs(c, u) {
+  async function fetchMissingBlobs(c) {
     const files = (await DB.all('docs')).filter((d) => d.kind === 'file' && !d.deleted);
     for (const f of files) {
       if (await DB.get('blobs', f.id)) continue;
       if ((f.data.size || 0) > 30 * 1024 * 1024) continue; // very large: fetched when opened
-      await download(f.id, c, u).catch(() => {});
+      await download(f.id, c).catch(() => {});
     }
   }
-
-  async function download(id, c = getClient(), u) {
+  async function download(id, c = getClient()) {
     if (!c) return null;
-    u = u || await user(); if (!u) return null;
-    const { data, error } = await c.storage.from(BUCKET).download(`${u.id}/${id}`);
+    const f = await DB.get('docs', id); if (!f) return null;
+    const { data, error } = await c.storage.from(BUCKET).download(`${f.data.tripId}/${id}`);
     if (error) throw error;
     const rec = { id, blob: data, uploaded: true };
     await DB.put('blobs', rec);
@@ -179,7 +287,12 @@ const Sync = (() => {
 
   window.addEventListener('online', () => schedule(500));
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') schedule(300); });
-  setInterval(() => { if (document.visibilityState === 'visible') run(); }, 60000);
+  setInterval(() => { if (document.visibilityState === 'visible') run(); }, 45000);
 
-  return { cfg, setCfg, init, signIn, signUp, signOut, schedule, run, download, state, on: (f) => listeners.add(f), off: (f) => listeners.delete(f) };
+  return {
+    cfg, setCfg, init, signIn, signUp, joinAsGuest, signOut, setName,
+    acceptInvite, createInvite, cancelInvites, removeMember, membersOf, roleIn,
+    schedule, run, download, state,
+    on: (f) => listeners.add(f), off: (f) => listeners.delete(f),
+  };
 })();
