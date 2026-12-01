@@ -992,6 +992,18 @@ const IMP_SECS = {
   packing: ['🧳', 'Packing', [['text', 'Item']]],
   expense: ['💵', 'Expense', [['text', 'What'], ['amount', 'Amount', 'number'], ['currency', 'Currency']]],
 };
+// Bookings found in a paste can be moved to another section before importing
+const IMP_MOVABLE = ['transport', 'housing', 'food', 'activities', 'plan'];
+function moveImp(x, sec) {
+  if (sec === x.sec || !IMP_MOVABLE.includes(sec)) return;
+  const d = x.data;
+  if (sec === 'plan') d.text = d.text || d.title || '';
+  else d.title = d.title || d.text || '';
+  if (sec === 'transport') d.type = SEC.transport.types.some((t) => t[0] === d.type) ? d.type : 'other';
+  else if (sec === 'housing') d.type = SEC.housing.types.some((t) => t[0] === d.type) ? d.type : 'hotel';
+  else d.type = undefined;
+  x.sec = sec;
+}
 function importNote() {
   const all = trips();
   let res = null, timer = null;
@@ -1001,13 +1013,16 @@ function importNote() {
     const order = Object.keys(IMP_SECS);
     const its = res.items.map((x, i) => ({ x, i })).sort((a, b) => order.indexOf(a.x.sec) - order.indexOf(b.x.sec));
     const priv = res.items.some((x) => x.private);
+    const keep = form.elements.keepFull ? form.elements.keepFull.checked : !priv;
+    const secPick = (x, i) => IMP_MOVABLE.includes(x.sec) ? `<select class="imp-sec" data-sec="${i}" aria-label="Which section">${IMP_MOVABLE.map((k) => `<option value="${k}" ${k === x.sec ? 'selected' : ''}>${IMP_SECS[k][0]} ${esc(IMP_SECS[k][1])}</option>`).join('')}</select>` : '';
     p.innerHTML = `<div class="preview-box" style="margin-bottom:8px">${res.name ? `<b>${esc(res.name)}</b><br>` : ''}<span class="muted">${esc(fmtRange(res.start, res.end) || 'No dates found')}</span> · ${res.items.length} item${res.items.length === 1 ? '' : 's'} found${res.unsorted.length ? ` · ${res.unsorted.length} line${res.unsorted.length === 1 ? '' : 's'} not understood (kept in a note)` : ''}</div>
       ${its.map(({ x, i }) => { const [icon, label, fields] = IMP_SECS[x.sec] || IMP_SECS.activities; return `<div class="imp-it ${x.off ? 'off' : ''}" data-i="${i}">
-        <label class="imp-head"><input type="checkbox" data-pick="${i}" ${x.off ? '' : 'checked'}> ${icon} <b>${esc(label)}</b>${x.private ? ' <span class="muted small">· only you will see it</span>' : ''}</label>
+        <div class="imp-top"><label class="imp-head"><input type="checkbox" data-pick="${i}" ${x.off ? '' : 'checked'}> ${icon} <b>${esc(label)}</b>${x.private ? ' <span class="muted small">· only you will see it</span>' : ''}</label>${secPick(x, i)}</div>
         <div class="imp-f">${fields.map(([k, l, type]) => `<label><span>${esc(l)}</span><input data-k="${k}" ${type ? `type="${type}"` : ''} value="${esc(x.data[k] ?? '')}"></label>`).join('')}</div>
         ${x.data.details ? `<div class="meta">${esc(x.data.details)}</div>` : ''}</div>`; }).join('') || '<div class="small muted">No bookings or plans recognised.</div>'}
+      <button type="button" class="btn" data-imp-add style="margin:2px 4px 6px">＋ Add a booking by hand</button>
       ${res.unsorted.length ? `<details style="margin:8px 4px"><summary class="small" style="cursor:pointer">Not understood — will be kept in a note</summary><div class="small muted" style="white-space:pre-wrap;margin-top:4px">${esc(res.unsorted.join('\n'))}</div></details>` : ''}
-      <label class="row" style="margin-top:8px;border-radius:10px;background:var(--card)"><input type="checkbox" class="switch" name="keepFull" ${priv ? '' : 'checked'}><div class="grow small">Also keep the full pasted text as a note${priv ? '<div class="meta">Off because it holds ticket / loyalty numbers — notes are visible to everyone on the trip</div>' : ''}</div></label>`;
+      <label class="row" style="margin-top:8px;border-radius:10px;background:var(--card)"><input type="checkbox" class="switch" name="keepFull" ${keep ? 'checked' : ''}><div class="grow small">Also keep the full pasted text as a note${priv ? '<div class="meta">Off because it holds ticket / loyalty numbers — notes are visible to everyone on the trip</div>' : ''}</div></label>`;
   };
   sheet({
     title: 'Import from Notes',
@@ -1022,9 +1037,18 @@ function importNote() {
         clearTimeout(timer);
         timer = setTimeout(() => { const txt = form.elements.text.value; res = txt.trim() ? Extract.run(txt) : null; paint(form); }, 250);
       });
+      $('#imp-prev', form).addEventListener('click', (e) => {
+        if (!e.target.closest('[data-imp-add]') || !res) return;
+        const txt = form.elements.text.value;
+        res.items.push({ sec: Parse.guess(txt) === 'food' ? 'food' : 'activities', data: { title: Parse.venue(txt), date: res.start || '', time: '', conf: '', place: '', link: '', details: '' } });
+        paint(form);
+        const boxes = form.querySelectorAll('#imp-prev .imp-it');
+        boxes[boxes.length - 1]?.querySelector('input[data-k]')?.focus();
+      });
       $('#imp-prev', form).addEventListener('input', (e) => {
         const box = e.target.closest('.imp-it'); if (!box || !res) return;
         const x = res.items[+box.dataset.i];
+        if (e.target.dataset.sec != null) { moveImp(x, e.target.value); paint(form); return; }
         if (e.target.dataset.pick != null) { x.off = !e.target.checked; box.classList.toggle('off', x.off); }
         else if (e.target.dataset.k) x.data[e.target.dataset.k] = e.target.type === 'number' ? parseFloat(e.target.value) || 0 : e.target.value;
       });

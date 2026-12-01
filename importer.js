@@ -105,12 +105,28 @@ const Parse = (() => {
     if (/tour|ticket|museum|show|concert|restaurant|dinner|table/.test(t)) return 'activity';
     return 'other';
   }
+  // The place's name inside a confirmation email: "… your visit at Tai Woo Seafood Restaurant."
+  const VENUE_WORD = '(?:restaurant|seafood|bistro|brasserie|caf[eé]|cafe|steakhouse|trattoria|osteria|izakaya|kitchen|grill|dining|ristorante|tavern|teahouse|dim sum)';
+  function venue(text) {
+    // whole capitalised names that contain a venue word, e.g. "Tai Woo Seafood Restaurant"
+    const re = new RegExp(`((?:[A-Z][\\p{L}&'’-]*[ \\t]+){0,5}[A-Z][\\p{L}&'’-]*)`, 'gu');
+    const vw = new RegExp(`\\b${VENUE_WORD}\\b`, 'i');
+    const counts = new Map();
+    for (const r of String(text).matchAll(re)) {
+      let n = r[1].replace(/^(?:Dear|Our|The|At|Welcome to|Thank you for|Your)\s+/, '').trim();
+      if (!vw.test(n) || n.split(/\s+/).length < 2 || /^(Seafood|Restaurant|Dining|Kitchen)$/i.test(n)) continue;
+      counts.set(n, (counts.get(n) || 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0]?.[0] || '';
+  }
   function booking(text) {
     const d = dates(text)[0];
     const conf = confCode(text);
     let title = text;
     if (conf) title = title.replace(new RegExp(`\\b(?:conf(?:irmation)?|booking|reservation|pnr|record locator|ref(?:erence)?|code)?\\s*(?:no\\.?|number|#|code)?\\s*[:#-]?\\s*${conf}\\b`, 'i'), '');
     title = title.replace(/\s+/g, ' ').replace(/[\s,;:–-]+$/, '').trim() || text.trim();
+    // A pasted email is not a title: use the place's name, else its first short line
+    if (title.length > 80) title = venue(text) || (text.split('\n').map((l) => l.trim()).find((l) => l && l.length <= 80 && !/^(dear|hi|hello)\b/i.test(l)) || title).slice(0, 80);
     return { type: bookingType(text), title, conf, date: d ? d.iso : '', time: time(text), place: '', details: '', link: (text.match(/https?:\/\/\S+/) || [''])[0] };
   }
 
@@ -211,7 +227,7 @@ const Parse = (() => {
     return out;
   }
 
-  return { dates, time, money, booking, bookingType, confCode, guess, section, fromTo, note, iso, HEADING_RE };
+  return { dates, time, money, venue, booking, bookingType, confCode, guess, section, fromTo, note, iso, HEADING_RE };
 })();
 
 // Booking text → structured items. Reads blocks of lines (an e-ticket, a hotel confirmation, an insurance
@@ -321,6 +337,35 @@ const Extract = (() => {
       take(a, b);
     }
 
+    // ---- restaurant confirmation emails: the name is in the letter, the details in a
+    // "Date: / Time: / Guests:" table (Mail copies each cell on its own line or after a tab)
+    const LABEL = (w) => new RegExp(`^\\s*(?:${w})\\b\\s*[:：]?\\s*(.*)$`, 'i');
+    const valueAt = (k, re) => { const m = re.exec(lines[k] || ''); if (!m) return null; const v = m[1].trim(); return v ? { v, a: k, b: k } : (lines[k + 1] || '').trim() ? { v: lines[k + 1].trim(), a: k, b: k + 1 } : null; };
+    for (let i = 0; i < lines.length; i++) {
+      if (used.has(i)) continue;
+      const dv = valueAt(i, LABEL('(?:reservation |booking |dining )?date'));
+      const d = dv && Parse.dates(dv.v)[0]?.iso;
+      if (!d) continue;
+      const around = lines.slice(Math.max(0, i - 20), i + 12).join('\n');
+      if (!FOOD_RE.test(around) || HOTEL_RE.test(around) && !/\b(restaurant|dining|table)\b/i.test(around)) continue;
+      const span = [dv.a, dv.b];
+      let t = '', party = '';
+      for (let k = Math.max(0, i - 6); k < Math.min(lines.length, i + 8); k++) {
+        const tv = !t && valueAt(k, LABEL('(?:reservation |arrival )?time'));
+        if (tv && times(tv.v)[0]) { t = times(tv.v)[0]; span.push(tv.a, tv.b); }
+        const gv = !party && valueAt(k, LABEL('(?:numbers? of |no\\.? of )?(?:guests?|people|persons|pax|party size|covers|diners)'));
+        if (gv && /\d/.test(gv.v)) { party = gv.v.replace(/\s+/g, ' '); span.push(gv.a, gv.b); }
+        const nv = valueAt(k, LABEL('name'));
+        if (nv && k < i) span.push(nv.a, nv.b);
+      }
+      const phone = (/(\+\d[\d\s-]{7,}\d)/.exec(around) || [])[1] || '', mail = (/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/.exec(around) || [])[0] || '';
+      items.push({ sec: 'food', data: {
+        title: (Parse.venue(around) || Parse.venue(lines.join('\n')) || 'Restaurant reservation').slice(0, 80), date: d, time: t, place: '', conf: conf(around), link: '',
+        details: [party && 'Table for ' + party, phone && 'Tel ' + phone.trim(), mail].filter(Boolean).join(' · '),
+      } });
+      take(Math.min(...span), Math.max(...span));
+    }
+
     // ---- restaurant reservations
     for (let i = 0; i < lines.length; i++) {
       if (used.has(i) || !FOOD_RE.test(lines[i]) || lines[i].length > 90) continue;
@@ -382,7 +427,7 @@ const Extract = (() => {
     for (const x of plain.packing) items.push({ sec: 'packing', data: x });
     for (const x of plain.expenses) items.push({ sec: 'expense', data: x, off: true });
     const first = lines.find((l) => l.trim()) || '';
-    const name = first && !flightCandidates(first).length && !CONF_RE.test(first) && first.length < 60 && !HOTEL_RE.test(first) ? tidy(first.replace(/^#+\s*/, '')) : '';
+    const name = first && !/^\s*(dear|hi|hello|good (morning|afternoon|evening))\b/i.test(first) && !flightCandidates(first).length && !CONF_RE.test(first) && first.length < 60 && !HOTEL_RE.test(first) ? tidy(first.replace(/^#+\s*/, '')) : '';
     const ds = items.flatMap((x) => [x.data.date, x.data.endDate]).concat([plain.start, plain.end]).filter((d) => /^\d{4}-/.test(d || '')).sort();
     const unsorted = [...(plain.name && plain.name !== 'Imported trip' && rest.trim() ? [plain.name] : []), ...plain.unsorted].filter((l) => l !== name && /\p{L}{2}/u.test(l));
     return { name, start: ds[0] || plain.start || '', end: ds[ds.length - 1] || plain.end || '', items, unsorted };
