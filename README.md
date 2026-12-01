@@ -9,7 +9,7 @@ Trips can be **shared**. The owner sends an invite link; whoever opens it types 
 ## Where the data is kept
 
 - **On each device**, in the browser's IndexedDB storage. Everything works with no connection.
-- **Sync (optional).** Data can be copied to your own private Supabase project. Row-level security means each account can read only its own rows. The project URL and its public anon key are typed into Settings on each device. They are never committed to this repo, because GitHub Pages publishes every file in it.
+- **Sync (optional).** Data can be copied to your own private Supabase project. Row-level security means each person sees only their own trips and the trips shared with them. The project URL and its public anon key are typed into Settings on each device. They are never committed to this repo, because GitHub Pages publishes every file in it.
 - If the same trip is edited on two devices before they sync, the two versions are merged item by item. Both sets of changes are kept, and notes edited on both devices keep both texts. To test this together with the sharing rules, run `node test/sync-sim.js`.
 
 ## Turning on sync (one time)
