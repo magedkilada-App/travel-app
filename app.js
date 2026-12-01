@@ -18,7 +18,7 @@ const todayISO = () => isoOf(new Date());
 const toDate = (iso) => new Date(iso + 'T00:00:00');
 const addDays = (iso, n) => { const d = toDate(iso); d.setDate(d.getDate() + n); return isoOf(d); };
 const daysBetween = (a, b) => Math.round((toDate(b) - toDate(a)) / 864e5);
-const fmtDay = (iso, opt = { weekday: 'short', day: 'numeric', month: 'short' }) => iso ? toDate(iso).toLocaleDateString(undefined, opt) : '';
+const fmtDay = (iso, opt = { weekday: 'short', day: 'numeric', month: 'short' }) => iso ? toDate(iso).toLocaleDateString(I18N.locale, opt) : '';
 const fmtRange = (a, b) => {
   if (!a) return 'No dates yet';
   if (!b || a === b) return fmtDay(a, { day: 'numeric', month: 'short', year: 'numeric' });
@@ -26,7 +26,7 @@ const fmtRange = (a, b) => {
   return `${fmtDay(a, { day: 'numeric', month: 'short', ...(sameY ? {} : { year: 'numeric' }) })} – ${fmtDay(b, { day: 'numeric', month: 'short', year: 'numeric' })}`;
 };
 const fmtMoney = (n, cur) => {
-  try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: cur, maximumFractionDigits: 2 }).format(n); }
+  try { return new Intl.NumberFormat(I18N.locale, { style: 'currency', currency: cur, maximumFractionDigits: 2 }).format(n); }
   catch { return `${(+n).toFixed(2)} ${cur}`; }
 };
 const b64url = (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -454,7 +454,11 @@ function syncBadge() {
 
 // ---------------------------------------------------------------- trip home + section pages
 // One line per tile so the trip page shows where things stand without opening anything
-const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+// counts: Thai has no plural, so "3 nights" is "3 คืน"
+const PLURAL_TH = { day: 'วัน', expense: 'รายการ', file: 'ไฟล์', flight: 'เที่ยวบิน', item: 'รายการ', night: 'คืน', note: 'โน้ต', parking: 'ที่จอดรถ',
+  phrase: 'วลี', place: 'แห่ง', planned: 'รายการที่วางแผนไว้', rental: 'รถเช่า', stay: 'ที่พัก', tip: 'เคล็ดลับ', taxi: 'แท็กซี่', train: 'รถไฟ',
+  ferry: 'เรือ', bus: 'รถบัส', other: 'รายการ', trip: 'การเดินทาง' };
+const plural = (n, one, many = one + 's') => I18N.lang === 'th' && PLURAL_TH[one] ? `${n} ${PLURAL_TH[one]}` : `${n} ${n === 1 ? one : many}`;
 function tileStatus(t, k) {
   const d = t.data;
   const ofDone = (list, word) => list.length ? `${list.filter((x) => x.done).length} of ${list.length} ${word}` : '';
@@ -564,9 +568,9 @@ function itemCard(t, sec, x) {
 function paidLeft(iso) {
   const ms = new Date(iso) - Date.now();
   if (isNaN(ms)) return '';
-  if (ms <= 0) return `Paid time expired ${new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  if (ms <= 0) return `Paid time expired ${new Date(iso).toLocaleTimeString(I18N.locale, { hour: '2-digit', minute: '2-digit' })}`;
   const h = Math.floor(ms / 36e5), m = Math.floor(ms % 36e5 / 6e4);
-  return `Paid until ${new Date(iso).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })} · ${h ? h + ' h ' : ''}${m} min left`;
+  return `Paid until ${new Date(iso).toLocaleString(I18N.locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' })} · ${h ? h + ' h ' : ''}${m} min left`;
 }
 function licenceChip(t) {
   const c = tripItems(t.id, 'doccheck').find((x) => /driv|permit|idp/i.test(x.data.text));
@@ -901,7 +905,7 @@ function renderNoteBody(n, tripId) {
 }
 VIEWS.notes = (t) => {
   const list = [...t.data.notebook].sort((a, b) => (b.updated || 0) - (a.updated || 0));
-  return `${list.map((n) => `<div class="group note-card"><div class="row" data-act="edit-note" data-id="${t.id}" data-item="${n.id}" role="button" tabindex="0"><div class="grow"><div class="title"><b>${esc(n.title || 'Untitled')}</b></div><div class="meta">${n.updated ? 'Edited ' + esc(new Date(n.updated).toLocaleDateString()) : ''}${n.by ? ' · ' + esc(n.by) : ''}</div></div><span class="muted small">Edit</span></div>
+  return `${list.map((n) => `<div class="group note-card"><div class="row" data-act="edit-note" data-id="${t.id}" data-item="${n.id}" role="button" tabindex="0"><div class="grow"><div class="title"><b>${esc(n.title || 'Untitled')}</b></div><div class="meta">${n.updated ? 'Edited ' + esc(new Date(n.updated).toLocaleDateString(I18N.locale)) : ''}${n.by ? ' · ' + esc(n.by) : ''}</div></div><span class="muted small">Edit</span></div>
       <div class="note-body">${renderNoteBody(n, t.id)}</div></div>`).join('')}
     <div class="group" style="margin-top:12px"><button class="row add" data-act="add-note" data-id="${t.id}">＋ New note</button></div>
     <p class="hint">Write “- [ ] item” for a tickable checklist and “- item” for bullets. Links open with a tap.${isShared(t.id) ? ' Everyone on this trip can see and edit notes.' : ''}</p>`;
@@ -1249,7 +1253,8 @@ function peopleSheet(tripId) {
         ${owner && m.role !== 'owner' ? rolePick(m) : ''}
         ${owner && m.role !== 'owner' ? `<button type="button" class="copy-btn" style="color:var(--red)" data-remove="${m.user_id}" data-name="${esc(memberName(m))}">Remove</button>` : ''}</div>`).join('')
         : `<div class="row muted small" style="cursor:default">Only you, so far.</div>`}</div>
-      ${owner ? `<div class="group" style="margin-top:14px">${fld('People who join with the next link', sel('inviteRole', [['editor', 'Can view and edit'], ['viewer', 'Can view only']], 'editor'))}</div>
+      ${owner ? `<div class="group" style="margin-top:14px">${fld('People who join with the next link', sel('inviteRole', [['editor', 'Can view and edit'], ['viewer', 'Can view only']], 'editor'))}
+        ${fld('Their language', sel('inviteLang', [['en', 'English'], ['th', 'ไทย (Thai)']], I18N.lang))}</div>
         <div class="toolbar"><button type="button" class="btn primary block" data-invite>＋ Invite family or friends</button></div>
         <p class="hint">You get a link to send by WhatsApp, Messages or email yourself. Whoever opens it types their name and can then see this trip — and change it, if you chose “Can view and edit”. No password needed. You can change what each person may do here at any time. Links work for 30 days. Passport scans and health details stay private to whoever added them unless they switch on sharing for that item.</p>
         <div id="invite-out"></div>
@@ -1267,8 +1272,12 @@ function peopleSheet(tripId) {
           const role = form.elements.inviteRole?.value === 'viewer' ? 'viewer' : 'editor';
           const token = await Sync.createInvite(tripId, role);
           const c = Sync.cfg();
-          const link = `${appURL()}#join=${b64url(JSON.stringify({ u: c.url, k: c.key, t: token, n: t.data.name }))}`;
-          const msg = role === 'viewer'
+          const l = form.elements.inviteLang?.value === 'th' ? 'th' : 'en';
+          const link = `${appURL()}#join=${b64url(JSON.stringify({ u: c.url, k: c.key, t: token, n: t.data.name, l }))}`;
+          const msg = l === 'th' ? (role === 'viewer'
+            ? `ติดตามทริป “${t.data.name}” ใน Trips — เปิดลิงก์นี้แล้วพิมพ์ชื่อของคุณ เพื่อดูแผนการเดินทางที่อัปเดตอยู่เสมอ:`
+            : `มาร่วมทริป “${t.data.name}” ใน Trips กัน — เปิดลิงก์นี้ พิมพ์ชื่อของคุณ แล้วคุณจะดูและเพิ่มแผนการเดินทางได้:`)
+            : role === 'viewer'
             ? `Follow my trip “${t.data.name}” on Trips — open this link and type your name to see the plan as it changes:`
             : `Join my trip “${t.data.name}” on Trips — open this link, type your name, and you can see and add to the plan:`;
           $('#invite-out', form).innerHTML = `<div class="group" style="padding:12px 16px;word-break:break-all;font:12px ui-monospace,Menlo,monospace">${esc(link)}</div>
@@ -1306,11 +1315,12 @@ function peopleSheet(tripId) {
 async function handleJoin(info) {
   const PENDING = 'travel.pendingJoin';
   localStorage.setItem(PENDING, JSON.stringify(info));
+  if (info.l && !localStorage.getItem('travel.lang')) I18N.set(info.l);
   const signedIn = !!Sync.state.userId;
   sheet({
     title: 'Join trip',
     saveLabel: 'Join',
-    body: `<div class="hero" style="margin-top:4px"><div class="name">${esc(info.n || 'A trip')}</div><div class="dest">You’ve been invited to see and edit this trip.</div></div>
+    body: `${I18N.pickerHTML()}<div class="hero" style="margin-top:4px"><div class="name">${esc(info.n || 'A trip')}</div><div class="dest">You’ve been invited to see and edit this trip.</div></div>
       <div class="group">${fld('Your name', inp('name', Sync.state.name || '', 'placeholder="e.g. Mona" autofocus autocomplete="given-name"'))}</div>
       <p class="hint">${signedIn ? 'It will be added to your trips.' : 'That’s all — no email or password. To use the trip on another phone or iPad, open the same link there.'}</p>
       ${signedIn ? '' : '<div class="group" style="margin-top:16px"><button type="button" class="row center" data-have-account>I already have a Trips account</button></div>'}
@@ -1373,7 +1383,7 @@ function runSearch() {
 function viewSettings() {
   const c = Sync.cfg() || {}, s = Sync.state;
   const signedIn = !!s.userId;
-  const last = s.last ? new Date(s.last).toLocaleString() : 'never';
+  const last = s.last ? new Date(s.last).toLocaleString(I18N.locale) : 'never';
   const dot = s.status === 'ok' || s.status === 'idle' ? 'ok' : s.status === 'busy' ? 'busy' : s.status === 'err' || s.status === 'signedout' ? 'err' : '';
   return `<h1 class="large" style="margin-top:8px">Settings</h1>
   <h2 class="section">Sync & sharing</h2>
@@ -1388,7 +1398,8 @@ function viewSettings() {
   <p class="hint">${c.url ? 'Trips are saved on this device first and copied to your own private Supabase project whenever you are online. Shared trips update live for everyone on them.' : 'Without sync, trips stay on this device only and cannot be shared. Use Export below to move them.'}</p>
 
   <h2 class="section">Units</h2>
-  <div class="group"><div class="field"><label>Home currency</label><select id="home-cur">${CURRENCIES.map((x) => `<option ${x === settings.home ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+  <div class="group"><div class="field"><label>Language · ภาษา</label>${I18N.pickerHTML()}</div>
+    <div class="field"><label>Home currency</label><select id="home-cur">${CURRENCIES.map((x) => `<option ${x === settings.home ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
     <div class="field"><label>Temperature</label><select id="units">${[['C', '°C'], ['F', '°F']].map(([v, l]) => `<option value="${v}" ${v === settings.units ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
 
   <h2 class="section">Your data</h2>
@@ -1878,6 +1889,7 @@ function showRemoteChanges(list) {
     };
   }
 }
+window.addEventListener('lang-changed', () => render()); // dates and numbers are drawn in the chosen language
 window.addEventListener('remote-changes', async (e) => { await loadAll(); showRemoteChanges(e.detail || []); });
 window.addEventListener('blob-ready', () => { const s = route().sec; if ((s === 'documents' || s === 'health') && !$('.sheet-bg') && !$('.viewer')) render(); });
 Sync.on(() => {

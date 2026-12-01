@@ -13,6 +13,8 @@ The trips list starts with a countdown card for the next trip. An optional numbe
 
 Trips can be **shared**. The owner sends an invite link; whoever opens it types their name and can then see and edit the trip, live on their own devices. The owner can remove people or cancel links. **My people** lists everyone you share or shared a trip with, so the owner can add them to another trip with a tick (needs `supabase/add-people.sql`, below).
 
+**Languages.** English or ไทย (Thai), chosen per device under **Settings → Language** or on the invite screen. The owner can pick the invitee's language under **Share** before creating the link. The app's own text is swapped for Thai as it appears on screen (`i18n.js`, phrases in `i18n-th.js`); what people type stays as typed. The Thai is machine-assisted, so corrections from a Thai speaker are welcome.
+
 ## Where the data is kept
 
 - **On each device**, in the browser's IndexedDB storage. Everything works with no connection.

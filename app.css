@@ -404,3 +404,9 @@ body.view-only [data-act="use-template"], body.view-only [data-act="day-move"] {
 #remote-notice .rn-btns { display: flex; justify-content: flex-end; gap: 8px; }
 #remote-notice button { border: 0; border-radius: 9px; padding: 8px 14px; font-size: 15px; background: var(--bg, #eee); color: inherit; cursor: pointer; }
 #remote-notice button.primary { background: var(--blue); color: #fff; font-weight: 600; }
+
+/* language picker (Settings and the invite screen) */
+.lang-pick { display: inline-flex; gap: 0; border-radius: 9px; overflow: hidden; border: 1px solid var(--sep, rgba(128,128,128,.35)); }
+.lang-pick button { border: 0; background: transparent; color: inherit; padding: 7px 14px; font-size: 15px; cursor: pointer; }
+.lang-pick button.on { background: var(--blue); color: #fff; font-weight: 600; }
+.sheet .lang-pick { margin: 2px 0 10px; }

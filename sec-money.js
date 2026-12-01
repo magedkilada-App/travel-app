@@ -34,7 +34,7 @@ const Money = (() => {
   const stale = () => !rates || Date.now() - (rates.date || rates.fetched) > 48 * 3600e3;
   function ratesLine() {
     if (!rates) return `<p class="hint">No exchange rates on this device yet — they download the first time you are online.</p>`;
-    const when = new Date(rates.date || rates.fetched).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const when = new Date(rates.date || rates.fetched).toLocaleString(I18N.locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     return `<p class="hint">${stale() ? '⚠️ ' : ''}Indicative mid-market rates as of ${esc(when)}${stale() ? ' — may be out of date; they refresh when you are online' : ''}. Banks, cards and exchange offices use their own rates and fees. <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener">Rates By Exchange Rate API</a>.</p>`;
   }
 

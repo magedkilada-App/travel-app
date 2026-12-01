@@ -19,7 +19,7 @@
       const c = JSON.parse(raw);
       const url = c.url || c.u, key = c.key || c.k;
       if (url && key) Sync.setCfg({ url, key });
-      if (m[1] === 'join' && c.t) join = { t: c.t, n: c.n || '' }; else setup = true;
+      if (m[1] === 'join' && c.t) join = { t: c.t, n: c.n || '', l: c.l || '' }; else setup = true;
     } catch { toast('That link looks incomplete — ask for it again.'); }
     history.replaceState(null, '', location.pathname + (setup ? '#/settings' : '#/'));
   }

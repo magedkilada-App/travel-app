@@ -169,7 +169,7 @@ const Places = (() => {
       else {
         const kinds = new Set(r.days.map((y) => y.kind));
         body = `<div class="wx-strip">${r.days.map((y) => `<div class="wx-day ${y.kind}"><div class="small muted">${esc(fmtDay(y.date, { weekday: 'short' }))} ${toDate(y.date).getDate()}</div><div class="wx-i" title="${esc(WMO(y.code)[1])}">${WMO(y.code)[0]}</div><div><b>${deg(y.max)}</b> <span class="muted">${deg(y.min)}</span></div><div class="small" style="color:var(--blue)">${y.rain != null ? '💧' + y.rain + '%' : ''}</div></div>`).join('')}</div>
-          <div class="hint" style="margin:0 16px 10px">${kinds.has('forecast') ? 'Forecast' : ''}${kinds.size > 1 ? ' then ' : ''}${kinds.has('typical') ? `<b>typical weather</b> — the average for these dates over the past ${r.days.find((y) => y.kind === 'typical').years} years, not a forecast; 💧 = share of past days with rain` : ' — 💧 = chance of rain'}. Updated ${esc(new Date(r.fetched).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}.</div>`;
+          <div class="hint" style="margin:0 16px 10px">${kinds.has('forecast') ? 'Forecast' : ''}${kinds.size > 1 ? ' then ' : ''}${kinds.has('typical') ? `<b>typical weather</b> — the average for these dates over the past ${r.days.find((y) => y.kind === 'typical').years} years, not a forecast; 💧 = share of past days with rain` : ' — 💧 = chance of rain'}. Updated ${esc(new Date(r.fetched).toLocaleString(I18N.locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}.</div>`;
       }
       return `<div class="group" style="margin-bottom:12px"><div class="row" data-act="dest-edit" data-id="${t.id}" data-item="${x.id}" role="button" tabindex="0"><span class="lead">📍</span><div class="grow"><div class="title"><b>${esc(x.name)}</b>${x.country ? ` <span class="muted small">${esc(x.country)}</span>` : ''}</div><div class="meta">${esc(fmtRange(s, e))}</div></div><span class="muted small">Edit</span></div>
         ${body}
@@ -497,7 +497,7 @@ const Places = (() => {
     let lastMonth = '';
     const body = cells.map((iso) => {
       const inT = inTrip(d, iso), it = inT || mode === 'month' ? calItems(t, iso) : [];
-      const mo = iso.slice(0, 7), label = mo !== lastMonth && toDate(iso).getDate() <= 7 && iso.slice(8) === '01' ? toDate(iso).toLocaleDateString(undefined, { month: 'short' }) + ' ' : '';
+      const mo = iso.slice(0, 7), label = mo !== lastMonth && toDate(iso).getDate() <= 7 && iso.slice(8) === '01' ? toDate(iso).toLocaleDateString(I18N.locale, { month: 'short' }) + ' ' : '';
       if (iso.slice(8) === '01') lastMonth = mo;
       const max = mode === 'month' ? 3 : 20;
       return `<div class="cal-cell ${inT ? 'in' : ''} ${iso === todayISO() ? 'today' : ''}"><div class="cal-n">${esc(label)}${toDate(iso).getDate()}</div>${it.slice(0, max).map((e) => chip(t, e, mode === 'week')).join('')}${it.length > max ? `<div class="small muted">+${it.length - max} more</div>` : ''}</div>`;
