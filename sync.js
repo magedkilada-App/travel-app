@@ -371,6 +371,8 @@ const Sync = (() => {
     cfg, setCfg, init, signIn, signUp, joinAsGuest, signOut, setName, sendReset, recover, changePassword,
     acceptInvite, createInvite, setRole, cancelInvites, removeMember, addMember, allMembers, knownPeople, membersOf, roleIn,
     schedule, run, download, state,
+    // the signed-in person's access token, for calling the app's own Supabase functions
+    token: async () => { const c = getClient(); return c ? (await c.auth.getSession()).data.session?.access_token || null : null; },
     on: (f) => listeners.add(f), off: (f) => listeners.delete(f),
   };
 })();

@@ -15,6 +15,8 @@ Trips can be **shared**. The owner sends an invite link; whoever opens it types 
 
 **Languages.** English or ไทย (Thai), chosen per device under **Settings → Language** or on the invite screen. The owner can pick the invitee's language under **Share** before creating the link. The app's own text is swapped for Thai as it appears on screen (`i18n.js`, phrases in `i18n-th.js`); what people type stays as typed. The Thai is machine-assisted, so corrections from a Thai speaker are welcome.
 
+**Thai → English.** When someone writes in Thai, people using the app in English see it in English, marked 🌐 (`thai-en.js`); edit forms and Thai-language devices keep the original. Each text is translated once by Claude through the `trips-translate` Supabase Edge Function (`supabase/functions/trips-translate`) and saved in the trip as `translations`, so the whole group shares it. The function only answers signed-in people who are on a trip. It needs the secret `ANTHROPIC_API_KEY` (Supabase dashboard → Edge Functions → Secrets) and is deployed with `supabase functions deploy trips-translate --no-verify-jwt --remote=<project-ref>`; redeploy it if the app moves to another Supabase project. Off per device under Settings → Translate Thai into English.
+
 ## Where the data is kept
 
 - **On each device**, in the browser's IndexedDB storage. Everything works with no connection.
