@@ -178,7 +178,7 @@ const Sync = (() => {
     }
   }
   async function pullTrip(c, tripId) {
-    const { data, error } = await c.from(TABLE).select('id,kind,data,updated_at,deleted,synced_at').eq('trip_id', tripId);
+    const { data, error } = await c.from(TABLE).select('id,kind,data,updated_at,deleted,synced_at,visibility,user_id').eq('trip_id', tripId);
     if (error) throw error;
     let changed = false;
     for (const r of data) changed = await mergeRow(r) || changed;
@@ -211,7 +211,7 @@ const Sync = (() => {
     let changed = false, cursor = since, from = 0;
     const PAGE = 500;
     for (;;) {
-      let q = c.from(TABLE).select('id,kind,data,updated_at,deleted,synced_at').order('synced_at', { ascending: true }).range(from, from + PAGE - 1);
+      let q = c.from(TABLE).select('id,kind,data,updated_at,deleted,synced_at,visibility,user_id').order('synced_at', { ascending: true }).range(from, from + PAGE - 1);
       // 10 s overlap so a row committed a moment late is never skipped; re-reading is harmless.
       if (since) q = q.gte('synced_at', new Date(Date.parse(since) - 10000).toISOString());
       const { data, error } = await q;
@@ -224,10 +224,10 @@ const Sync = (() => {
     return changed;
   }
 
-  const tripOf = (d) => d.kind === 'trip' ? d.id : d.kind === 'file' ? d.data.tripId : null;
+  const tripOf = (d) => d.kind === 'trip' ? d.id : d.kind === 'file' || d.kind === 'item' ? d.data.tripId : null;
   async function upsertRows(c, docs) {
     if (!docs.length) return [];
-    const rows = docs.map((d) => ({ id: d.id, kind: d.kind, trip_id: tripOf(d), data: d.data, updated_at: d.updated_at, deleted: !!d.deleted }));
+    const rows = docs.map((d) => ({ id: d.id, kind: d.kind, trip_id: tripOf(d), data: d.data, updated_at: d.updated_at, deleted: !!d.deleted, visibility: d.visibility === 'private' ? 'private' : 'trip' }));
     const { error } = await c.from(TABLE).upsert(rows, { onConflict: 'id' });
     if (!error) return docs;
     // One bad row must not block the rest: retry one by one.
@@ -244,21 +244,23 @@ const Sync = (() => {
     const docs = (await DB.all('docs')).filter((d) => d.dirty);
     if (!docs.length) return false;
     const done = [];
-    // Trips and templates first (a new trip creates its membership), then files.
-    done.push(...await upsertRows(c, docs.filter((d) => d.kind !== 'file')));
-    const files = [];
-    for (const d of docs.filter((x) => x.kind === 'file')) {
+    // Trips first (a new trip creates its membership), then other rows, then file
+    // contents: storage access is checked against the file's row, so the row goes first.
+    done.push(...await upsertRows(c, docs.filter((d) => d.kind === 'trip' || d.kind === 'template')));
+    done.push(...await upsertRows(c, docs.filter((d) => d.kind === 'item' || d.kind === 'file')));
+    // Also retries uploads that failed on an earlier run.
+    const synced = new Set(docs.filter((x) => !done.includes(x)).map((x) => x.id)); // still unsynced rows: skip
+    const fileDocs = (await DB.all('docs')).filter((x) => x.kind === 'file' && !synced.has(x.id) && (x.deleted ? done.some((y) => y.id === x.id) : true));
+    for (const d of fileDocs) {
       const path = `${d.data.tripId}/${d.id}`;
-      if (d.deleted) { await c.storage.from(BUCKET).remove([path]); files.push(d); continue; }
+      if (d.deleted) { await c.storage.from(BUCKET).remove([path]); continue; }
       const b = await DB.get('blobs', d.id);
       if (b && !b.uploaded) {
         const { error } = await c.storage.from(BUCKET).upload(path, b.blob, { upsert: true, contentType: d.data.type || 'application/octet-stream' });
         if (error) { state.pushProblem = 'A file could not be uploaded: ' + error.message; continue; }
         await DB.put('blobs', { ...b, uploaded: true });
       }
-      files.push(d);
     }
-    done.push(...await upsertRows(c, files));
     for (const d of done) {
       const cur = await DB.get('docs', d.id);
       if (cur && cur.updated_at === d.updated_at) await DB.put('docs', { ...cur, dirty: false, base: cur.data });

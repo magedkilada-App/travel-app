@@ -12,7 +12,8 @@ create table if not exists public.travel_docs (
   id          text primary key,
   user_id     uuid default auth.uid() references auth.users (id) on delete set null, -- creator
   trip_id     text,                                  -- null only for personal packing templates
-  kind        text not null check (kind in ('trip', 'template', 'file')),
+  kind        text not null check (kind in ('trip', 'template', 'file', 'item')),
+  visibility  text not null default 'trip' check (visibility in ('trip', 'private')), -- private = only its creator
   data        jsonb not null default '{}'::jsonb,
   updated_at  bigint not null,                       -- device clock (ms): newer edit wins per item
   deleted     boolean not null default false,
@@ -20,6 +21,12 @@ create table if not exists public.travel_docs (
 );
 create index if not exists travel_docs_trip on public.travel_docs (trip_id);
 create index if not exists travel_docs_synced on public.travel_docs (synced_at);
+-- upgrades an older install of this script
+alter table public.travel_docs add column if not exists visibility text not null default 'trip';
+alter table public.travel_docs drop constraint if exists travel_docs_kind_check;
+alter table public.travel_docs add constraint travel_docs_kind_check check (kind in ('trip', 'template', 'file', 'item'));
+alter table public.travel_docs drop constraint if exists travel_docs_visibility_check;
+alter table public.travel_docs add constraint travel_docs_visibility_check check (visibility in ('trip', 'private'));
 
 create table if not exists public.travel_members (
   trip_id   text not null,
@@ -52,6 +59,14 @@ create or replace function public.travel_is_owner(t text) returns boolean
 language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.travel_members m where m.trip_id = t and m.user_id = auth.uid() and m.role = 'owner')
 $$;
+-- Can I see this row (and its file)? Trip rows: members. Private rows: only their creator.
+create or replace function public.travel_can_see_doc(doc_id text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.travel_docs d
+    where d.id = doc_id
+      and ((d.trip_id is null and d.user_id = auth.uid())
+           or (public.travel_is_member(d.trip_id) and (d.visibility = 'trip' or d.user_id = auth.uid()))))
+$$;
 create or replace function public.travel_trip_claimed(t text) returns boolean
 language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.travel_members m where m.trip_id = t)
@@ -69,6 +84,9 @@ begin
     new.user_id := old.user_id;   -- creator, trip and kind never change
     new.trip_id := old.trip_id;
     new.kind    := old.kind;
+    if new.visibility is distinct from old.visibility and old.user_id is distinct from auth.uid() then
+      raise exception 'Only the person who added this can change who sees it' using errcode = '42501';
+    end if;
     if old.kind = 'trip' and new.deleted and not old.deleted and not public.travel_is_owner(old.id) then
       raise exception 'Only the trip owner can delete a trip' using errcode = '42501';
     end if;
@@ -111,9 +129,9 @@ begin
 end $$;
 
 revoke execute on function public.travel_is_member(text), public.travel_is_owner(text), public.travel_trip_claimed(text),
-  public.travel_accept_invite(text, text) from public, anon;
+  public.travel_can_see_doc(text), public.travel_accept_invite(text, text) from public, anon;
 grant execute on function public.travel_is_member(text), public.travel_is_owner(text), public.travel_trip_claimed(text),
-  public.travel_accept_invite(text, text) to authenticated, service_role;
+  public.travel_can_see_doc(text), public.travel_accept_invite(text, text) to authenticated, service_role;
 
 -- ---------------------------------------------------------------- row-level security
 alter table public.travel_docs enable row level security;
@@ -124,13 +142,15 @@ drop policy if exists "docs read" on public.travel_docs;
 drop policy if exists "docs insert" on public.travel_docs;
 drop policy if exists "docs update" on public.travel_docs;
 create policy "docs read" on public.travel_docs for select to authenticated using (
-  (trip_id is null and user_id = (select auth.uid())) or public.travel_is_member(trip_id));
+  (trip_id is null and user_id = (select auth.uid()))
+  or (public.travel_is_member(trip_id) and (visibility = 'trip' or user_id = (select auth.uid()))));
 create policy "docs insert" on public.travel_docs for insert to authenticated with check (
   (kind = 'template' and trip_id is null and user_id = (select auth.uid()))
   or public.travel_is_member(trip_id)
   or (kind = 'trip' and trip_id = id and not public.travel_trip_claimed(id)));
 create policy "docs update" on public.travel_docs for update to authenticated
-  using ((trip_id is null and user_id = (select auth.uid())) or public.travel_is_member(trip_id))
+  using ((trip_id is null and user_id = (select auth.uid()))
+         or (public.travel_is_member(trip_id) and (visibility = 'trip' or user_id = (select auth.uid()))))
   with check ((trip_id is null and user_id = (select auth.uid())) or public.travel_is_member(trip_id));
 -- no delete policy: deletions are soft (deleted = true) so every device hears about them
 
@@ -167,18 +187,22 @@ insert into storage.buckets (id, name, public, file_size_limit)
 values ('travel-files', 'travel-files', false, 52428800)
 on conflict (id) do update set public = false, file_size_limit = 52428800;
 
+-- Object name is <trip id>/<file id>. Access follows the file's row in travel_docs,
+-- so a private passport scan can be fetched only by the person who added it.
+-- The bucket is private: no public links; the app downloads with the signed-in session.
 drop policy if exists "travel files select" on storage.objects;
 drop policy if exists "travel files insert" on storage.objects;
 drop policy if exists "travel files update" on storage.objects;
 drop policy if exists "travel files delete" on storage.objects;
 create policy "travel files select" on storage.objects for select to authenticated
-  using (bucket_id = 'travel-files' and public.travel_is_member((storage.foldername(name))[1]));
+  using (bucket_id = 'travel-files' and public.travel_can_see_doc(storage.filename(name)));
 create policy "travel files insert" on storage.objects for insert to authenticated
-  with check (bucket_id = 'travel-files' and public.travel_is_member((storage.foldername(name))[1]));
+  with check (bucket_id = 'travel-files' and public.travel_can_see_doc(storage.filename(name))
+              and public.travel_is_member((storage.foldername(name))[1]));
 create policy "travel files update" on storage.objects for update to authenticated
-  using (bucket_id = 'travel-files' and public.travel_is_member((storage.foldername(name))[1]));
+  using (bucket_id = 'travel-files' and public.travel_can_see_doc(storage.filename(name)));
 create policy "travel files delete" on storage.objects for delete to authenticated
-  using (bucket_id = 'travel-files' and public.travel_is_member((storage.foldername(name))[1]));
+  using (bucket_id = 'travel-files' and public.travel_can_see_doc(storage.filename(name)));
 
 -- ---------------------------------------------------------------- live updates
 do $$ begin
