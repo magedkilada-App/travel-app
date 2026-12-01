@@ -992,6 +992,32 @@ const IMP_SECS = {
   packing: ['🧳', 'Packing', [['text', 'Item']]],
   expense: ['💵', 'Expense', [['text', 'What'], ['amount', 'Amount', 'number'], ['currency', 'Currency']]],
 };
+// Screenshots and photos of bookings: the text is read ON THIS DEVICE with Tesseract.js.
+// Only the reader itself (~5 MB, once, then cached by the browser) comes from the internet; the picture never leaves.
+const Ocr = (() => {
+  const SRC = 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';
+  let loading = null;
+  const script = () => window.Tesseract ? Promise.resolve() : new Promise((ok, no) => {
+    const el = document.createElement('script'); el.src = SRC; el.onload = ok;
+    el.onerror = () => { el.remove(); no(new Error('Could not download the text reader. Check the internet connection and try again.')); };
+    document.head.appendChild(el);
+  });
+  const worker = () => (loading ||= script().then(() => window.Tesseract.createWorker('eng')).catch((e) => { loading = null; throw e; }));
+  async function read(file) { const w = await worker(); const { data } = await w.recognize(file); return (data.text || '').replace(/[ \t]+\n/g, '\n').trim(); }
+  return { read };
+})();
+const imageFiles = (list) => [...(list || [])].filter((f) => /^image\//.test(f.type));
+// A file dropped anywhere must never make the browser leave Trips to show it; a picture opens Import.
+window.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
+window.addEventListener('drop', (e) => {
+  if (!e.dataTransfer?.files?.length) return;
+  e.preventDefault();
+  if (e.target.closest?.('[data-imp-drop]')) return; // the Import sheet handles its own drops
+  const imgs = imageFiles(e.dataTransfer.files);
+  if (imgs.length && !document.querySelector('[data-imp-drop]')) importNote(imgs);
+  else if (!imgs.length) toast('To add a file, open the trip’s Documents section');
+});
+
 // Bookings found in a paste can be moved to another section before importing
 const IMP_MOVABLE = ['transport', 'housing', 'food', 'activities', 'plan'];
 function moveImp(x, sec) {
@@ -1004,7 +1030,7 @@ function moveImp(x, sec) {
   else d.type = undefined;
   x.sec = sec;
 }
-function importNote() {
+function importNote(initialImages) {
   const all = trips();
   let res = null, timer = null;
   const paint = (form) => {
@@ -1027,12 +1053,37 @@ function importNote() {
   sheet({
     title: 'Import from Notes',
     saveLabel: 'Import',
-    body: `<p class="hint" style="margin:0 4px 8px">Paste a trip note or booking confirmations (e-tickets, hotel emails, insurance). Nothing leaves this device. You can untick or fix anything before it is saved.</p>
-      <textarea class="qa-input" name="text" style="min-height:160px" placeholder="Paste here…" autofocus></textarea>
+    body: `<div data-imp-drop><p class="hint" style="margin:0 4px 8px">Paste a trip note or booking confirmations (e-tickets, hotel or restaurant emails, insurance) — or a <b>screenshot</b> of one. Pictures are read on this device; nothing you paste leaves it. You can untick or fix anything before it is saved.</p>
+      <textarea class="qa-input" name="text" style="min-height:160px" placeholder="Paste text or a screenshot here…" autofocus></textarea>
+      <div class="toolbar" style="margin-top:6px"><label class="btn" role="button" tabindex="0">📷 Read a screenshot or photo<input type="file" accept="image/*" multiple hidden data-ocr></label></div>
+      <p class="small" id="ocr-msg" style="margin:4px"></p></div>
       <div class="group" style="margin-top:12px">${fld('Into', sel('target', [['new', 'A new trip'], ...all.map((t) => [t.id, t.data.name])], route().view === 'trip' && route().id ? route().id : 'new'))}</div>
       <h2 class="section">What I found</h2><div id="imp-prev"></div>`,
     onOpen(form) {
       paint(form);
+      const ta = form.elements.text, msg = $('#ocr-msg', form);
+      const readImages = async (files) => {
+        const imgs = imageFiles(files);
+        if (!imgs.length) return;
+        for (const [n, f] of imgs.entries()) {
+          msg.textContent = `📷 Reading picture ${imgs.length > 1 ? `${n + 1} of ${imgs.length}` : ''}… (the first time takes a little longer)`;
+          try {
+            const txt = await Ocr.read(f);
+            if (!txt) { msg.textContent = '⚠️ No text found in that picture.'; continue; }
+            ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + txt;
+            ta.dispatchEvent(new Event('input'));
+            msg.textContent = '✅ Text read from the picture — check what I found below. You can fix the text above if a word was misread.';
+          } catch (e) { msg.textContent = '⚠️ ' + (e.message || e); return; }
+        }
+      };
+      $('[data-ocr]', form).addEventListener('change', (e) => { readImages(e.target.files); e.target.value = ''; });
+      $('[data-ocr]', form).parentElement.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('[data-ocr]', form).click(); } });
+      ta.addEventListener('paste', (e) => { const imgs = imageFiles(e.clipboardData?.files); if (imgs.length) { e.preventDefault(); readImages(imgs); } });
+      const zone = $('[data-imp-drop]', form);
+      zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('drop-on'); });
+      zone.addEventListener('dragleave', () => zone.classList.remove('drop-on'));
+      zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('drop-on'); readImages(e.dataTransfer.files); });
+      if (initialImages?.length) readImages(initialImages);
       form.elements.text.addEventListener('input', () => {
         clearTimeout(timer);
         timer = setTimeout(() => { const txt = form.elements.text.value; res = txt.trim() ? Extract.run(txt) : null; paint(form); }, 250);

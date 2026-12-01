@@ -340,7 +340,7 @@ const Extract = (() => {
     // ---- restaurant confirmation emails: the name is in the letter, the details in a
     // "Date: / Time: / Guests:" table (Mail copies each cell on its own line or after a tab)
     const LABEL = (w) => new RegExp(`^\\s*(?:${w})\\b\\s*[:：]?\\s*(.*)$`, 'i');
-    const valueAt = (k, re) => { const m = re.exec(lines[k] || ''); if (!m) return null; const v = m[1].trim(); return v ? { v, a: k, b: k } : (lines[k + 1] || '').trim() ? { v: lines[k + 1].trim(), a: k, b: k + 1 } : null; };
+    const valueAt = (k, re) => { const m = re.exec(lines[k] || ''); if (!m) return null; const v = m[1].replace(/^[|¦\s]+|[|¦\s]+$/g, ''), nx = (lines[k + 1] || '').replace(/^[|¦\s]+|[|¦\s]+$/g, ''); return v ? { v, a: k, b: k } : nx ? { v: nx, a: k, b: k + 1 } : null; };
     for (let i = 0; i < lines.length; i++) {
       if (used.has(i)) continue;
       const dv = valueAt(i, LABEL('(?:reservation |booking |dining )?date'));
@@ -358,7 +358,7 @@ const Extract = (() => {
         const nv = valueAt(k, LABEL('name'));
         if (nv && k < i) span.push(nv.a, nv.b);
       }
-      const phone = (/(\+\d[\d\s-]{7,}\d)/.exec(around) || [])[1] || '', mail = (/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/.exec(around) || [])[0] || '';
+      const phone = (/(\+\d[\d\s-]{7,}\d)/.exec(around) || [])[1] || '', mail = ((/[\w.+-]+ ?@ ?[\w-]+(?:\.[\w-]+)+/.exec(around) || [])[0] || '').replace(/ /g, '');
       items.push({ sec: 'food', data: {
         title: (Parse.venue(around) || Parse.venue(lines.join('\n')) || 'Restaurant reservation').slice(0, 80), date: d, time: t, place: '', conf: conf(around), link: '',
         details: [party && 'Table for ' + party, phone && 'Tel ' + phone.trim(), mail].filter(Boolean).join(' · '),
