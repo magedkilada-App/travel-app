@@ -32,6 +32,7 @@ function fakeClient(uid) {
             const row = { ...r, user_id: uid, trip_id: r.kind === 'trip' ? r.id : r.trip_id, synced_at: now() };
             const ok = (row.kind === 'template' && row.trip_id == null) || isMember(uid, row.trip_id) || (row.kind === 'trip' && !server.members.some((m) => m.trip_id === row.id));
             if (!ok) return { error: { message: 'RLS insert' } };
+            if (!canSee(uid, row)) return { error: { message: 'new row violates row-level security policy for table "travel_docs"' } };
             server.docs.set(r.id, JSON.parse(JSON.stringify(row)));
             if (row.kind === 'trip') server.members.push({ trip_id: row.id, user_id: uid, role: 'owner', name: 'owner', email: null, added_at: now() });
           }
@@ -40,6 +41,17 @@ function fakeClient(uid) {
       },
       then(res) {
         const match = (r) => filters.every(([c, v]) => r[c] === v);
+        if (name === 'travel_docs' && op === 'insert') {
+          for (const r of [].concat(payload)) {
+            if (server.docs.has(r.id)) return res({ error: { code: '23505', message: 'duplicate key value violates unique constraint' } });
+            const row = { ...r, user_id: uid, trip_id: r.kind === 'trip' ? r.id : r.trip_id, synced_at: now() };
+            const ok = (row.kind === 'template' && row.trip_id == null) || isMember(uid, row.trip_id) || (row.kind === 'trip' && !server.members.some((m) => m.trip_id === row.id));
+            if (!ok) return res({ error: { message: 'RLS insert' } });
+            server.docs.set(r.id, JSON.parse(JSON.stringify(row)));
+            if (row.kind === 'trip') server.members.push({ trip_id: row.id, user_id: uid, role: 'owner', name: 'owner', email: null, added_at: now() });
+          }
+          return res({ error: null });
+        }
         if (name === 'travel_docs') {
           const all = [...server.docs.values()].filter((r) => canSee(uid, r) && match(r) && (!since || r.synced_at >= since)).sort((a, b) => a.synced_at.localeCompare(b.synced_at));
           return res({ data: all.slice(lo, hi + 1).map((r) => JSON.parse(JSON.stringify(r))), error: null });

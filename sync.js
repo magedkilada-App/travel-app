@@ -287,7 +287,10 @@ const Sync = (() => {
     // One bad row must not block the rest: retry one by one.
     const ok = [];
     for (let i = 0; i < rows.length; i++) {
-      const r = await c.from(TABLE).upsert(rows[i], { onConflict: 'id' });
+      let r = await c.from(TABLE).upsert(rows[i], { onConflict: 'id' });
+      // A brand-new trip: Postgres checks an upsert's new row against the read rule before the
+      // owner row exists, so the cloud refuses it. A plain insert creates the trip and its owner.
+      if (r.error && rows[i].kind === 'trip') { const n = await c.from(TABLE).insert(rows[i]); if (!n.error) r = n; }
       if (!r.error) ok.push(docs[i]);
       else if (roleIn(rows[i].trip_id) === 'viewer' && rows[i].visibility !== 'private') await revert(docs[i]);
       else { console.warn('push rejected', rows[i].id, r.error); state.pushProblem = `Some changes could not be saved (${await describe(docs[i])}): ` + r.error.message; }
