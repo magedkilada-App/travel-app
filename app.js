@@ -1266,7 +1266,9 @@ function signInSheet() {
   sheet({
     title: needCfg ? 'Turn on sync' : 'Sign in',
     saveLabel: 'Sign in',
-    body: `${needCfg ? `<p class="hint" style="margin:0 4px 10px">Uses your own free Supabase project, so only you — and the people you invite — can see your trips. The Project URL and anon public key are in Supabase → Project Settings → API.</p>` : ''}
+    body: `${needCfg ? `<div class="hint-card" style="margin-top:0"><b>Setting up a new device or browser?</b><br>On a device that’s already signed in, open <b>Settings → Set up my other devices…</b>, send yourself the link and open it here — or paste it below.
+        <div class="group" style="margin-top:8px">${fld('Setup link', inp('setupLink', '', 'placeholder="Paste the setup or invite link" autocapitalize="off" spellcheck="false"'))}</div><div class="small" id="setup-msg"></div></div>
+        <p class="hint" style="margin:0 4px 10px">First time ever? Sync uses your own free Supabase project: the Project URL and anon public key are in Supabase → Project Settings → API.</p>` : ''}
       <div class="group" ${needCfg ? '' : 'hidden'}>${fld('Project URL', inp('url', c.url || '', 'type="url" placeholder="https://xxxx.supabase.co" autocapitalize="off" spellcheck="false"'))}
       ${fld('Anon key', inp('key', c.key || '', 'placeholder="eyJ… or sb_publishable_…" autocapitalize="off" spellcheck="false"'))}</div>
       <h2 class="section">Your account</h2>
@@ -1276,6 +1278,18 @@ function signInSheet() {
       <p class="hint" id="sync-msg"></p>`,
     onOpen(form, close) {
       $('[data-edit-cfg]', form)?.addEventListener('click', () => { form.querySelector('.group[hidden]')?.removeAttribute('hidden'); });
+      // A setup link (#setup=…) or invite link (#join=…) carries the project address and its public key
+      form.elements.setupLink?.addEventListener('input', () => {
+        const m = /#(setup|join)=([^&\s]+)/.exec(form.elements.setupLink.value.trim()), msg = $('#setup-msg', form);
+        if (!m) { msg.textContent = form.elements.setupLink.value.trim() ? '⚠️ That doesn’t look like a Trips setup link.' : ''; return; }
+        try {
+          const c = JSON.parse((() => { try { return unb64url(m[2]); } catch { return atob(decodeURIComponent(m[2])); } })());
+          form.elements.url.value = c.url || c.u || ''; form.elements.key.value = c.key || c.k || '';
+          if (m[1] === 'join' && c.t) localStorage.setItem('travel.pendingJoin', JSON.stringify({ t: c.t, n: c.n || '' }));
+          msg.innerHTML = '✅ Project filled in — now type your email and password and tap <b>Sign in</b>.'; $('#sync-msg', form).textContent = '';
+          form.elements.email.focus();
+        } catch { msg.textContent = '⚠️ That link looks incomplete — send it again.'; }
+      });
       $('[data-signup]', form).addEventListener('click', async () => {
         const v = Object.fromEntries(new FormData(form).entries());
         if (!saveCfg(v)) return;
@@ -1288,6 +1302,7 @@ function signInSheet() {
       });
     },
     async onSave(v, form) {
+      if (!(v.url || '').trim() && !(v.key || '').trim()) { $('#sync-msg', form).innerHTML = '⚠️ This browser doesn’t know your sync project yet. Paste the setup link at the top (from <b>Settings → Set up my other devices…</b> on a signed-in device).'; form.elements.setupLink?.focus(); return false; }
       if (!saveCfg(v)) return false;
       try {
         await Sync.signIn(v.email.trim(), v.password);
