@@ -46,7 +46,11 @@ const Clean = (() => {
       .replace(/\\[a-z]+-?\d* ?/gi, '').replace(/\\([{}\\])/g, '$1').replace(/[{}]/g, '');
     return s.replace(/\r/g, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   }
-  const toText = (s) => looksRTF(s) ? rtfToText(s) : looksHTML(s) ? htmlToText(s) : s;
+  // Plain lines with a few inline tags (<b>, <i>, <span>): strip the tags but keep the line breaks
+  const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
+  const inlineOnly = (s) => !/<(p|div|br|li|tr|td|h[1-6]|ul|ol|table|body|html)\b/i.test(s);
+  const stripInline = (s) => s.replace(/<[^>]*>/g, '').replace(/&(amp|lt|gt|quot|apos|nbsp|#39);/g, (_, k) => ENT[k]);
+  const toText = (s) => looksRTF(s) ? rtfToText(s) : looksHTML(s) ? (inlineOnly(s) ? stripInline(s) : htmlToText(s)) : s;
 
   // Paste: plain text unless the plain text itself is markup, or there is only HTML / RTF
   document.addEventListener('paste', (e) => {

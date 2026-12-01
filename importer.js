@@ -47,6 +47,9 @@ const Parse = (() => {
     // 12/05/2026 or 12.05.26 — read as day/month (Egyptian / European order)
     const r4 = /\b(\d{1,2})[/.](\d{1,2})[/.](\d{2,4})\b/g;
     while ((m = r4.exec(s))) push(fullYear(m[3]), +m[2], +m[1], m.index);
+    // 25DEC26 / 25DEC (airline tickets)
+    const r5b = /\b(\d{1,2})(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)(\d{2}|\d{4})?\b/g;
+    while ((m = r5b.exec(s))) { const mo = monIdx(m[2]); push(m[3] ? fullYear(m[3]) : guessYear(mo, +m[1]), mo, +m[1], m.index); }
     // de-duplicate overlapping matches at the same spot
     const seen = new Set();
     return out.sort((a, b) => a.index - b.index).filter((d) => { const k = d.iso + '@' + Math.floor(d.index / 3); if (seen.has(k)) return false; seen.add(k); return true; });
@@ -67,11 +70,11 @@ const Parse = (() => {
   }
 
   const CUR_SYM = { '$': 'USD', '€': 'EUR', '£': 'GBP', 'E£': 'EGP', 'LE': 'EGP', '¥': 'JPY' };
-  const CODES = 'USD|EUR|GBP|EGP|AED|SAR|QAR|KWD|TRY|CHF|JPY|CAD|AUD|THB|MAD|JOD';
+  const CODES = 'USD|EUR|GBP|EGP|AED|SAR|QAR|KWD|BHD|OMR|TRY|CHF|JPY|CAD|AUD|NZD|THB|MAD|JOD|HKD|SGD|CNY|INR|KRW|MYR|IDR|TWD|PHP|VND';
   function money(text) {
     let m = new RegExp(`(E£|\\$|€|£|¥)\\s?(\\d[\\d,]*(?:\\.\\d+)?)`).exec(text);
     if (m) return { amount: parseFloat(m[2].replace(/,/g, '')), currency: CUR_SYM[m[1]] };
-    m = new RegExp(`(\\d[\\d,]*(?:\\.\\d+)?)\\s?(${CODES}|LE|egp|usd|eur|gbp|aed|sar|try|€|\\$|£)\\b`, 'i').exec(text + ' ');
+    m = new RegExp(`(\\d[\\d,]*(?:\\.\\d+)?)\\s?(${CODES}|LE|€|\\$|£)(?![A-Za-z])`, 'i').exec(text + ' ');
     if (m) { const c = m[2].toUpperCase(); return { amount: parseFloat(m[1].replace(/,/g, '')), currency: CUR_SYM[c] || CUR_SYM[m[2]] || c }; }
     m = new RegExp(`\\b(${CODES})\\s?(\\d[\\d,]*(?:\\.\\d+)?)`, 'i').exec(text);
     if (m) return { amount: parseFloat(m[2].replace(/,/g, '')), currency: m[1].toUpperCase() };
@@ -166,14 +169,14 @@ const Parse = (() => {
     const all = dates(text).map((d) => d.iso).sort();
     let start = all[0] || '', end = all[all.length - 1] || '';
     if (start && end && (Date.parse(end) - Date.parse(start)) / 864e5 > 60) end = all.find((x) => (Date.parse(x) - Date.parse(start)) / 864e5 <= 60 && x > start) || start;
-    const out = { name, destination: '', start, end, plan: [], bookings: [], packing: [], expenses: [] };
+    const out = { name, destination: '', start, end, plan: [], bookings: [], packing: [], expenses: [], unsorted: [] };
     let section = '', dayCtx = '';
     for (let i = 0; i < lines.length; i++) {
       const raw = lines[i];
       if (raw === first && i === lines.indexOf(first)) continue;
       const line = raw.trim();
       if (!line) { if (section === 'packing') section = ''; continue; }
-      const h = HEADING_RE.exec(line);
+      const h = HEADING_RE.exec(line) || /^(flights?|hotels?|bookings?|reservations?|itinerary|plan|schedule|packing(?: list)?|to ?buy|budget|expenses|costs|notes|to ?do)$/i.exec(line) && [line, line];
       if (h && !CHECK_RE.test(line) && !BULLET_RE.test(line)) {
         const w = (h[1] || h[2] || h[3]).toLowerCase();
         section = /pack|bring|luggage|checklist|to ?buy/.test(w) ? 'packing'
@@ -200,12 +203,189 @@ const Parse = (() => {
         continue;
       }
       if (section === 'packing' || isCheck) { out.packing.push({ text: clean, cat: '', done }); continue; }
-      if (section === 'bookings' || BOOKING_RE.test(clean)) { out.bookings.push(booking(clean)); continue; }
+      if (section === 'bookings' || (BOOKING_RE.test(clean) && section !== 'plan' && (!dayCtx || lineDates.length))) { if (lineDates.length && /\p{L}{3}/u.test(clean.replace(/\b[A-Z0-9]{5,}\b/g, ''))) out.bookings.push(booking(clean)); else out.unsorted.push(clean); continue; }
       if (section === 'expenses' && money(clean)) { const mo = money(clean); out.expenses.push({ amount: mo.amount, currency: mo.currency, text: clean, date: lineDates[0]?.iso || dayCtx || start }); continue; }
       if (section === 'plan' || dayCtx || time(clean)) { out.plan.push({ date: lineDates[0]?.iso || dayCtx || '', time: time(clean), text: clean }); continue; }
+      out.unsorted.push(clean);
     }
     return out;
   }
 
-  return { dates, time, money, booking, bookingType, confCode, guess, section, fromTo, note, iso };
+  return { dates, time, money, booking, bookingType, confCode, guess, section, fromTo, note, iso, HEADING_RE };
+})();
+
+// Booking text → structured items. Reads blocks of lines (an e-ticket, a hotel confirmation, an insurance
+// certificate…) rather than single lines, so a reference number is attached to its flight or hotel instead of
+// becoming an item of its own. Anything not understood is returned in `unsorted`, never guessed into a section.
+const Extract = (() => {
+  const NOT_IATA = new Set(['USD', 'EUR', 'GBP', 'EGP', 'HKD', 'THB', 'AED', 'SAR', 'TRY', 'JPY', 'CNY', 'SGD', 'PIN', 'PNR', 'AXA', 'THE', 'AND', 'FOR', 'VAT', 'TAX', 'ETA', 'ETD', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN', 'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC', 'ROP', 'QR', 'NEO']);
+  const FLIGHT_RE = /\b([A-Z][A-Z0-9]|[0-9][A-Z])\s?(\d{1,4})\b(?![:.]\d)/g;
+  const HOTEL_RE = /\b(hotel|resort|inn|suites?|hostel|m[eé]ridien|marriott|hilton|hyatt|sheraton|westin|intercontinental|novotel|ibis|mandarin oriental|peninsula|four seasons|ritz|kempinski|park lane|autograph collection|airbnb|serviced apartment)\b/i;
+  const FOOD_RE = /\b(restaurant|seafood|dining|bistro|caf[eé]|steakhouse|brasserie|trattoria|osteria|izakaya|dim sum)\b/i;
+  const CONF_RE = /\b(?:confirmation|conf|booking|reservation|record locator|pnr|reference|ref)\.?\s*(?:number|no\.?|#|code|id|reference|ref)?\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{4,14})\b/i;
+  const AIRLINES = { MS: 'EgyptAir', TK: 'Turkish Airlines', TG: 'Thai Airways', EK: 'Emirates', QR: 'Qatar Airways', EY: 'Etihad', CX: 'Cathay Pacific', SQ: 'Singapore Airlines', LH: 'Lufthansa', BA: 'British Airways', AF: 'Air France', KL: 'KLM', SV: 'Saudia', RJ: 'Royal Jordanian', FZ: 'flydubai', G9: 'Air Arabia', NE: 'Nesma', SM: 'Air Cairo', UO: 'HK Express', HX: 'Hong Kong Airlines', FD: 'Thai AirAsia', AK: 'AirAsia', EI: 'Aer Lingus', AZ: 'ITA Airways', OS: 'Austrian', LX: 'Swiss', PC: 'Pegasus', A3: 'Aegean', W6: 'Wizz Air', FR: 'Ryanair', U2: 'easyJet' };
+  const CITY = { CAI: 'Cairo', HRG: 'Hurghada', SSH: 'Sharm El Sheikh', LXR: 'Luxor', ASW: 'Aswan', HBE: 'Alexandria', IST: 'Istanbul', SAW: 'Istanbul Sabiha', HKG: 'Hong Kong', BKK: 'Bangkok', DMK: 'Bangkok Don Mueang', HKT: 'Phuket', DXB: 'Dubai', AUH: 'Abu Dhabi', DOH: 'Doha', RUH: 'Riyadh', JED: 'Jeddah', AMM: 'Amman', BEY: 'Beirut', LHR: 'London Heathrow', LGW: 'London Gatwick', CDG: 'Paris', FCO: 'Rome', MXP: 'Milan', FRA: 'Frankfurt', MUC: 'Munich', AMS: 'Amsterdam', ZRH: 'Zurich', VIE: 'Vienna', ATH: 'Athens', MAD: 'Madrid', BCN: 'Barcelona', JFK: 'New York JFK', SIN: 'Singapore', KUL: 'Kuala Lumpur', NRT: 'Tokyo Narita', HND: 'Tokyo Haneda', ICN: 'Seoul', PEK: 'Beijing', PVG: 'Shanghai', TPE: 'Taipei', MNL: 'Manila', DEL: 'Delhi', BOM: 'Mumbai', SYD: 'Sydney', MFM: 'Macau', CNX: 'Chiang Mai' };
+  const TICKET_PREFIX = { '077': 'EgyptAir', '235': 'Turkish Airlines', '217': 'Thai Airways', '176': 'Emirates', '157': 'Qatar Airways', '607': 'Etihad', '160': 'Cathay Pacific', '618': 'Singapore Airlines', '220': 'Lufthansa', '125': 'British Airways', '057': 'Air France', '074': 'KLM', '065': 'Saudia', '512': 'Royal Jordanian' };
+  const times = (t) => { const out = []; const re = /(?<![\d/.])([01]?\d|2[0-3])[:.h]([0-5]\d)(?![./]\d)\s*(am|pm)?/gi; let m; while ((m = re.exec(t))) { let h = +m[1]; const ap = (m[3] || '').toLowerCase(); if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; out.push(`${String(h).padStart(2, '0')}:${m[2]}`); } return out; };
+  const conf = (t) => { const m = CONF_RE.exec(t); return m && /\d/.test(m[1]) || m && /^[A-Z]{6}$/.test(m[1]) ? m[1].toUpperCase() : ''; };
+  const plusDay = (iso) => { const d = new Date(iso + 'T12:00'); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); };
+  const isAircraft = (code, num) => /^[AB]\d$/.test(code) && num.length === 2 || /^[AEB]\d$/.test(code) && num.length === 3;
+  const tidy = (s) => s.replace(/\s+/g, ' ').replace(/^[\s:•\-–*]+|[\s:,;–-]+$/g, '').trim();
+
+  function flightCandidates(line) {
+    const out = []; let m; FLIGHT_RE.lastIndex = 0;
+    while ((m = FLIGHT_RE.exec(line))) {
+      const [, code, num] = m;
+      if (!/[A-Z]/.test(code) || /^T\d$/.test(code) || isAircraft(code, num)) continue;
+      if (/^(EU|UK|US|NO|PM|AM|IN|OK|TV|ID|PO|HK|MR|DR|MS|PC)$/.test(code) && !AIRLINES[code] && !/flight|flt/i.test(line)) continue;
+      out.push({ code, num, no: code + num.replace(/^0+(?=\d)/, ''), index: m.index });
+    }
+    return out;
+  }
+  function route(text) {
+    const named = [...text.matchAll(/([\p{L}][\p{L} .'’-]{1,40}?)\s*\(([A-Z]{3})\)/gu)].filter((m) => !NOT_IATA.has(m[2]));
+    if (named.length >= 2) return [`${tidy(named[0][1])} (${named[0][2]})`, `${tidy(named[1][1])} (${named[1][2]})`];
+    const pair = /\b([A-Z]{3})\s*(?:→|->|—|–|-|to|\/)\s*([A-Z]{3})\b/.exec(text);
+    const nm = (c) => CITY[c] ? `${CITY[c]} (${c})` : c;
+    if (pair && !NOT_IATA.has(pair[1]) && !NOT_IATA.has(pair[2])) return [nm(pair[1]), nm(pair[2])];
+    const codes = [...text.matchAll(/\(([A-Z]{3})\)/g)].map((m) => m[1]).filter((c) => !NOT_IATA.has(c));
+    if (codes.length >= 2) return codes.slice(0, 2).map(nm);
+    return null;
+  }
+
+  function run(text) {
+    const lines = String(text).replace(/\r/g, '').split('\n');
+    const used = new Set();
+    const items = [];
+    const take = (a, b) => { for (let k = a; k <= b; k++) used.add(k); };
+    const win = (i, n) => { const end = Math.min(lines.length - 1, i + n); return { a: i, b: end, text: lines.slice(i, end + 1).join('\n') }; };
+    // a labelled reference above this line (shared by every flight on one e-ticket)
+    const confAbove = (i) => { for (let k = i - 1; k >= Math.max(0, i - 25); k--) { if (HOTEL_RE.test(lines[k]) || /insurance|policy/i.test(lines[k])) break; const c = conf(lines[k]); if (c) return c; } return ''; };
+
+    // ---- flights
+    const seen = new Set();
+    for (let i = 0; i < lines.length; i++) {
+      for (const f of flightCandidates(lines[i])) {
+        // window: this line and the next few, up to the next flight number
+        let b = i;
+        for (let k = i + 1; k < Math.min(lines.length, i + 7); k++) { if (!lines[k].trim() || flightCandidates(lines[k]).some((g) => g.no !== f.no) || HOTEL_RE.test(lines[k])) break; b = k; }
+        let a = i; if (i > 0 && lines[i - 1].trim() && !flightCandidates(lines[i - 1]).length && !used.has(i - 1)) a = i - 1;
+        const w = lines.slice(a, b + 1).join('\n');
+        const r = route(w), ds = Parse.dates(w).map((d) => d.iso), ts = times(w);
+        if (!r || !(ds.length || ts.length)) continue;
+        const key = f.no + (ds[0] || '');
+        if (seen.has(key)) { take(a, b); continue; }
+        seen.add(key);
+        const terms = [...w.matchAll(/\b(?:terminal|T)\s?(\d[A-Z]?)\b/gi)].map((m) => 'T' + m[1]);
+        const airline = AIRLINES[f.code] || (w.match(new RegExp(Object.values(AIRLINES).map((x) => x.replace(/ /g, '\\s')).join('|'), 'i')) || [])[0] || '';
+        const op = /operated by\s+(\p{L}[\p{L}-]*(?:\s(?!Boeing|Airbus|Embraer|on\b)\p{L}[\p{L}-]*)?)/iu.exec(w);
+        const craft = /\b(?:Airbus\s+A?\d{3}(?:neo|-\d+)?|Boeing\s+\d{3}(?:-\d+)?|A3\d\d(?:neo)?|B?7[3-8]7(?:-\d+)?)\b/i.exec(w);
+        const cls = /\b(premium economy|economy|business|first class)\b/i.exec(w);
+        const bag = /\b(\d\s?(?:x|×|pc)\s?\d{2}\s?kg|\d{2}\s?kg)\b/i.exec(w);
+        const city = (x) => x.replace(/\s*\([A-Z]{3}\)$/, '');
+        const dep = ds[0] || '', t1 = ts[0] || '', t2 = ts[1] || '';
+        let arr = ds[1] && ds[1] !== dep && ds[1] > dep ? ds[1] : dep;
+        if (dep && arr === dep && t1 && t2 && t2 < t1) arr = plusDay(dep);
+        items.push({ sec: 'transport', data: {
+          type: 'flight', title: `${f.no} ${city(r[0])} → ${city(r[1])}`, from: r[0], to: r[1], date: dep, time: t1, endDate: t2 ? arr : '', endTime: t2,
+          conf: conf(w) || confAbove(i), place: terms.length > 1 ? `Dep ${terms[0]} · Arr ${terms[1]}` : terms[0] || '', gate: '', link: '',
+          details: [airline, op && 'Operated by ' + tidy(op[1]), craft && craft[0], cls && cls[0][0].toUpperCase() + cls[0].slice(1).toLowerCase(), bag && bag[0]].filter(Boolean).join(' · '),
+        } });
+        take(a, b);
+      }
+    }
+
+    // ---- hotels
+    for (let i = 0; i < lines.length; i++) {
+      if (used.has(i) || !HOTEL_RE.test(lines[i]) || lines[i].length > 90 || /check[\s-]?(in|out)/i.test(lines[i]) || /^\s*([-*•–]|\d+[.)])\s/.test(lines[i])) continue;
+      const a = i; let b = i;
+      for (let k = i + 1; k < Math.min(lines.length, i + 12); k++) {
+        if (used.has(k) || flightCandidates(lines[k]).length || (HOTEL_RE.test(lines[k]) && !/check|confirm|booking/i.test(lines[k]) && k > i + 1) || FOOD_RE.test(lines[k])) break;
+        if (!lines[k].trim()) { if (!/check|confirm|booking|room|guest|address|price|total|pin|night|stay/i.test(lines[k + 1] || '')) break; continue; }
+        b = k;
+      }
+      const w = lines.slice(a, b + 1).join('\n');
+      const ci = lines.slice(a + 1, b + 1).find((l) => /check[\s-]?in|arriv/i.test(l)), co = lines.slice(a + 1, b + 1).find((l) => /check[\s-]?out|depart/i.test(l));
+      const all = Parse.dates(w).map((d) => d.iso);
+      const din = (ci && Parse.dates(ci)[0]?.iso) || all[0] || '', dout = (co && Parse.dates(co)[0]?.iso) || all.find((x) => x > din) || '';
+      const c = conf(w);
+      if (!c && !ci) continue;
+      const addr = lines.slice(a + 1, b + 1).find((l) => /\d.*\b(road|rd|street|st|avenue|ave|lane|boulevard|blvd|terminal|square)\b|,\s*(hong kong|egypt|cairo|thailand|bangkok|turkey|istanbul)\b/i.test(l) && !CONF_RE.test(l));
+      const room = lines.slice(a + 1, b + 1).find((l) => /\b(room|suite|king|queen|twin|double)\b/i.test(l) && !/check/i.test(l));
+      const guests = /(\d+)\s*(guests?|adults?|people)/i.exec(w), price = Parse.money(w);
+      items.push({ sec: 'housing', data: {
+        type: 'hotel', title: tidy(lines[i].replace(/^(hotel|property|accommodation)\s*[:\-]\s*/i, '')).slice(0, 80), place: addr ? tidy(addr) : '',
+        date: din, time: ci ? times(ci)[0] || '' : '', endDate: dout, endTime: co ? times(co)[0] || '' : '', conf: c, link: '',
+        details: [room && tidy(room), guests && guests[0], price && `${price.currency} ${price.amount.toLocaleString('en', { maximumFractionDigits: 2 })}`, /booking\.com/i.test(w) && 'Booked via Booking.com'].filter(Boolean).join(' · '),
+      } });
+      take(a, b);
+    }
+
+    // ---- restaurant reservations
+    for (let i = 0; i < lines.length; i++) {
+      if (used.has(i) || !FOOD_RE.test(lines[i]) || lines[i].length > 90) continue;
+      const a = i; let b = i;
+      for (let k = i + 1; k < Math.min(lines.length, i + 4) && lines[k].trim() && !flightCandidates(lines[k]).length && !HOTEL_RE.test(lines[k]) && !FOOD_RE.test(lines[k]); k++) b = k;
+      const w = lines.slice(a, b + 1).join('\n');
+      const d = Parse.dates(w)[0]?.iso || '';
+      if (!d) continue;
+      const party = /(?:table for|for|party of)\s*(\d{1,2})\s*(people|persons|guests|pax)?/i.exec(w);
+      items.push({ sec: 'food', data: { title: tidy(lines[i]).slice(0, 80), date: d, time: times(w)[0] || '', place: '', conf: conf(w), link: '', details: party ? `Table for ${party[1]}` : '' } });
+      take(a, b);
+    }
+
+    // ---- travel insurance
+    if (/insurance/i.test(text) && /policy/i.test(text)) {
+      const pi = lines.findIndex((l) => /policy\s*(?:no\.?|number|#)/i.test(l));
+      const pol = pi >= 0 ? (/policy\s*(?:no\.?|number|#)?\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{5,})/i.exec(lines[pi] + ' ' + (lines[pi + 1] || '')) || [])[1] || '' : '';
+      const ii = lines.findIndex((l) => /insurance/i.test(l) && l.length < 80);
+      const period = lines.findIndex((l) => /(period|cover|valid|effective|insured from|from)/i.test(l) && Parse.dates(l).length >= 2);
+      const pd = period >= 0 ? Parse.dates(lines[period]).map((d) => d.iso) : [];
+      const limits = []; let medical = '', phone = '';
+      lines.forEach((l, k) => {
+        if (used.has(k)) return;
+        const mo = Parse.money(l);
+        if (mo && /medical/i.test(l) && !medical) { medical = `${mo.currency} ${mo.amount.toLocaleString('en')}`; used.add(k); }
+        else if (mo && /(evacuat|repatriat|death|disab|liabilit|baggage|cancel|delay)/i.test(l)) { limits.push(tidy(l)); used.add(k); }
+        const ph = /(\+\d[\d\s-]{7,}\d)/.exec(l);
+        if (ph && /(phone|tel|call|contact|assist|office|hotline)/i.test(l)) { phone = /24|emergency|assist|hotline/i.test(l) ? ph[1] : phone; if (!/24|emergency|assist|hotline/i.test(l)) limits.push('Office phone: ' + ph[1]); used.add(k); }
+      });
+      if (pol || ii >= 0) {
+        [pi, ii, period].forEach((k) => k >= 0 && used.add(k));
+        const plan = ii >= 0 && lines[ii + 1] && ii + 1 !== pi && ii + 1 !== period && lines[ii + 1].trim().length < 60 && /\p{L}{3}/u.test(lines[ii + 1]) && !Parse.money(lines[ii + 1]) ? (used.add(ii + 1), ' — ' + tidy(lines[ii + 1])) : '';
+        items.push({ sec: 'health', data: { htype: 'travel', insurer: ii >= 0 ? tidy(lines[ii]) + plan : '', policy: pol, from: pd[0] || '', to: pd[1] || '', people: '', phone, medical, cancel: '', baggage: '', fileId: '', claim: limits.join('\n') }, private: true });
+      }
+    }
+
+    // ---- loyalty numbers, e-tickets, PINs → private Documents items
+    lines.forEach((l, k) => {
+      let m = /(miles\s*&\s*smiles|royal orchid plus|skywards|flying blue|privilege club|executive club|asia miles|krisflyer|frequent fl[yi]er|loyalty|membership)\b[^\n]*?\b([A-Z]{0,3}\d{6,12})\b/i.exec(l);
+      if (m) { items.push({ sec: 'doc', data: { text: m[1].replace(/\b\w/g, (c) => c.toUpperCase()).replace(/&\s*/, '&'), number: m[2] }, private: true }); used.add(k); return; }
+      m = /\b(?:e-?ticket|ticket)\s*(?:number|no\.?|#)?\s*[:#]?\s*(\d{3}[ -]?\d{10}|\d{13}|\d{3}[ -]\d{10})\b/i.exec(l);
+      if (m) { const al = (l.match(new RegExp(Object.values(AIRLINES).join('|'), 'i')) || [])[0] || TICKET_PREFIX[m[1].slice(0, 3)]; items.push({ sec: 'doc', data: { text: `${al ? al + ' ' : ''}e-ticket`, number: m[1] }, private: true }); used.add(k); return; }
+      m = /\bPIN(?:\s*code)?\s*[:#]?\s*(\d{4,6})\b/.exec(l);
+      if (m) { items.push({ sec: 'doc', data: { text: /booking\.com/i.test(text) ? 'Booking.com PIN' : 'PIN', number: m[1] }, private: true }); used.add(k); }
+    });
+
+    // ---- totals → expenses (off by default, so nothing is counted twice)
+    lines.forEach((l, k) => {
+      if (used.has(k) || !/\b(total|amount paid|grand total|you paid|fare)\b/i.test(l)) return;
+      const mo = Parse.money(l); if (!mo) return;
+      items.push({ sec: 'expense', data: { amount: mo.amount, currency: mo.currency, text: tidy(l).slice(0, 80) }, off: true }); used.add(k);
+    });
+
+    // ---- the rest: day plans, packing and lists as before; unclear lines are kept for a note
+    const rest = lines.map((l, k) => used.has(k) ? '' : l).join('\n');
+    const plain = rest.trim() ? Parse.note(rest) : { plan: [], bookings: [], packing: [], expenses: [], unsorted: [] };
+    for (const x of plain.bookings) items.push({ sec: Parse.section(x.title, x.type), data: { ...x, type: x.type === 'activity' ? undefined : x.type } });
+    for (const x of plain.plan) items.push({ sec: 'plan', data: x });
+    for (const x of plain.packing) items.push({ sec: 'packing', data: x });
+    for (const x of plain.expenses) items.push({ sec: 'expense', data: x, off: true });
+    const first = lines.find((l) => l.trim()) || '';
+    const name = first && !flightCandidates(first).length && !CONF_RE.test(first) && first.length < 60 && !HOTEL_RE.test(first) ? tidy(first.replace(/^#+\s*/, '')) : '';
+    const ds = items.flatMap((x) => [x.data.date, x.data.endDate]).concat([plain.start, plain.end]).filter((d) => /^\d{4}-/.test(d || '')).sort();
+    const unsorted = [...(plain.name && plain.name !== 'Imported trip' && rest.trim() ? [plain.name] : []), ...plain.unsorted].filter((l) => l !== name && /\p{L}{2}/u.test(l));
+    return { name, start: ds[0] || plain.start || '', end: ds[ds.length - 1] || plain.end || '', items, unsorted };
+  }
+  return { run, times };
 })();

@@ -961,49 +961,87 @@ function guessPackCat(t) {
 }
 
 // ---------------------------------------------------------------- Apple Notes import
+// Paste → preview → tick what to keep. Booking text is read as blocks (Extract); nothing unclear is guessed
+// into a section — it stays in a note with the original wording.
+const IMP_SECS = {
+  transport: ['✈️', 'Flight / transport', [['title', 'Title'], ['date', 'Departs', 'date'], ['time', 'Time', 'time'], ['endDate', 'Arrives', 'date'], ['endTime', 'Time', 'time'], ['conf', 'Booking ref'], ['place', 'Terminal']]],
+  housing: ['🏨', 'Hotel', [['title', 'Name'], ['date', 'Check-in', 'date'], ['endDate', 'Check-out', 'date'], ['conf', 'Confirmation'], ['place', 'Address']]],
+  food: ['🍽', 'Restaurant', [['title', 'Place'], ['date', 'Date', 'date'], ['time', 'Time', 'time'], ['conf', 'Reservation #']]],
+  activities: ['🎟', 'Activity', [['title', 'What'], ['date', 'Date', 'date'], ['time', 'Time', 'time'], ['conf', 'Ticket #']]],
+  health: ['🛡', 'Travel insurance', [['insurer', 'Insurer'], ['policy', 'Policy no.'], ['from', 'Cover from', 'date'], ['to', 'Cover to', 'date']]],
+  doc: ['🔒', 'Private number', [['text', 'What'], ['number', 'Number']]],
+  plan: ['📍', 'Itinerary', [['text', 'Plan'], ['date', 'Day', 'date'], ['time', 'Time', 'time']]],
+  packing: ['🧳', 'Packing', [['text', 'Item']]],
+  expense: ['💵', 'Expense', [['text', 'What'], ['amount', 'Amount', 'number'], ['currency', 'Currency']]],
+};
 function importNote() {
   const all = trips();
-  let draft = null, folded = null;
+  let res = null, timer = null;
+  const paint = (form) => {
+    const p = $('#imp-prev', form);
+    if (!res) { p.innerHTML = '<div class="preview-box"><span class="muted">Paste a note or booking emails to see what I find.</span></div>'; return; }
+    const order = Object.keys(IMP_SECS);
+    const its = res.items.map((x, i) => ({ x, i })).sort((a, b) => order.indexOf(a.x.sec) - order.indexOf(b.x.sec));
+    const priv = res.items.some((x) => x.private);
+    p.innerHTML = `<div class="preview-box" style="margin-bottom:8px">${res.name ? `<b>${esc(res.name)}</b><br>` : ''}<span class="muted">${esc(fmtRange(res.start, res.end) || 'No dates found')}</span> · ${res.items.length} item${res.items.length === 1 ? '' : 's'} found${res.unsorted.length ? ` · ${res.unsorted.length} line${res.unsorted.length === 1 ? '' : 's'} not understood (kept in a note)` : ''}</div>
+      ${its.map(({ x, i }) => { const [icon, label, fields] = IMP_SECS[x.sec] || IMP_SECS.activities; return `<div class="imp-it ${x.off ? 'off' : ''}" data-i="${i}">
+        <label class="imp-head"><input type="checkbox" data-pick="${i}" ${x.off ? '' : 'checked'}> ${icon} <b>${esc(label)}</b>${x.private ? ' <span class="muted small">· only you will see it</span>' : ''}</label>
+        <div class="imp-f">${fields.map(([k, l, type]) => `<label><span>${esc(l)}</span><input data-k="${k}" ${type ? `type="${type}"` : ''} value="${esc(x.data[k] ?? '')}"></label>`).join('')}</div>
+        ${x.data.details ? `<div class="meta">${esc(x.data.details)}</div>` : ''}</div>`; }).join('') || '<div class="small muted">No bookings or plans recognised.</div>'}
+      ${res.unsorted.length ? `<details style="margin:8px 4px"><summary class="small" style="cursor:pointer">Not understood — will be kept in a note</summary><div class="small muted" style="white-space:pre-wrap;margin-top:4px">${esc(res.unsorted.join('\n'))}</div></details>` : ''}
+      <label class="row" style="margin-top:8px;border-radius:10px;background:var(--card)"><input type="checkbox" class="switch" name="keepFull" ${priv ? '' : 'checked'}><div class="grow small">Also keep the full pasted text as a note${priv ? '<div class="meta">Off because it holds ticket / loyalty numbers — notes are visible to everyone on the trip</div>' : ''}</div></label>`;
+  };
   sheet({
     title: 'Import from Notes',
     saveLabel: 'Import',
-    body: `<p class="hint" style="margin:0 4px 8px">In Apple Notes open the trip note, select all and copy, then paste it here. Nothing leaves this device.</p>
-      <textarea class="qa-input" name="text" style="min-height:200px" placeholder="Paste a note…" autofocus></textarea>
-      <div class="group" style="margin-top:12px">${fld('Into', sel('target', [['new', 'A new trip'], ...all.map((t) => [t.id, t.data.name])], 'new'))}</div>
-      <h2 class="section">What I found</h2><div class="preview-box" id="imp-prev"><span class="muted">Paste a note to see a preview.</span></div>
-      <p class="hint">The full text is also kept as a note in the trip’s Notes, so nothing is lost if a line lands in the wrong section.</p>`,
+    body: `<p class="hint" style="margin:0 4px 8px">Paste a trip note or booking confirmations (e-tickets, hotel emails, insurance). Nothing leaves this device. You can untick or fix anything before it is saved.</p>
+      <textarea class="qa-input" name="text" style="min-height:160px" placeholder="Paste here…" autofocus></textarea>
+      <div class="group" style="margin-top:12px">${fld('Into', sel('target', [['new', 'A new trip'], ...all.map((t) => [t.id, t.data.name])], route().view === 'trip' && route().id ? route().id : 'new'))}</div>
+      <h2 class="section">What I found</h2><div id="imp-prev"></div>`,
     onOpen(form) {
+      paint(form);
       form.elements.text.addEventListener('input', () => {
-        const txt = form.elements.text.value;
-        draft = txt.trim() ? Parse.note(txt) : null;
-        const p = $('#imp-prev', form);
-        if (!draft) { p.innerHTML = '<span class="muted">Paste a note to see a preview.</span>'; folded = null; return; }
-        folded = { bookings: draft.bookings.map((x) => ({ id: uid(), ...x })), plan: draft.plan.map((x) => ({ id: uid(), ...x })), packing: draft.packing.map((x) => ({ id: uid(), ...x, cat: x.cat || guessPackCat(x.text) })) };
-        migrateTrip(folded, 'import');
-        const li = (arr, f) => arr.length ? `<ul>${arr.slice(0, 5).map((x) => `<li>${esc(f(x))}</li>`).join('')}${arr.length > 5 ? `<li class="muted">…and ${arr.length - 5} more</li>` : ''}</ul>` : '';
-        const it = (x) => (x.date ? fmtDay(x.date) + ' — ' : '') + (x.title || `${x.from} → ${x.to}`) + (x.conf ? ` [${x.conf}]` : '');
-        p.innerHTML = `<b>${esc(draft.name)}</b><br><span class="muted">${esc(fmtRange(draft.start, draft.end))}</span><br><br>
-          ${SEC_KEYS.map((k) => folded[k].length ? `${SEC[k].icon} ${SEC[k].label}: ${folded[k].length}${li(folded[k], it)}` : '').join('')}
-          ${folded.packing.length ? `🧳 Packing: ${folded.packing.length}${li(folded.packing, (x) => x.text)}` : ''}
-          ${draft.expenses.length ? `💵 ${draft.expenses.length} expenses<br>` : ''}📝 Full text → Notes`;
+        clearTimeout(timer);
+        timer = setTimeout(() => { const txt = form.elements.text.value; res = txt.trim() ? Extract.run(txt) : null; paint(form); }, 250);
+      });
+      $('#imp-prev', form).addEventListener('input', (e) => {
+        const box = e.target.closest('.imp-it'); if (!box || !res) return;
+        const x = res.items[+box.dataset.i];
+        if (e.target.dataset.pick != null) { x.off = !e.target.checked; box.classList.toggle('off', x.off); }
+        else if (e.target.dataset.k) x.data[e.target.dataset.k] = e.target.type === 'number' ? parseFloat(e.target.value) || 0 : e.target.value;
       });
     },
-    async onSave(v) {
-      if (!draft || !folded) return false;
-      const expenses = draft.expenses.map((x) => ({ id: uid(), cat: Money.guessCat(x.text), ...x }));
-      const note = { id: uid(), title: 'Imported from Notes', body: v.text.trim(), updated: Date.now() };
+    async onSave(v, form) {
+      if (!res) return false;
+      const picked = res.items.filter((x) => !x.off);
+      const text = v.text.trim();
+      const noteBody = form.elements.keepFull?.checked ? text : res.unsorted.join('\n');
+      const blank = { title: '', date: '', time: '', endDate: '', endTime: '', place: '', conf: '', link: '', details: '' };
       let id = v.target;
       if (id === 'new') {
-        const n = newTrip({ name: draft.name, start: draft.start, end: draft.end || draft.start, transport: folded.transport, housing: folded.housing, activities: folded.activities, food: folded.food, packing: folded.packing, expenses, notebook: [note] });
+        const n = newTrip({ name: res.name || 'Imported trip', start: res.start, end: res.end || res.start });
         await saveDoc(n); id = n.id;
-      } else {
-        await updateTrip(id, (d) => {
-          for (const k of [...SEC_KEYS, 'packing']) d[k].push(...folded[k]);
-          d.expenses.push(...expenses); d.notebook.push(note);
-          if (!d.start && draft.start) { d.start = draft.start; d.end = draft.end || draft.start; }
-        });
       }
-      location.hash = `#/trip/${id}`; render(); toast('Imported — check each section');
+      await updateTrip(id, (d) => {
+        const dup = (k, it) => d[k].some((y) => (y.title || y.text || '').trim().toLowerCase() === (it.title || it.text || '').trim().toLowerCase() && (y.date || '') === (it.date || ''));
+        for (const x of picked) {
+          if (SEC_KEYS.includes(x.sec)) {
+            const it = { ...blank, ...x.data, id: uid() };
+            if (x.sec === 'transport' && !SEC.transport.types.some((t) => t[0] === it.type)) it.type = 'other';
+            if (x.sec === 'housing') it.type = it.type || 'hotel';
+            if (!dup(x.sec, it)) d[x.sec].push(it);
+          } else if (x.sec === 'plan') { const it = { id: uid(), text: x.data.text, date: x.data.date || '', time: x.data.time || '', place: '' }; if (!dup('itinerary', it)) d.itinerary.push(it); }
+          else if (x.sec === 'packing') d.packing.push({ id: uid(), text: x.data.text, cat: guessPackCat(x.data.text), done: !!x.data.done });
+          else if (x.sec === 'expense') d.expenses.push({ id: uid(), amount: +x.data.amount || 0, currency: x.data.currency || settings.home, cat: Money.guessCat(x.data.text), date: x.data.date || '', text: x.data.text, by: '' });
+        }
+        if (noteBody) d.notebook.push({ id: uid(), title: form.elements.keepFull?.checked ? 'Imported text' : 'Not sorted — from your paste', body: noteBody, updated: Date.now(), by: isShared(id) ? myName() : '' });
+        if (!d.start && res.start) { d.start = res.start; d.end = res.end || res.start; }
+      });
+      for (const x of picked) {
+        if (x.sec === 'health') await newItem(id, 'health', { ...x.data }, 'private');
+        if (x.sec === 'doc') await newItem(id, 'doccheck', { text: x.data.text, traveller: myName(), number: x.data.number, expiry: '', fileId: '', packed: false }, 'private');
+      }
+      location.hash = `#/trip/${id}`; render(); toast(`Imported ${picked.length} item${picked.length === 1 ? '' : 's'}`);
     },
   });
 }

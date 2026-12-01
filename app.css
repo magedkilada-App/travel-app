@@ -375,3 +375,13 @@ ol.steps li { margin: 3px 0; }
   .edit-mini { min-width: 44px; min-height: 44px; }
   .cv-btn { min-height: 36px; padding: 8px 13px; }
 }
+
+/* ---------- import preview ---------- */
+.imp-it { background: var(--card); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; box-shadow: var(--shadow); }
+.imp-it.off { opacity: .45; }
+.imp-it.off .imp-f { display: none; }
+.imp-head { display: flex; align-items: center; gap: 6px; font-size: 15px; cursor: pointer; }
+.imp-head input { width: 20px; height: 20px; }
+.imp-f { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px 10px; margin-top: 8px; }
+.imp-f label { display: flex; flex-direction: column; font-size: 11px; color: var(--label2); gap: 2px; }
+.imp-f input { font: inherit; font-size: 15px; color: var(--label); background: var(--card2); border: 0; border-radius: 8px; padding: 6px 8px; min-width: 0; }
