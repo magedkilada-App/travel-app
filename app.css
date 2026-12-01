@@ -347,3 +347,31 @@ ol.steps li { margin: 3px 0; }
 .widget .w-line { font-size: 13px; opacity: .95; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .btn.small { font-size: 13px; padding: 6px 11px; }
 .big-phrase { background: #000; }
+
+/* ---------- tooltips & touch labels ---------- */
+.icon-btn, .edit-mini, .cv-btn, .copy-btn { position: relative; }
+.icon-btn.lb { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; text-decoration: none; padding: 2px 6px; }
+.icon-btn .ib-i { font-size: 20px; line-height: 1.1; }
+.icon-btn.lb .ib-i:not(:only-child) { font-size: 22px; }
+.icon-btn .ib-l { display: none; font-size: 11px; line-height: 1; margin-top: 2px; color: var(--blue); }
+@media (hover: hover) and (pointer: fine) {
+  [data-tip]:hover::after, [data-tip]:focus-visible::after {
+    content: attr(data-tip); position: absolute; z-index: 90; top: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+    background: rgba(28,28,30,.94); color: #fff; font: 500 12px/1.3 -apple-system, system-ui, sans-serif; text-align: center;
+    padding: 6px 9px; border-radius: 7px; width: max-content; max-width: 220px; white-space: normal; pointer-events: none;
+    box-shadow: 0 4px 14px rgba(0,0,0,.25); animation: tip-in .12s ease-out .15s both;
+  }
+  .topbar .right [data-tip]:last-child:hover::after, .topbar .right [data-tip]:last-child:focus-visible::after,
+  .ti-x[data-tip]:hover::after, .cv-btn[data-tip]:hover::after { left: auto; right: 0; transform: none; }
+  #fab[data-tip]:hover::after, #fab[data-tip]:focus-visible::after { top: auto; bottom: 8px; left: auto; right: calc(100% + 10px); transform: none; }
+  .hero.cover:has(.cv-btn:hover) { overflow: visible; }
+}
+@keyframes tip-in { from { opacity: 0; } to { opacity: 1; } }
+/* Touch screens have no hover: bigger targets and a word under each header icon */
+@media (pointer: coarse) {
+  .icon-btn .ib-l { display: block; }
+  .icon-btn.lb { min-width: 52px; min-height: 48px; }
+  .ti-x { width: 44px; height: 44px; top: -2px; right: -2px; border-radius: 22px; }
+  .edit-mini { min-width: 44px; min-height: 44px; }
+  .cv-btn { min-height: 36px; padding: 8px 13px; }
+}

@@ -214,7 +214,7 @@ const Cover = (() => {
     setTimeout(() => ensure(t), 0);
     return `<div class="hero cover" style="${style(t)}">
       ${u ? '' : `<span class="cv-initials">${esc(initials(mainDest(d) || d.name))}</span>`}
-      <div class="cv-top"><button class="cv-btn" data-act="cover-change" data-id="${t.id}">Change photo</button>${u && d.cover?.kind !== 'upload' ? `<button class="cv-btn" data-act="cover-info" data-id="${t.id}" aria-label="Photo credit">ⓘ</button>` : ''}</div>
+      <div class="cv-top"><button class="cv-btn" data-act="cover-change" data-id="${t.id}" aria-label="Choose another photo for this trip">Change photo</button>${u && d.cover?.kind !== 'upload' ? `<button class="cv-btn" data-act="cover-info" data-id="${t.id}" aria-label="Photo credit and licence">ⓘ</button>` : ''}</div>
       <div class="name">${esc(d.emoji || '')} ${esc(d.name)}</div>
       ${d.destinations.length ? `<div class="dest">${esc(d.destinations.map((x) => x.name).join(' · '))}</div>` : d.destination ? `<div class="dest">${esc(d.destination)}</div>` : ''}
       <div class="when"><span>${esc(fmtRange(d.start, d.end))}</span><span class="count">${esc(s.label)}</span></div></div>`;

@@ -373,6 +373,16 @@ function route() {
   return { view: 'trips' };
 }
 let lastView = '';
+// Hover / keyboard-focus descriptions for every control that has an aria-label
+const TIP_SEL = 'button[aria-label], a[aria-label], [role=button][aria-label]';
+function addTips(root = document) {
+  root.querySelectorAll(TIP_SEL).forEach((el) => {
+    const l = el.getAttribute('aria-label');
+    if (el.dataset.tip !== l) { el.dataset.tip = l; el.title = l; }
+  });
+}
+new MutationObserver((ms) => { if (ms.some((m) => m.addedNodes.length)) requestAnimationFrame(() => addTips()); }).observe(document.documentElement, { childList: true, subtree: true });
+
 function render() {
   const r = route();
   $$('#tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.tab === (r.view === 'trip' ? 'trips' : r.view)));
@@ -414,8 +424,8 @@ function viewTrips() {
   g.nodate.sort((a, b) => (b.data.created || 0) - (a.data.created || 0));
   const sec = (title, list) => list.length ? `<h2 class="section">${title}</h2><div class="group">${list.map(tripRow).join('')}</div>` : '';
   return `<div class="topbar"><span id="sync-badge">${syncBadge()}</span><div class="right">
-      <button class="icon-btn" data-act="import-note" aria-label="Import from Notes">⇩ Notes</button>
-      <button class="icon-btn" data-act="new-trip" aria-label="New trip"><b>New</b></button></div></div>
+      <button class="icon-btn" data-act="import-note" aria-label="Import a trip from Apple Notes or pasted text">⇩ Notes</button>
+      <button class="icon-btn" data-act="new-trip" aria-label="Plan a new trip"><b>New</b></button></div></div>
     <h1 class="large">Trips</h1>
     ${Countdown.card()}${Countdown.nextTrip() && 'setAppBadge' in navigator && !getPrefs().badge ? '<div class="toolbar" style="justify-content:center;margin-top:-4px"><button class="btn small" data-act="badge-on">🔢 Show days-left on the app icon</button></div>' : ''}
     ${all.length ? '' : `<div class="empty"><div class="big">🧳</div>No trips yet.<br>Tap <b>New</b> to plan one, or <b>⇩ Notes</b> to paste a trip from Apple Notes.</div>
@@ -476,9 +486,9 @@ function viewTripHome(t) {
       ${shut.length ? `<div class="group slim">${shut.map((k) => { const [, l, i] = name(k); return `<button class="row" data-act="collapse" data-id="${t.id}" data-key="${k}"><span class="lead small">${i}</span><div class="grow small">${esc(l)} <span class="muted">· ${esc(tileStatus(t, k) || '—')}</span></div><span class="small muted">Show</span></button>`; }).join('')}</div>` : ''}`}</div>`;
   }).join('');
   return `<div class="topbar"><a class="back" href="#/">Trips</a><div class="right">
-      <a class="icon-btn" href="#/trip/${t.id}/calendar" aria-label="Calendar" style="display:grid;place-items:center">📅</a>
-      <button class="icon-btn" data-act="people" data-id="${t.id}" aria-label="Share trip">${people.length > 1 ? `👥 ${people.length}` : 'Share'}</button>
-      <button class="icon-btn" data-act="edit-trip" data-id="${t.id}">Edit</button></div></div>
+      <a class="icon-btn lb" href="#/trip/${t.id}/calendar" aria-label="Calendar — every day of the trip"><span class="ib-i">📅</span><span class="ib-l">Calendar</span></a>
+      <button class="icon-btn lb" data-act="people" data-id="${t.id}" aria-label="${people.length > 1 ? `People on this trip (${people.length}) — share or invite` : 'Share this trip with family or friends'}">${people.length > 1 ? `<span class="ib-i">👥 ${people.length}</span><span class="ib-l">People</span>` : '<span class="ib-i">Share</span>'}</button>
+      <button class="icon-btn lb" data-act="edit-trip" data-id="${t.id}" aria-label="Edit trip name, dates and places"><span class="ib-i">Edit</span></button></div></div>
     ${Cover.hero(t, s)}
     ${nextUp(t)}
     ${groups}
