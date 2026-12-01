@@ -32,6 +32,15 @@ Trips can be **shared**. The owner sends an invite link; whoever opens it types 
 
 **Upgrading an existing project to v4 (My people):** open **SQL Editor → New query**, paste in `supabase/add-people.sql`, and click **Run**. It only adds things and can be run again safely.
 
+## Having Claude review a trip
+
+1. In the app: **Settings → Export a trip for Claude to review**. Save the file **outside this folder** (e.g. Desktop). This repo is published on GitHub Pages, so trip files must never be committed.
+2. In a Claude session in this folder, ask Claude to read that file and refine the trip.
+3. Claude edits only the file's `data` part. It leaves `base` untouched, keeps every item's `id`, and gives new items new ids. It then writes a **new** file next to the old one. The file's `howTo` lists these rules.
+4. In the app: **Settings → Restore backup**, and pick the refined file. The app shows what changed, then merges it item by item (`Merge.merge3` with `base`). Changes made in the app since the export are kept. Where both sides changed the same field, the app's version wins.
+
+The export holds the trip plan only. Private items (passport and ID numbers, insurance, loyalty numbers) and attached files are separate records and are not included.
+
 ## Shipping an update
 
 Change the files, bump `VERSION` in `sw.js`, then commit and push. Installed apps then show a "new version ready" banner; tap **Reload** to update.

@@ -1368,6 +1368,7 @@ function viewSettings() {
   <div class="group">
     <button class="row" data-act="import-note"><span class="lead">📝</span><div class="grow">Import from Apple Notes</div><span class="chev"></span></button>
     <button class="row" data-act="export"><span class="lead">⬆️</span><div class="grow">Export backup<div class="meta">All trips, templates and files in one file</div></div><span class="chev"></span></button>
+    <button class="row" data-act="export-claude"><span class="lead">🤖</span><div class="grow">Export a trip for Claude to review<div class="meta">The plan only — no private items, passport numbers or files. Restore Claude’s refined file below.</div></div><span class="chev"></span></button>
     <label class="row"><span class="lead">⬇️</span><div class="grow">Restore backup / import a trip file<div class="meta">Merges with what is here — nothing is deleted</div></div><span class="chev"></span><input type="file" id="restore-in" accept=".json,application/json" hidden></label>
     <button class="row" data-act="templates"><span class="lead">🧳</span><div class="grow">Templates<div class="meta">${templates('packing').length} packing · ${templates('documents').length} document checklists</div></div><span class="chev"></span></button>
   </div>
@@ -1532,9 +1533,75 @@ async function exportBackup() {
   for (const d of docs.filter((x) => x.kind === 'file')) { const b = await DB.get('blobs', d.id); if (b) files[d.id] = await b64(b.blob); }
   await shareOrDownload(`trips-backup-${todayISO()}.json`, 'application/json', JSON.stringify({ app: 'trips', version: 3, exported: new Date().toISOString(), docs, files }));
 }
+// ---------------------------------------------------------------- review by Claude
+// One trip's plan (the trip document only: bookings, itinerary, lists, notes, expenses). Private items
+// (passports, insurance, loyalty numbers) and attached files are separate records and are NOT included.
+// The file carries the plan twice: `base` as exported and `data` for Claude to edit. Restoring merges
+// item by item (Merge.merge3), so anything changed in the app since the export is kept — and where both
+// changed the same field, the app's version wins.
+const CLAUDE_HOWTO = [
+  'Trip plan exported from the Trips app for review and refinement.',
+  'Edit ONLY "data". Leave "base" exactly as it is: the app uses it to keep changes made on the phone since this export.',
+  'Keep every existing item\'s "id". Give each new item a new unique id string (e.g. "c-" plus random letters). Remove an item by deleting it from its list.',
+  'Use the same fields as existing items in the same list. Dates YYYY-MM-DD, times HH:MM (24 h).',
+  'Lists: transport, housing, food, activities, car = bookings; itinerary = day plan; todo, packing, shopping = checklists (done true/false); notebook = notes; tips/phrases = local tips; expenses = money.',
+  'Save the result as a NEW .json file and restore it in Trips → Settings → Restore backup.',
+];
+function exportForClaude(tripId) {
+  const all = trips().sort((a, b) => (a.data.start || '9').localeCompare(b.data.start || '9'));
+  if (!all.length) { toast('No trips yet'); return; }
+  const go = async (id) => {
+    const t = getTrip(id); if (!t) return;
+    const data = structuredClone(t.data);
+    const slug = (t.data.name || 'trip').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 40) || 'trip';
+    const out = { app: 'trips', kind: 'trip-plan', version: 1, exported: new Date().toISOString(), howTo: CLAUDE_HOWTO,
+      trip: { id: t.id, name: t.data.name, updated_at: t.updated_at }, base: data, data: structuredClone(data) };
+    await shareOrDownload(`trip-${slug}-for-claude-${todayISO()}.json`, 'application/json', JSON.stringify(out, null, 1));
+    toast('Saved — keep it outside the travel-app folder (e.g. Desktop)', 4000);
+  };
+  if (tripId || all.length === 1) return go(tripId || all[0].id);
+  const r = route();
+  sheet({
+    title: 'Export for Claude',
+    saveLabel: 'Export',
+    body: `<div class="group">${fld('Trip', sel('trip', all.map((t) => [t.id, `${t.data.emoji || ''} ${t.data.name}`]), r.view === 'trip' && r.id ? r.id : defaultTripId()))}</div>
+      <p class="hint">Only the plan is exported: bookings, itinerary, to-do / packing / shopping lists, notes, tips and expenses. Passport and ID numbers, insurance details, loyalty numbers and attached files are left out.</p>
+      <p class="hint">Then ask Claude to read the file and refine the trip. When it gives you a refined file, restore it in Settings → Restore backup: it is merged item by item, and anything you changed meanwhile is kept.</p>`,
+    async onSave(v) { await go(v.trip); },
+  });
+}
+async function mergeTripPlan(j) {
+  const t = getTrip(j.trip?.id) || trips().find((x) => x.data.name.trim().toLowerCase() === String(j.trip?.name || '').trim().toLowerCase());
+  if (!t) throw new Error(`The trip “${j.trip?.name || '?'}” isn’t on this device.`);
+  if (!j.data || typeof j.data !== 'object' || !j.base || typeof j.base !== 'object') throw new Error('This trip file is incomplete.');
+  const edited = structuredClone(j.data), base = structuredClone(j.base);
+  migrateTrip(edited, t.id); migrateTrip(base, t.id);
+  const LISTS = [...SEC_KEYS, 'todo', 'packing', 'shopping', 'expenses', 'itinerary', 'destinations', 'notebook', 'tips', 'phrases', 'travellers'];
+  for (const k of LISTS) for (const it of edited[k]) if (it && typeof it === 'object' && !it.id) it.id = uid();
+  // What Claude changed, compared with the export
+  let added = 0, changed = 0, removed = 0;
+  for (const k of LISTS) {
+    const bm = new Map((base[k] || []).map((x) => [x.id, x])), em = new Map(edited[k].map((x) => [x.id, x]));
+    for (const [id, x] of em) { if (!bm.has(id)) added++; else if (!Merge.eq(bm.get(id), x)) changed++; }
+    for (const id of bm.keys()) if (!em.has(id)) removed++;
+  }
+  const details = ['name', 'start', 'end', 'destination', 'emoji'].filter((k) => !Merge.eq(base[k], edited[k])).length;
+  if (!added && !changed && !removed && !details) { toast('That file has no changes to apply'); return; }
+  const parts = [added && `${added} added`, changed && `${changed} changed`, removed && `${removed} removed`, details && 'trip details updated'].filter(Boolean).join(', ');
+  if (!confirm(`Apply the refinements to “${t.data.name}”?\n\n${parts}.\n\nAnything you changed in the app since the export is kept.`)) return;
+  await updateTrip(t.id, (d) => {
+    const m = Merge.merge3(base, structuredClone(d), edited, true);
+    for (const k of Object.keys(d)) delete d[k];
+    Object.assign(d, m);
+    migrateTrip(d, t.id);
+  });
+  await loadAll(); location.hash = `#/trip/${t.id}`; render();
+  toast(`Refinements applied: ${parts}`, 4000);
+}
 async function restoreBackup(file) {
   try {
     const j = JSON.parse(await file.text());
+    if (j.app === 'trips' && j.kind === 'trip-plan') return await mergeTripPlan(j);
     if (j.app !== 'trips' || !Array.isArray(j.docs)) throw new Error('Not a Trips backup file');
     let n = 0;
     // A trip file whose trip isn't here yet but has the same name as one of mine: offer to merge into mine
@@ -1636,6 +1703,7 @@ Object.assign(ACTIONS, {
   'sign-out': async () => { if (confirm('Sign out on this device? Your trips stay in the cloud; shared trips stay shared.')) { await Sync.signOut(); render(); } },
   'setup-link': () => setupLink(),
   export: () => exportBackup(),
+  'export-claude': () => exportForClaude(),
   templates: () => manageTemplates(),
 });
 
