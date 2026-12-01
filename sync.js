@@ -19,7 +19,17 @@ const Sync = (() => {
     if (!old || !c || old.url !== c.url || old.key !== c.key) { unsubscribe(); client = null; }
   }
   function emit() { listeners.forEach((f) => { try { f(state); } catch {} }); }
-  function set(status, message = '') { state.status = status; state.message = message; emit(); }
+  // "Syncing…" shows only when a sync takes longer than a second: the quick background checks
+  // (every 45 s, and after each live change) would otherwise make the label flicker
+  let busyTimer = null;
+  function set(status, message = '') {
+    const was = state.status;
+    state.status = status; state.message = message;
+    clearTimeout(busyTimer);
+    if (status === 'busy') { busyTimer = setTimeout(() => { if (state.status === 'busy') emit(); }, 1000); return; }
+    if (status === was && was === 'ok' && !message) return;
+    emit();
+  }
   function setUser(u) {
     state.userId = u?.id || null;
     state.email = u?.email || null;

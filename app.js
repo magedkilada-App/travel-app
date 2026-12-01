@@ -1448,6 +1448,11 @@ function signInSheet() {
         try {
           const c = JSON.parse((() => { try { return unb64url(m[2]); } catch { return atob(decodeURIComponent(m[2])); } })());
           form.elements.url.value = c.url || c.u || ''; form.elements.key.value = c.key || c.k || '';
+          // an invite link pasted into a newly installed app: join with just a name, no account needed
+          if (m[1] === 'join' && c.t && !Sync.state.userId && (c.url || c.u) && (c.key || c.k)) {
+            Sync.setCfg({ url: c.url || c.u, key: c.key || c.k }); close();
+            handleJoin({ t: c.t, n: c.n || '', l: c.l || '' }); return;
+          }
           if (m[1] === 'join' && c.t) localStorage.setItem('travel.pendingJoin', JSON.stringify({ t: c.t, n: c.n || '' }));
           msg.innerHTML = '✅ Project filled in — now type your email and password and tap <b>Sign in</b>.'; $('#sync-msg', form).textContent = '';
           form.elements.email.focus();
