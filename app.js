@@ -1379,7 +1379,7 @@ function viewSettings() {
   <h2 class="section">Sync & sharing</h2>
   <div class="group">
     ${c.url ? `<div class="row" style="cursor:default"><div class="grow"><div class="title"><span class="sync-dot ${dot}"></span>${signedIn ? esc(s.name || s.email || 'Guest') : 'Not signed in'}</div>
-      <div class="meta">${signedIn ? (s.anon ? 'Joined by invite link (this device only)' : esc(s.email || '')) + ' · ' : ''}${s.status === 'err' ? 'Problem: ' + esc(s.message) : s.status === 'offline' ? 'Offline — will sync when back online' : 'Last synced: ' + esc(last)}</div></div></div>` : ''}
+      <div class="meta">${signedIn ? (s.anon ? 'Joined by invite link (this device only)' : esc(s.email || '')) + ' · ' : ''}${s.status === 'err' ? 'Problem: ' + esc(s.message) : s.status === 'offline' ? 'Offline — will sync when back online' : 'Last synced: ' + esc(last)} · project ${esc((/^https:\/\/([a-z0-9]{4})/.exec(c.url) || [])[1] || '?')}…</div></div></div>` : ''}
     ${signedIn ? `<button class="row center" data-act="set-name">Change my name</button><button class="row center" data-act="sync-now">Sync now</button>
         ${s.anon ? '' : '<button class="row center" data-act="setup-link">Set up my other devices…</button><button class="row center" data-act="change-password">Change password</button>'}
         <button class="row danger" data-act="sign-out">Sign out on this device</button>`

@@ -272,6 +272,13 @@ const Sync = (() => {
   }
 
   const tripOf = (d) => d.kind === 'trip' ? d.id : d.kind === 'file' || d.kind === 'item' ? d.data.tripId : null;
+  // Which record a refused change belongs to, in words, so the Settings line says what is stuck
+  async function describe(d) {
+    const t = tripOf(d) && await DB.get('docs', tripOf(d));
+    const what = d.kind === 'trip' ? 'the trip' : d.kind === 'template' ? `list template “${d.data?.name || ''}”` : d.kind === 'file' ? `file “${d.data?.name || ''}”` : `${d.data?.section || 'item'} entry`;
+    const where = d.kind === 'template' ? '' : ` of “${t?.data?.name || 'a trip not on this device'}”${t?.deleted ? ', deleted' : ''}`;
+    return what + where + (d.deleted ? ', a deletion' : '');
+  }
   async function upsertRows(c, docs) {
     if (!docs.length) return [];
     const rows = docs.map((d) => ({ id: d.id, kind: d.kind, trip_id: tripOf(d), data: d.data, updated_at: d.updated_at, deleted: !!d.deleted, visibility: d.visibility === 'private' ? 'private' : 'trip' }));
@@ -283,7 +290,7 @@ const Sync = (() => {
       const r = await c.from(TABLE).upsert(rows[i], { onConflict: 'id' });
       if (!r.error) ok.push(docs[i]);
       else if (roleIn(rows[i].trip_id) === 'viewer' && rows[i].visibility !== 'private') await revert(docs[i]);
-      else { console.warn('push rejected', rows[i].id, r.error); state.pushProblem = 'Some changes could not be saved: ' + r.error.message; }
+      else { console.warn('push rejected', rows[i].id, r.error); state.pushProblem = `Some changes could not be saved (${await describe(docs[i])}): ` + r.error.message; }
     }
     return ok;
   }
