@@ -15,12 +15,14 @@
   }
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   await loadAll();
-  await ensureStarterTemplates();
   await Places.init();
+  await Cover.init();
   render();
   registerSW();
   await Sync.init();
+  await ensureStarterTemplates();   // after sign-in is known, so starter templates get per-user ids
   render();
+  Countdown.badge();
   if (join) handleJoin(join);
   else if (setup) toast(Sync.state.userId ? 'Already signed in' : 'Sync details added — now sign in');
   else resumePendingJoin();

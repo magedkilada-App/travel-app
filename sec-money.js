@@ -203,13 +203,15 @@ const Money = (() => {
           it.split = it.payer ? { mode, among: everyone && mode === 'equal' ? [] : among, shares: mode === 'custom' ? Object.fromEntries(among.map((u) => [u, +shares[u] || 0])) : undefined } : null;
         } else { if (e.payer) it.payer = e.payer; if (e.split) it.split = e.split; }
         if (prefill?.fromShopping) it.fromShopping = prefill.fromShopping;
+        if (prefill?.fromItem) it.fromItem = prefill.fromItem;
         await updateTrip(tripId, (d) => {
           if (item) d.expenses = d.expenses.map((x) => x.id === item.id ? it : x); else d.expenses.push(it);
           if (prefill?.fromShopping) { const s = d.shopping.find((x) => x.id === prefill.fromShopping); if (s) s.expenseId = it.id; }
+          if (prefill?.fromItem) { const s = d[prefill.fromItem.sec]?.find((x) => x.id === prefill.fromItem.id); if (s) s.expenseId = it.id; }
         });
         render();
       },
-      onDelete: item ? async () => { await updateTrip(tripId, (d) => { d.expenses = d.expenses.filter((x) => x.id !== item.id); d.shopping.forEach((s) => { if (s.expenseId === item.id) delete s.expenseId; }); }); render(); } : null,
+      onDelete: item ? async () => { await updateTrip(tripId, (d) => { d.expenses = d.expenses.filter((x) => x.id !== item.id); [...SEC_KEYS, 'shopping'].forEach((k) => d[k].forEach((s) => { if (s.expenseId === item.id) delete s.expenseId; })); }); render(); } : null,
     });
   }
   function reusePicker(tripId) {
@@ -311,5 +313,16 @@ const Money = (() => {
     'refresh-rates': async () => { toast('Getting rates…'); await loadRates(true); render(); },
   });
 
-  return { loadRates, convert, localCurrency, bareAmount, guessCat, quickExpense, fromShopping, expenseForm, ccCurrency: (cc) => CC_CUR[cc] || '' };
+  function totalLine(t) {
+    const ex = t.data.expenses; if (!ex.length) return '';
+    const cur = new Set(ex.map((e) => e.currency));
+    if (cur.size === 1) return 'Total ' + fmtMoney(ex.reduce((a, e) => a + (+e.amount || 0), 0), [...cur][0]);
+    let sum = 0; for (const e of ex) { const v = convert(+e.amount || 0, e.currency, settings.home); if (v == null) return plural(ex.length, 'expense'); sum += v; }
+    return 'Total ≈ ' + fmtMoney(sum, settings.home);
+  }
+  function rateLine(t) {
+    const from = convState(t).from, to = convState(t).to, v = convert(1, from, to);
+    return v == null ? `${from} → ${to}` : `1 ${from} = ${v.toFixed(v < 0.1 ? 4 : 2)} ${to}`;
+  }
+  return { totalLine, rateLine, loadRates, convert, localCurrency, bareAmount, guessCat, quickExpense, fromShopping, expenseForm, ccCurrency: (cc) => CC_CUR[cc] || '' };
 })();

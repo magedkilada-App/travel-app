@@ -6,8 +6,8 @@
 'use strict';
 const Places = (() => {
   const wx = new Map();      // dest id → { key, fetched, days:[{date,max,min,rain,code,kind}] }
-  const SEC_COLOR = { transport: '#0A84FF', housing: '#AF52DE', activities: '#FF9500', food: '#FF3B30', itinerary: '#00A6A6', todo: '#8E8E93', destination: '#34C759' };
-  const SEC_LABEL = { transport: 'Transportation', housing: 'Housing', activities: 'Activities', food: 'Food', itinerary: 'Plan', todo: 'To-do', destination: 'Destination' };
+  const SEC_COLOR = { car: '#30B0C7', transport: '#0A84FF', housing: '#AF52DE', activities: '#FF9500', food: '#FF3B30', itinerary: '#00A6A6', todo: '#8E8E93', destination: '#34C759' };
+  const SEC_LABEL = { car: 'Car & parking', transport: 'Transportation', housing: 'Housing', activities: 'Activities', food: 'Food', itinerary: 'Plan', todo: 'To-do', destination: 'Destination' };
 
   async function init() {
     for (const r of await DB.all('meta')) if (r.k.startsWith('wx:')) wx.set(r.k.slice(3), r.v);
@@ -214,6 +214,7 @@ const Places = (() => {
   // The text a location is looked up from, per item (kept with the item so it is looked up only once)
   function queryFor(t, sec, x, key) {
     if (sec === 'transport') return (key === 'loc' ? x.from : x.to) || '';
+    if (sec === 'car' && key === 'loc2') return x.type === 'parking' ? '' : x.dropPlace || '';
     const near = (destOn(t.data, x.date || '') || t.data.destinations[0])?.name || t.data.destination || '';
     if (x.place) return x.place;
     if (sec === 'itinerary') return '';
@@ -223,7 +224,7 @@ const Places = (() => {
     const t = getTrip(tripId); if (!t) return;
     const list = sec === 'itinerary' ? t.data.itinerary : t.data[sec];
     const x = list?.find((y) => y.id === id); if (!x) return;
-    for (const key of sec === 'transport' ? ['loc', 'loc2'] : ['loc']) {
+    for (const key of sec === 'transport' || sec === 'car' ? ['loc', 'loc2'] : ['loc']) {
       if (x[key + 'Q'] === '__manual') continue;
       const q = queryFor(t, sec, x, key).trim();
       if (!q) { if (x[key] || x[key + 'Q']) await setLoc(tripId, sec, id, key, null, ''); continue; }
@@ -243,7 +244,7 @@ const Places = (() => {
   async function locateMissing(t) {
     if (!navigator.onLine) return;
     for (const sec of [...SEC_KEYS, 'itinerary']) for (const x of (sec === 'itinerary' ? t.data.itinerary : t.data[sec])) {
-      const keys = sec === 'transport' ? ['loc', 'loc2'] : ['loc'];
+      const keys = sec === 'transport' || sec === 'car' ? ['loc', 'loc2'] : ['loc'];
       if (keys.some((k) => x[k + 'Q'] !== '__manual' && x[k + 'Q'] !== queryFor(t, sec, x, k).trim())) await autoLocate(t.id, sec, x.id);
     }
   }
@@ -278,6 +279,14 @@ const Places = (() => {
   }
   const appleURL = (p) => `https://maps.apple.com/?ll=${p.lat},${p.lon}&q=${encodeURIComponent(p.name || 'Place')}`;
   const googleURL = (p) => `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`;
+  // "Open places in": the user's own choice (per-user preference); Google Maps on non-Apple devices until they choose
+  const mapsApp = () => getPrefs().maps || (Device.apple ? 'apple' : 'google');
+  function mapsURL(p, name, directions) {
+    if (mapsApp() === 'apple') return directions ? `https://maps.apple.com/?daddr=${p.lat},${p.lon}` : appleURL({ ...p, name });
+    return directions ? `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}` : googleURL(p);
+  }
+  const mapLinks = (p) => { const pri = mapsApp() === 'apple' ? ['Apple Maps', appleURL(p)] : ['Google Maps', googleURL(p)], sec = mapsApp() === 'apple' ? ['Google Maps', googleURL(p)] : ['Apple Maps', appleURL(p)];
+    return `<a href="${pri[1]}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${pri[0]}</a> · <a href="${sec[1]}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="muted">${sec[0]}</a>`; };
 
   // ------------------------------------------------------------ map
   function points(t) {
@@ -285,8 +294,8 @@ const Places = (() => {
     for (const sec of SEC_KEYS) for (const x of d[sec]) {
       const name = x.title || (sec === 'transport' ? `${x.from || '…'} → ${x.to || '…'}` : SEC[sec].label);
       const icon = typeInfo(sec, x.type)[1];
-      if (x.loc) out.push({ sec, id: x.id, lat: x.loc.lat, lon: x.loc.lon, name: sec === 'transport' ? `${name} · from ${x.from || ''}` : name, date: x.date, time: x.time, icon, addr: x.place || x.loc.label });
-      if (x.loc2) out.push({ sec, id: x.id, lat: x.loc2.lat, lon: x.loc2.lon, name: `${name} · to ${x.to || ''}`, date: x.endDate || x.date, time: x.endTime, icon, addr: x.loc2.label });
+      if (x.loc) out.push({ sec, id: x.id, lat: x.loc.lat, lon: x.loc.lon, name: sec === 'transport' ? `${name} · from ${x.from || ''}` : sec === 'car' && x.type !== 'parking' ? `${name} · pick-up` : name, date: x.date, time: x.time, icon, addr: x.place || x.loc.label });
+      if (x.loc2) out.push({ sec, id: x.id, lat: x.loc2.lat, lon: x.loc2.lon, name: sec === 'car' ? `${name} · drop-off` : `${name} · to ${x.to || ''}`, date: x.endDate || x.date, time: x.endTime, icon, addr: x.dropPlace || x.loc2.label });
       if (!x.loc && !x.loc2 && (x.place || x.from || x.to)) out.push({ sec, id: x.id, name, date: x.date, icon, addr: x.place || [x.from, x.to].filter(Boolean).join(' → '), missing: true });
     }
     for (const x of d.itinerary) if (x.loc) out.push({ sec: 'itinerary', id: x.id, lat: x.loc.lat, lon: x.loc.lon, name: x.text, date: x.date, time: x.time, icon: '📍', addr: x.place || x.loc.label });
@@ -300,14 +309,14 @@ const Places = (() => {
     const off = new Set(settings.mapOff || []);
     const secs = [...new Set(pts.map((p) => p.sec))];
     const listed = pts.filter((p) => !off.has(p.sec)).sort((a, b) => (a.date || '9').localeCompare(b.date || '9'));
-    return `${navigator.onLine ? '' : '<div class="preview-box" style="margin-bottom:10px">📴 You’re offline, so the map can’t load. Your places are listed below with their addresses and map links — the links open Apple or Google Maps, which work offline if you downloaded an offline map (see below).</div>'}
+    return `${Device.apple && !getPrefs().maps ? `<div class="hint-card"><b>Open places in…</b><div class="toolbar" style="margin:8px 0 0"><button class="btn" data-act="maps-pick" data-v="apple">Apple Maps</button><button class="btn" data-act="maps-pick" data-v="google">Google Maps</button></div><div class="small muted">Just for you — change it any time in Settings.</div></div>` : ''}${navigator.onLine ? '' : '<div class="preview-box" style="margin-bottom:10px">📴 You’re offline, so the map can’t load. Your places are listed below with their addresses and map links — the links open Apple or Google Maps, which work offline if you downloaded an offline map (see below).</div>'}
       <div class="chips">${secs.map((s) => `<button class="chip small ${off.has(s) ? '' : 'on'}" data-act="map-filter" data-sec="${s}" style="${off.has(s) ? '' : `background:${SEC_COLOR[s]}`}">${esc(SEC_LABEL[s])}</button>`).join('')}
         ${pts.some((p) => p.date && p.lat != null) ? `<button class="chip small ${settings.mapLine ? 'on' : ''}" data-act="map-line">〰 Date order</button>` : ''}</div>
       ${navigator.onLine ? '<div id="map" class="map"></div>' : ''}
       <h2 class="section">Places</h2>
       <div class="group">${listed.map((p) => `<div class="row" data-act="map-open" data-id="${t.id}" data-sec="${p.sec}" data-item="${p.id}" role="button" tabindex="0"><span class="lead">${p.icon}</span><div class="grow"><div class="title">${esc(p.name)}</div>
         <div class="meta">${esc([SEC_LABEL[p.sec], p.date ? fmtDay(p.date) + (p.time ? ' ' + p.time : '') : ''].filter(Boolean).join(' · '))}</div>${p.addr ? `<div class="meta">${esc(p.addr)}</div>` : ''}
-        ${p.missing ? '<div class="meta" style="color:var(--orange)">Not on the map yet — open it and tap Find</div>' : `<div class="meta"><a href="${appleURL(p)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Apple Maps</a> · <a href="${googleURL(p)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Google Maps</a></div>`}</div></div>`).join('')
+        ${p.missing ? '<div class="meta" style="color:var(--orange)">Not on the map yet — open it and tap Find</div>' : `<div class="meta">${mapLinks(p)}</div>`}</div></div>`).join('')
         || '<div class="row muted small" style="cursor:default">No places yet. Add addresses to housing, activities and food, or destinations under Weather.</div>'}</div>
       ${offlineMapSuggestion(t)}
       ${offlineHelp()}
@@ -325,7 +334,7 @@ const Places = (() => {
     for (const p of pts) {
       const icon = L.divIcon({ className: 'pin', html: `<span style="background:${SEC_COLOR[p.sec]}">${p.icon}</span>`, iconSize: [34, 34], iconAnchor: [17, 17] });
       const m = L.marker([p.lat, p.lon], { icon, title: p.name }).addTo(map);
-      m.bindPopup(`<b>${esc(p.name)}</b><br><span style="color:#666">${esc(SEC_LABEL[p.sec])}${p.date ? ' · ' + esc(fmtDay(p.date)) + (p.time ? ' ' + esc(p.time) : '') : ''}</span><br><a href="${appleURL(p)}" target="_blank" rel="noopener">Open in Apple Maps</a><br><a href="${googleURL(p)}" target="_blank" rel="noopener">Open in Google Maps</a>`);
+      m.bindPopup(`<b>${esc(p.name)}</b><br><span style="color:#666">${esc(SEC_LABEL[p.sec])}${p.date ? ' · ' + esc(fmtDay(p.date)) + (p.time ? ' ' + esc(p.time) : '') : ''}</span><br><a href="${mapsApp() === 'apple' ? appleURL(p) : googleURL(p)}" target="_blank" rel="noopener">Open in ${mapsApp() === 'apple' ? 'Apple Maps' : 'Google Maps'}</a><br><a href="${mapsApp() === 'apple' ? googleURL(p) : appleURL(p)}" target="_blank" rel="noopener" style="color:#888">or ${mapsApp() === 'apple' ? 'Google Maps' : 'Apple Maps'}</a>`);
       layer.push([p.lat, p.lon]);
     }
     if (settings.mapLine) {
@@ -379,7 +388,8 @@ const Places = (() => {
     const g = stops.length === 1 ? `https://www.google.com/maps/dir/?api=1&destination=${ll(stops[0])}`
       : `https://www.google.com/maps/dir/?api=1&origin=${ll(stops[0])}&destination=${ll(stops[stops.length - 1])}${stops.length > 2 ? '&waypoints=' + stops.slice(1, -1).slice(0, 8).map(ll).join('%7C') : ''}`;
     const a = `https://maps.apple.com/?daddr=${ll(stops[0])}`;
-    return `<div class="small" style="margin:6px 4px 0">🧭 Directions: <a href="${a}" target="_blank" rel="noopener">Apple Maps</a> (to first stop) · <a href="${g}" target="_blank" rel="noopener">Google Maps</a>${stops.length > 1 ? ` (all ${Math.min(stops.length, 10)} stops)` : ''}</div>`;
+    const ap = `<a href="${a}" target="_blank" rel="noopener">Apple Maps</a> (to first stop)`, gp = `<a href="${g}" target="_blank" rel="noopener">Google Maps</a>${stops.length > 1 ? ` (all ${Math.min(stops.length, 10)} stops)` : ''}`;
+    return `<div class="small" style="margin:6px 4px 0">🧭 Directions: ${mapsApp() === 'apple' ? ap + ' · ' + gp : gp + ' · ' + ap}</div>`;
   }
   VIEWS.itinerary = (t) => {
     const d = t.data, days = tripDays(d), today = todayISO();
@@ -470,7 +480,7 @@ const Places = (() => {
     const wide = matchMedia('(min-width: 700px)').matches;
     const mode = wide ? (settings.calMode || 'month') : 'list';
     const legend = `<div class="chips small">${['transport', 'housing', 'activities', 'food', 'itinerary', 'todo'].map((s) => `<span class="legend"><i style="background:${SEC_COLOR[s]}"></i>${SEC_LABEL[s]}</span>`).join('')}</div>`;
-    const tools = `<div class="toolbar">${wide ? `<div class="seg"><a href="javascript:void 0" data-act="cal-mode" data-m="week" class="${mode === 'week' ? 'on' : ''}">Week</a><a href="javascript:void 0" data-act="cal-mode" data-m="month" class="${mode === 'month' ? 'on' : ''}">Month</a></div>` : ''}<button class="btn" data-act="ics" data-id="${t.id}">📅 Add to Calendar (.ics)</button></div>`;
+    const tools = `<div class="toolbar">${wide ? `<div class="seg"><a href="javascript:void 0" data-act="cal-mode" data-m="week" class="${mode === 'week' ? 'on' : ''}">Week</a><a href="javascript:void 0" data-act="cal-mode" data-m="month" class="${mode === 'month' ? 'on' : ''}">Month</a></div>` : ''}<button class="btn" data-act="ics" data-id="${t.id}">📅 Add to Calendar (.ics)</button></div>${Device.apple ? '' : '<p class="hint" style="margin-top:0">Google Calendar: save the .ics file, then on a computer open calendar.google.com → ⚙ Settings → Import &amp; export → Import.</p>'}`;
     if (mode === 'list') {
       return `${legend}${tools}${days.map((iso, i) => { const it = calItems(t, iso); return `<div class="cal-row ${iso === todayISO() ? 'today' : ''}"><div class="cal-date"><b>${toDate(iso).getDate()}</b><span>${esc(fmtDay(iso, { weekday: 'short' }))}</span></div><div class="cal-items">${it.map((e) => chip(t, e, true)).join('') || '<span class="muted small">—</span>'}</div></div>`; }).join('')}
         <p class="hint">Tap anything to open it. Turn the iPad or use a Mac for the week and month grid.</p>`;
@@ -514,7 +524,8 @@ const Places = (() => {
       const title = `${typeInfo(sec, x.type)[1]} ${x.title || `${x.from || ''} → ${x.to || ''}`}`;
       const desc = [x.conf && 'Confirmation: ' + x.conf, x.details, x.link].filter(Boolean).join('\n');
       if (sec === 'housing') ev(x.id, title, x.date, '', x.endDate || addDays(x.date, 1), '', x.place, desc);
-      else if (sec === 'transport') ev(x.id, title, x.date, x.time, x.time && x.endTime ? (x.endDate || x.date) : '', x.time && x.endTime ? x.endTime : '', [x.from, x.to].filter(Boolean).join(' → '), desc);
+      else if (sec === 'car' && !x.time) ev(x.id, title, x.date, '', x.endDate ? addDays(x.endDate, 1) : '', '', x.place, desc);
+      else if (sec === 'transport' || sec === 'car') ev(x.id, title, x.date, x.time, x.time && x.endTime ? (x.endDate || x.date) : '', x.time && x.endTime ? x.endTime : '', [x.from, x.to].filter(Boolean).join(' → '), desc);
       else ev(x.id, title, x.date, x.time, '', '', x.place, desc);
     }
     for (const x of d.itinerary) if (x.date) ev(x.id, '📍 ' + x.text, x.date, x.time, '', '', x.place, '');
@@ -553,9 +564,17 @@ const Places = (() => {
     },
     'day-change': (el) => moveDaySheet(el.dataset.id, el.dataset.sec, el.dataset.item),
     'cal-mode': (el) => { settings.calMode = el.dataset.m; saveSettings(); render(); },
+    'maps-pick': async (el) => { await setPrefs((p) => { p.maps = el.dataset.v; }); render(); },
     ics: (el) => { const t = getTrip(el.dataset.id); shareOrDownload(`${t.data.name.replace(/[^\w\- ]+/g, '').trim() || 'trip'}.ics`, 'text/calendar', ics(t)); },
   });
   STOP.push('day-move', 'day-change');
 
-  return { init, autoLocate, pickLocation, packingHints, offlineMapSuggestion, refreshWeather, coordsFromText, ics };
+  function weatherLine(t) {
+    const now = todayISO();
+    const x = destOn(t.data, inTrip(t.data, now) ? now : t.data.start || now) || t.data.destinations[0];
+    if (!x) return '';
+    const r = wx.get(x.id), day = r?.days?.[0];
+    return day ? `${x.name} ${WMO(day.code)[0]} ${deg(day.max)}/${deg(day.min)}${day.kind === 'typical' ? ' typical' : ''}` : x.name;
+  }
+  return { weatherLine, mapsURL, mapsApp, init, autoLocate, pickLocation, packingHints, offlineMapSuggestion, refreshWeather, coordsFromText, ics };
 })();

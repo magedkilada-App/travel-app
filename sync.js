@@ -10,6 +10,7 @@ const Sync = (() => {
   const listeners = new Set();
   const state = { status: 'off', message: '', last: null, email: null, userId: null, anon: false, name: '' };
   let members = []; // every membership row I can see (my trips' people)
+  let known = [];   // people I share or shared a trip with (travel_known_people; empty until add-people.sql is run)
 
   function cfg() { try { return JSON.parse(localStorage.getItem(CFG_KEY) || 'null'); } catch { return null; } }
   function setCfg(c) {
@@ -44,7 +45,7 @@ const Sync = (() => {
 
   async function init() {
     state.last = await DB.meta('lastSyncAt') || null;
-    members = await DB.meta('members') || [];
+    members = await DB.meta('members') || []; known = await DB.meta('known') || [];
     const c = getClient();
     if (!c) { setUser(null); set('off'); return; }
     const u = await user();
@@ -114,6 +115,14 @@ const Sync = (() => {
     if (error) throw error;
     await run();
   }
+  // "My people": the owner adds someone who already shares (or shared) a trip with them — checked again by the server
+  async function addMember(tripId, userId) {
+    const { error } = await need().rpc('travel_add_member', { p_trip: tripId, p_user: userId });
+    if (error) throw new Error(/function .*does not exist|Could not find the function/i.test(error.message) ? 'One-time setup needed: run supabase/add-people.sql in your Supabase SQL editor.' : error.message);
+    await run();
+  }
+  const allMembers = () => members;
+  const knownPeople = () => known;
   const membersOf = (tripId) => members.filter((m) => m.trip_id === tripId).sort((a, b) => (a.role === 'owner' ? -1 : 0) - (b.role === 'owner' ? -1 : 0) || a.added_at.localeCompare(b.added_at));
   const roleIn = (tripId) => members.find((m) => m.trip_id === tripId && m.user_id === state.userId)?.role || null;
 
@@ -170,6 +179,8 @@ const Sync = (() => {
     }
     if (!fresh) for (const t of mine) if (!prev.has(t)) { changed = await pullTrip(c, t) || changed; }
     await DB.meta('memberTrips', [...mine]);
+    const k = await c.from('travel_known_people').select('person_id,name');
+    if (!k.error) { known = k.data; await DB.meta('known', known); }
     return changed;
   }
   async function dropTrip(tripId) {
@@ -293,7 +304,7 @@ const Sync = (() => {
 
   return {
     cfg, setCfg, init, signIn, signUp, joinAsGuest, signOut, setName,
-    acceptInvite, createInvite, cancelInvites, removeMember, membersOf, roleIn,
+    acceptInvite, createInvite, cancelInvites, removeMember, addMember, allMembers, knownPeople, membersOf, roleIn,
     schedule, run, download, state,
     on: (f) => listeners.add(f), off: (f) => listeners.delete(f),
   };

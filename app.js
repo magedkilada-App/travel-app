@@ -2,7 +2,7 @@
    Core: helpers, data model, trip home, booking sections, lists, notes, quick add, search,
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
-const APP_VERSION = '3.0.0';
+const APP_VERSION = '4.0.0';
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -65,10 +65,24 @@ const SEC = {
   transport: {
     label: 'Transportation', icon: '🚆', add: 'Add flight, taxi, ferry, train…', color: '#0A84FF',
     empty: 'Flights, taxis, ferries, trains, car rentals — with confirmation numbers to copy at the desk.',
-    types: [['flight', '✈️', 'Flight'], ['taxi', '🚕', 'Taxi / transfer'], ['train', '🚆', 'Train'], ['ferry', '⛴', 'Ferry'], ['car', '🚗', 'Car rental'], ['bus', '🚌', 'Bus'], ['other', '🧭', 'Other']],
+    types: [['flight', '✈️', 'Flight'], ['taxi', '🚕', 'Taxi / transfer'], ['train', '🚆', 'Train'], ['ferry', '⛴', 'Ferry'], ['bus', '🚌', 'Bus'], ['other', '🧭', 'Other']],
     fields: [['title', 'Title', 'e.g. MS777 or Taxi to hotel'], ['from', 'From', 'City, airport, station'], ['to', 'To', 'City, airport, station'],
       ['date', 'Departs', 'date'], ['time', 'Time', 'time'], ['endDate', 'Arrives', 'date'], ['endTime', 'Time', 'time'],
-      ['conf', 'Confirmation', 'Booking / PNR code'], ['place', 'Seat / terminal', 'Optional'], ['link', 'Link', 'url'], ['details', 'Details', 'textarea']],
+      ['conf', 'Confirmation', 'Booking / PNR code'], ['place', 'Seat / terminal', 'Optional'], ['gate', 'Gate', 'Optional'], ['link', 'Link', 'url'], ['details', 'Details', 'textarea']],
+  },
+  car: {
+    label: 'Car rental & parking', icon: '🚗', add: 'Add car rental or parking booking', color: '#30B0C7',
+    empty: 'Rental cars (pick-up, drop-off, insurance, fuel) and parking — booked car parks, or “I parked here” to find the car again.',
+    types: [['rental', '🚗', 'Car rental'], ['parking', '🅿️', 'Parking']],
+    fieldsByType: {
+      rental: [['title', 'Company', 'e.g. Hertz'], ['conf', 'Confirmation', 'Booking number'], ['place', 'Pick-up at', 'Address or airport desk'], ['date', 'Pick-up', 'date'], ['time', 'Time', 'time'],
+        ['dropPlace', 'Drop-off at', 'Leave blank if the same'], ['endDate', 'Drop-off', 'date'], ['endTime', 'Time', 'time'], ['car', 'Car', 'e.g. VW Golf or similar'],
+        ['insurance', 'Insurance', 'Cover and excess, e.g. CDW, €1,200 excess'], ['fuel', 'Fuel policy', 'e.g. Full to full'], ['mileage', 'Mileage', 'e.g. Unlimited'],
+        ['phone', 'Phone', 'tel'], ['price', 'Price', 'money'], ['link', 'Link', 'url'], ['details', 'Details', 'textarea']],
+      parking: [['title', 'Car park', 'e.g. Airport P3, or Parked car'], ['place', 'Address', 'Street, city'], ['date', 'From', 'date'], ['time', 'Time', 'time'],
+        ['endDate', 'Until', 'date'], ['endTime', 'Time', 'time'], ['spot', 'Level / bay', 'e.g. Level 2, bay 41'], ['paidUntil', 'Paid until', 'datetime-local'],
+        ['conf', 'Confirmation', 'Optional'], ['price', 'Price', 'money'], ['details', 'Notes', 'textarea']],
+    },
   },
   housing: {
     label: 'Housing', icon: '🏨', add: 'Add hotel or place to stay', color: '#AF52DE',
@@ -90,11 +104,19 @@ const SEC = {
       ['conf', 'Reservation #', 'Optional'], ['link', 'Link', 'url'], ['details', 'Notes', 'textarea']],
   },
 };
-const SEC_KEYS = ['transport', 'housing', 'activities', 'food'];
+const SEC_KEYS = ['transport', 'car', 'housing', 'activities', 'food'];
+const fieldsOf = (sec, type) => SEC[sec].fieldsByType ? SEC[sec].fieldsByType[type] || Object.values(SEC[sec].fieldsByType)[0] : SEC[sec].fields;
 const SECTIONS = [
-  ['itinerary', 'Itinerary', '🗓'], ['transport', 'Transportation', '🚆'], ['housing', 'Housing', '🏨'], ['activities', 'Activities', '🎟'], ['food', 'Food', '🍽'],
-  ['todo', 'To-do list', '✅'], ['packing', 'Packing list', '🧳'], ['shopping', 'Shopping list', '🛍'], ['expenses', 'Expenses', '💵'], ['documents', 'Documents', '🛂'],
-  ['health', 'Health & insurance', '🩺'], ['weather', 'Weather', '⛅️'], ['map', 'Map', '🗺'], ['calendar', 'Calendar', '📅'], ['currency', 'Currency', '💱'], ['notes', 'Notes', '📝'],
+  ['itinerary', 'Itinerary', '🗓'], ['transport', 'Transportation', '🚆'], ['car', 'Car rental & parking', '🚗'], ['flights', 'Flight tracking', '🛫'], ['housing', 'Housing', '🏨'],
+  ['activities', 'Activities', '🎟'], ['food', 'Food', '🍽'], ['map', 'Map', '🗺'], ['weather', 'Weather', '⛅️'],
+  ['todo', 'To-do list', '✅'], ['packing', 'Packing list', '🧳'], ['shopping', 'Shopping list', '🛍'], ['notes', 'Notes', '📝'], ['tips', 'Local tips & phrases', '💬'],
+  ['documents', 'Documents', '🛂'], ['health', 'Health & insurance', '🩺'], ['expenses', 'Expenses', '💵'], ['currency', 'Currency', '💱'],
+  ['calendar', 'Calendar', '📅'],
+];
+const GROUPS = [
+  ['go', 'Getting around and staying', ['itinerary', 'transport', 'car', 'flights', 'housing', 'activities', 'food', 'map', 'weather']],
+  ['lists', 'Lists', ['todo', 'packing', 'shopping', 'notes', 'tips']],
+  ['papers', 'Paperwork and money', ['documents', 'health', 'expenses', 'currency']],
 ];
 const secName = (k) => (SECTIONS.find((s) => s[0] === k) || [k, k])[1];
 const typeInfo = (sec, type) => { const s = SEC[sec]; return (s.types || []).find((x) => x[0] === type) || [type, s.icon, s.label]; };
@@ -102,7 +124,7 @@ const typeInfo = (sec, type) => { const s = SEC[sec]; return (s.types || []).fin
 // ---------------------------------------------------------------- store
 const store = { docs: new Map() };
 const trips = () => [...store.docs.values()].filter((d) => d.kind === 'trip' && !d.deleted);
-const templates = (type = 'packing') => [...store.docs.values()].filter((d) => d.kind === 'template' && !d.deleted && (d.data.type || 'packing') === type).sort((a, b) => a.data.name.localeCompare(b.data.name));
+const templates = (type = 'packing') => [...store.docs.values()].filter((d) => d.kind === 'template' && !d.deleted && (d.data.type || 'packing') === type && (d.data.type !== 'prefs')).sort((a, b) => a.data.name.localeCompare(b.data.name));
 const tripFiles = (tripId) => [...store.docs.values()].filter((d) => d.kind === 'file' && !d.deleted && d.data.tripId === tripId).sort((a, b) => (a.data.added || 0) - (b.data.added || 0));
 const tripItems = (tripId, section) => [...store.docs.values()].filter((d) => d.kind === 'item' && !d.deleted && d.data.tripId === tripId && d.data.section === section).sort((a, b) => (a.data.added || 0) - (b.data.added || 0));
 const getTrip = (id) => { const d = store.docs.get(id); return d && d.kind === 'trip' && !d.deleted ? d : null; };
@@ -112,7 +134,7 @@ const isPrivate = (d) => d.visibility === 'private';
 // One-way upgrades of a trip's data; every old item ends up somewhere, ids kept.
 function migrateTrip(d, tripId) {
   const before = JSON.stringify(d);
-  for (const k of [...SEC_KEYS, 'todo', 'packing', 'expenses', 'shopping', 'itinerary', 'destinations', 'notebook', 'settlements']) if (!Array.isArray(d[k])) d[k] = [];
+  for (const k of [...SEC_KEYS, 'todo', 'packing', 'expenses', 'shopping', 'itinerary', 'destinations', 'notebook', 'settlements', 'tips', 'phrases']) if (!Array.isArray(d[k])) d[k] = [];
   if (!d.dayOrder || typeof d.dayOrder !== 'object' || Array.isArray(d.dayOrder)) d.dayOrder = {};
   const have = new Set(SEC_KEYS.flatMap((k) => d[k].map((x) => x.id)));
   const blank = { title: '', date: '', time: '', endDate: '', endTime: '', place: '', conf: '', details: '', link: '' };
@@ -147,8 +169,25 @@ function migrateTrip(d, tripId) {
     if (d.notes.trim() && !d.notebook.some((n) => n.id === tripId + '-notes')) d.notebook.unshift({ id: tripId + '-notes', title: 'Trip notes', body: d.notes, updated: Date.now() });
     delete d.notes;
   }
+  // v3 → v4: car rentals get their own section (pick-up = From, drop-off = To)
+  const cars = d.transport.filter((x) => x.type === 'car');
+  if (cars.length) {
+    const haveCar = new Set(d.car.map((x) => x.id));
+    for (const x of cars) if (!haveCar.has(x.id)) {
+      const { from, to, loc, loc2, locQ, loc2Q, ...rest } = x;
+      d.car.push({ ...rest, type: 'rental', place: x.place && !from ? x.place : from || '', dropPlace: to || '', loc: loc || null, locQ: locQ || '', loc2: loc2 || null, loc2Q: loc2Q || '', details: [x.details, x.place && from ? 'Seat / terminal: ' + x.place : ''].filter(Boolean).join('\n') });
+    }
+    d.transport = d.transport.filter((x) => x.type !== 'car');
+  }
+  // text pasted as HTML / RTF by older versions → plain text (safe: only strings that are clearly markup)
+  const tidy = (o, keys) => keys.forEach((k) => { if (Clean.looksMarkup(o[k])) o[k] = Clean.toText(o[k]); });
+  d.notebook.forEach((n) => tidy(n, ['title', 'body']));
+  SEC_KEYS.forEach((k) => d[k].forEach((x) => tidy(x, ['title', 'details', 'place'])));
+  ['todo', 'packing', 'shopping', 'itinerary'].forEach((k) => d[k].forEach((x) => tidy(x, ['text'])));
+  d.tips.forEach((x) => tidy(x, ['text']));
+  tidy(d, ['name']);
   if (!d.destinations.length && d.destination) d.destinations.push({ id: tripId + '-dest', name: d.destination, start: d.start || '', end: d.end || d.start || '' });
-  d.schema = 3;
+  d.schema = 4;
   return JSON.stringify(d) !== before;
 }
 
@@ -222,19 +261,46 @@ const memberName = (m) => m ? (m.name || (m.email ? m.email.split('@')[0] : 'Gue
 const tripMembers = (id) => Sync.membersOf(id);
 const myName = () => Sync.state.name || (Sync.state.email || '').split('@')[0] || 'Me';
 
+// Per-user preferences. Signed in: a personal row (kind 'template', no trip) that only I can read, so it
+// follows me to my other devices and never changes anyone else's view. Signed out: this device only.
+const PREFS_LOCAL = 'travel.prefs';
+const prefsId = () => Sync.state.userId ? 'prefs-' + Sync.state.userId : null;
+function getPrefs() {
+  const id = prefsId(), d = id && store.docs.get(id);
+  if (d && !d.deleted) return d.data;
+  try { return JSON.parse(localStorage.getItem(PREFS_LOCAL)) || {}; } catch { return {}; }
+}
+async function setPrefs(fn) {
+  const p = structuredClone(getPrefs()); fn(p); p.type = 'prefs'; p.name = 'prefs';
+  const id = prefsId();
+  if (id) { const cur = store.docs.get(id); await saveDoc({ ...(cur || { id, kind: 'template', deleted: false }), data: p }); }
+  else localStorage.setItem(PREFS_LOCAL, JSON.stringify(p));
+}
+
 // Starter templates (fixed ids so they are never duplicated across devices)
 async function ensureStarterTemplates() {
-  if (!store.docs.has('tpl-essentials') && !await DB.meta('starterDone')) {
+  // Older versions used the same template ids for everyone, which the database rejects for a second person.
+  // Give never-synced copies a new id so they can sync.
+  for (const old of ['tpl-essentials', 'tpl-documents']) {
+    const d = store.docs.get(old);
+    if (d && !d.deleted && d.base === undefined && !d.user_id && Sync.state.userId) {
+      const n = { ...d, id: `${old}-${Sync.state.userId}` };
+      delete n.base; delete n.dirty;
+      store.docs.delete(old); await DB.del('docs', old);
+      if (!store.docs.has(n.id)) await saveDoc(n);
+    }
+  }
+  if (!await DB.meta('starterDone')) {
     const items = [['Underwear & socks', 'Clothes'], ['Sleepwear', 'Clothes'], ['Comfortable shoes', 'Clothes'], ['Toothbrush & toothpaste', 'Toiletries'], ['Deodorant', 'Toiletries'],
       ['Phone charger', 'Electronics'], ['Power adapter', 'Electronics'], ['Headphones', 'Electronics'], ['Power bank', 'Electronics'], ['Regular medications', 'Health'], ['Sunglasses', 'Other']]
       .map(([text, cat]) => ({ id: uid(), text, cat }));
-    await saveDoc({ id: 'tpl-essentials', kind: 'template', deleted: false, data: { name: 'Essentials', type: 'packing', items } });
+    await saveDoc({ id: uid(), kind: 'template', deleted: false, data: { name: 'Essentials', type: 'packing', items } });
     await DB.meta('starterDone', true);
   }
-  if (!store.docs.has('tpl-documents') && !await DB.meta('starterDocsDone')) {
+  if (!await DB.meta('starterDocsDone')) {
     const items = ['Passport', 'Visa', 'National ID', 'Printed tickets / boarding passes', 'Hotel confirmations', 'Insurance card',
       'Driving licence / International Driving Permit', 'Vaccination certificate', 'Credit / debit cards', 'Cash'].map((text) => ({ id: uid(), text, cat: 'Documents' }));
-    await saveDoc({ id: 'tpl-documents', kind: 'template', deleted: false, data: { name: 'Travel documents', type: 'documents', items } });
+    await saveDoc({ id: uid(), kind: 'template', deleted: false, data: { name: 'Travel documents', type: 'documents', items } });
     await DB.meta('starterDocsDone', true);
   }
 }
@@ -279,8 +345,10 @@ function datedEntries(t) {
   for (const sec of SEC_KEYS) for (const x of d[sec]) {
     const icon = typeInfo(sec, x.type)[1];
     const name = x.title || (x.from || x.to ? `${x.from || '…'} → ${x.to || '…'}` : SEC[sec].label);
-    if (x.date) out.push({ key: sec + ':' + x.id, sec, x, icon, date: x.date, time: x.time || '', label: (sec === 'housing' ? 'Check in · ' : '') + name });
-    if (x.endDate && x.endDate !== x.date && (sec === 'housing' || sec === 'transport')) out.push({ key: sec + ':' + x.id + ':end', sec, x, icon, date: x.endDate, time: x.endTime || '', label: (sec === 'housing' ? 'Check out · ' : 'Arrive · ') + name });
+    const pre = sec === 'housing' ? 'Check in · ' : sec === 'car' ? (x.type === 'parking' ? 'Parking · ' : 'Pick up car · ') : '';
+    const post = sec === 'housing' ? 'Check out · ' : sec === 'car' ? (x.type === 'parking' ? 'Parking ends · ' : 'Drop off car · ') : 'Arrive · ';
+    if (x.date) out.push({ key: sec + ':' + x.id, sec, x, icon, date: x.date, time: x.time || '', label: pre + name });
+    if (x.endDate && (x.endDate !== x.date || (sec === 'car' && x.endTime)) && (sec === 'housing' || sec === 'transport' || sec === 'car')) out.push({ key: sec + ':' + x.id + ':end', sec, x, icon, date: x.endDate, time: x.endTime || '', label: post + name });
   }
   for (const x of d.itinerary) if (x.date) out.push({ key: 'itinerary:' + x.id, sec: 'itinerary', x, icon: '📍', date: x.date, time: x.time || '', label: x.text });
   for (const x of d.todo) if (x.due) out.push({ key: 'todo:' + x.id, sec: 'todo', x, icon: x.done ? '✅' : '⬜️', date: x.due, time: '', label: x.text });
@@ -332,7 +400,7 @@ function tripRow(t) {
   const s = tripStatus(t);
   const n = Sync.membersOf(t.id).length;
   return `<a class="row" href="#/trip/${t.id}"><div class="trip-card grow">
-    <div class="emoji">${esc(t.data.emoji || '✈️')}</div>
+    ${Cover.thumb(t)}
     <div class="grow"><div class="title"><b>${esc(t.data.name)}</b></div>
     <div class="meta">${esc(t.data.destination ? t.data.destination + ' · ' : '')}${esc(fmtRange(t.data.start, t.data.end))}${n > 1 ? ` · 👥 ${n}` : ''}</div></div>
     <span class="pill ${s.cls}">${esc(s.label)}</span></div></a>`;
@@ -349,6 +417,7 @@ function viewTrips() {
       <button class="icon-btn" data-act="import-note" aria-label="Import from Notes">⇩ Notes</button>
       <button class="icon-btn" data-act="new-trip" aria-label="New trip"><b>New</b></button></div></div>
     <h1 class="large">Trips</h1>
+    ${Countdown.card()}${Countdown.nextTrip() && 'setAppBadge' in navigator && !getPrefs().badge ? '<div class="toolbar" style="justify-content:center;margin-top:-4px"><button class="btn small" data-act="badge-on">🔢 Show days-left on the app icon</button></div>' : ''}
     ${all.length ? '' : `<div class="empty"><div class="big">🧳</div>No trips yet.<br>Tap <b>New</b> to plan one, or <b>⇩ Notes</b> to paste a trip from Apple Notes.</div>
       <div class="toolbar" style="justify-content:center"><button class="btn primary" data-act="new-trip">New trip</button><button class="btn" data-act="import-note">Import from Notes</button></div>`}
     ${sec('Happening now', g.now)}${sec('Upcoming', g.upcoming)}${sec('Not scheduled', g.nodate)}${sec('Past', g.past)}`;
@@ -362,29 +431,58 @@ function syncBadge() {
 }
 
 // ---------------------------------------------------------------- trip home + section pages
-function tileCount(t, k) {
+// One line per tile so the trip page shows where things stand without opening anything
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+function tileStatus(t, k) {
   const d = t.data;
-  if (SEC[k]) return d[k].length || '';
-  if (k === 'todo' || k === 'packing' || k === 'shopping') return d[k].length ? `${d[k].filter((x) => x.done).length}/${d[k].length}` : '';
-  if (k === 'expenses') return d.expenses.length || '';
-  if (k === 'documents') return tripFiles(t.id).length || '';
-  if (k === 'notes') return d.notebook.length || '';
-  if (k === 'health') return tripItems(t.id, 'health').length || '';
-  if (k === 'weather') return d.destinations.length || '';
-  if (k === 'itinerary') return tripDays(d).length ? `${tripDays(d).length} d` : '';
+  const ofDone = (list, word) => list.length ? `${list.filter((x) => x.done).length} of ${list.length} ${word}` : '';
+  switch (k) {
+    case 'itinerary': { const n = tripDays(d).length; if (!n) return 'Add dates'; const s = tripStatus(t); return s.group === 'now' ? s.label : plural(n, 'day'); }
+    case 'transport': {
+      if (!d.transport.length) return '';
+      const by = {}; d.transport.forEach((x) => { by[x.type || 'other'] = (by[x.type || 'other'] || 0) + 1; });
+      return Object.entries(by).map(([ty, n]) => plural(n, (typeInfo('transport', ty)[2] || 'trip').toLowerCase().split(' /')[0])).join(', ');
+    }
+    case 'car': { const r = d.car.filter((x) => x.type !== 'parking').length, p = d.car.filter((x) => x.type === 'parking').length; return [r && plural(r, 'rental'), p && plural(p, 'parking', 'parking')].filter(Boolean).join(', '); }
+    case 'flights': { const f = d.transport.filter((x) => x.type === 'flight'); if (!f.length) return ''; const now = todayISO(); const nx = sortItems(f).find((x) => x.date >= now); return nx ? `Next: ${fmtDay(nx.date, { day: 'numeric', month: 'short' })}${nx.time ? ' ' + nx.time : ''}` : plural(f.length, 'flight'); }
+    case 'housing': { if (!d.housing.length) return ''; const nights = d.housing.reduce((a, x) => a + (x.date && x.endDate > x.date ? daysBetween(x.date, x.endDate) : 0), 0); return plural(d.housing.length, 'stay') + (nights ? ` · ${plural(nights, 'night')}` : ''); }
+    case 'activities': return d.activities.length ? plural(d.activities.length, 'planned', 'planned') : '';
+    case 'food': return d.food.length ? plural(d.food.length, 'place') : '';
+    case 'map': { const n = [...SEC_KEYS.flatMap((s) => d[s]), ...d.itinerary].filter((x) => x.loc || x.loc2).length; return n ? plural(n, 'place') + ' pinned' : ''; }
+    case 'weather': return Places.weatherLine(t);
+    case 'todo': { const left = d.todo.filter((x) => !x.done).length; return d.todo.length ? (left ? `${left} left` : 'All done ✓') : ''; }
+    case 'packing': return ofDone(d.packing, 'packed');
+    case 'shopping': return ofDone(d.shopping, 'bought');
+    case 'notes': return d.notebook.length ? plural(d.notebook.length, 'note') : '';
+    case 'tips': return [d.tips.length && plural(d.tips.length, 'tip'), d.phrases.length && plural(d.phrases.length, 'phrase')].filter(Boolean).join(', ');
+    case 'documents': { const f = tripFiles(t.id).length, c = tripItems(t.id, 'doccheck'); return [f && plural(f, 'file'), c.length && `${c.filter((x) => x.data.packed).length}/${c.length} packed`].filter(Boolean).join(' · '); }
+    case 'health': { const h = tripItems(t.id, 'health'); const gap = h.some((x) => x.data.htype === 'travel' && x.data.from && x.data.to && d.start && (x.data.from > d.start || x.data.to < (d.end || d.start))); return h.length ? (gap ? '⚠️ Cover gap' : plural(h.length, 'item')) : ''; }
+    case 'expenses': return Money.totalLine(t);
+    case 'currency': return Money.rateLine(t);
+  }
   return '';
 }
 function viewTripHome(t) {
   const d = t.data, s = tripStatus(t);
   const people = Sync.membersOf(t.id);
+  const col = new Set(getPrefs().collapsed?.[t.id] || []);
+  const name = (k) => SECTIONS.find((x) => x[0] === k);
+  const groups = GROUPS.map(([g, title, keys]) => {
+    const gc = col.has('g:' + g);
+    const open = keys.filter((k) => !col.has(k)), shut = keys.filter((k) => col.has(k));
+    return `<div class="tgroup"><button class="tg-head" data-act="collapse" data-id="${t.id}" data-key="g:${g}" aria-expanded="${!gc}"><span>${esc(title)}</span><span class="tg-chev">${gc ? '▸' : '▾'}</span></button>
+      ${gc ? `<div class="small muted" style="margin:-4px 4px 10px">${keys.length} sections hidden — tap the heading to show</div>` : `
+      <div class="tiles">${open.map((k) => { const [, l, i] = name(k); const st = tileStatus(t, k); return `<div class="tile-wrap"><a class="tile" href="#/trip/${t.id}/${k}"><span class="ti-i">${i}</span><span class="ti-l">${esc(l)}</span><span class="ti-s">${esc(st || '—')}</span></a><button class="ti-x" data-act="collapse" data-id="${t.id}" data-key="${k}" aria-label="Collapse ${esc(l)}">–</button></div>`; }).join('')}</div>
+      ${shut.length ? `<div class="group slim">${shut.map((k) => { const [, l, i] = name(k); return `<button class="row" data-act="collapse" data-id="${t.id}" data-key="${k}"><span class="lead small">${i}</span><div class="grow small">${esc(l)} <span class="muted">· ${esc(tileStatus(t, k) || '—')}</span></div><span class="small muted">Show</span></button>`; }).join('')}</div>` : ''}`}</div>`;
+  }).join('');
   return `<div class="topbar"><a class="back" href="#/">Trips</a><div class="right">
+      <a class="icon-btn" href="#/trip/${t.id}/calendar" aria-label="Calendar" style="display:grid;place-items:center">📅</a>
       <button class="icon-btn" data-act="people" data-id="${t.id}" aria-label="Share trip">${people.length > 1 ? `👥 ${people.length}` : 'Share'}</button>
       <button class="icon-btn" data-act="edit-trip" data-id="${t.id}">Edit</button></div></div>
-    <div class="hero"><span class="emoji">${esc(d.emoji || '✈️')}</span><div class="name">${esc(d.name)}</div>
-      ${d.destinations.length ? `<div class="dest">${esc(d.destinations.map((x) => x.name).join(' · '))}</div>` : ''}
-      <div class="when"><span>${esc(fmtRange(d.start, d.end))}</span><span class="count">${esc(s.label)}</span></div></div>
+    ${Cover.hero(t, s)}
     ${nextUp(t)}
-    <div class="tiles">${SECTIONS.map(([k, l, i]) => `<a class="tile" href="#/trip/${t.id}/${k}"><span class="ti-i">${i}</span><span class="ti-l">${esc(l)}</span><span class="ti-n">${esc(tileCount(t, k))}</span></a>`).join('')}</div>`;
+    ${groups}
+    <p class="hint">Tap – on a tile to tuck away a section you don’t use. It only changes your own view; nothing is deleted.</p>`;
 }
 // "Next up": the next dated thing from now, so the trip home is useful at a glance
 function nextUp(t) {
@@ -417,24 +515,45 @@ function itemCard(t, sec, x) {
   const [, icon] = typeInfo(sec, x.type);
   const when = [];
   if (x.date) when.push(fmtDay(x.date) + (x.time ? ' ' + x.time : ''));
-  if (x.endDate || x.endTime) when.push((sec === 'housing' ? 'until ' : '→ ') + (x.endDate ? fmtDay(x.endDate) : '') + (x.endTime ? ' ' + x.endTime : ''));
+  if (x.endDate || x.endTime) when.push((sec === 'housing' || x.type === 'parking' ? 'until ' : sec === 'car' ? 'drop-off ' : '→ ') + (x.endDate ? fmtDay(x.endDate) : '') + (x.endTime ? ' ' + x.endTime : ''));
   const rt = sec === 'transport' && (x.from || x.to) ? `${x.from || '…'} → ${x.to || '…'}` : '';
+  const extra = [x.car && `🚘 ${x.car}`, x.insurance && `🛡 ${x.insurance}`, x.fuel && `⛽ ${x.fuel}`, x.mileage && `🛣 ${x.mileage}`, x.spot && `🅿️ ${x.spot}`, x.gate && `Gate ${x.gate}`].filter(Boolean);
+  const paid = x.paidUntil ? paidLeft(x.paidUntil) : '';
+  const nav = sec === 'car' && x.loc ? `<a href="${Places.mapsURL(x.loc, x.title || 'Car', true)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">🧭 Navigate ${x.type === 'parking' ? 'back to the car' : 'to pick-up'}</a>` : '';
   return `<div class="row" data-act="edit-item" data-id="${t.id}" data-sec="${sec}" data-item="${x.id}" role="button" tabindex="0">
     <span class="lead">${icon}</span><div class="grow">
     <div class="title"><b>${esc(x.title || rt || typeInfo(sec, x.type)[2])}</b></div>
     ${rt && x.title ? `<div class="meta">${esc(rt)}</div>` : ''}
     ${when.length ? `<div class="meta">${esc(when.join('  '))}</div>` : ''}
-    ${x.place ? `<div class="meta">📍 ${linkify(x.place)}</div>` : ''}
+    ${x.place ? `<div class="meta">📍 ${linkify(x.place)}${x.dropPlace ? ' → ' + linkify(x.dropPlace) : ''}</div>` : ''}
+    ${extra.length ? `<div class="meta">${esc(extra.join(' · '))}</div>` : ''}
+    ${paid ? `<div class="meta" style="color:${/expired/.test(paid) ? 'var(--red)' : 'var(--orange)'}">⏱ ${esc(paid)}</div>` : ''}
     ${x.details ? `<div class="meta">${linkify(x.details)}</div>` : ''}
     ${x.conf ? `<div class="conf"><code>${esc(x.conf)}</code><button class="copy-btn" data-act="copy" data-text="${esc(x.conf)}">Copy</button></div>` : ''}
+    ${x.phone ? `<div class="meta"><a href="tel:${esc(x.phone.replace(/[^\d+]/g, ''))}" onclick="event.stopPropagation()">📞 ${esc(x.phone)}</a></div>` : ''}
     ${x.link ? `<div class="meta"><a href="${esc(x.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Open link ↗</a></div>` : ''}
+    ${nav ? `<div class="meta">${nav}</div>` : ''}
+    ${sec === 'car' && x.type === 'rental' ? licenceChip(t) : ''}
+    ${x.price ? `<div class="meta">${fmtMoney(+x.price, x.currency || settings.home)} ${x.expenseId ? '· ✓ in Expenses' : `<button class="copy-btn" data-act="item-expense" data-id="${t.id}" data-sec="${sec}" data-item="${x.id}">Add to Expenses</button>`}</div>` : ''}
     ${fileChips(x)}
     </div></div>`;
+}
+function paidLeft(iso) {
+  const ms = new Date(iso) - Date.now();
+  if (isNaN(ms)) return '';
+  if (ms <= 0) return `Paid time expired ${new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  const h = Math.floor(ms / 36e5), m = Math.floor(ms % 36e5 / 6e4);
+  return `Paid until ${new Date(iso).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })} · ${h ? h + ' h ' : ''}${m} min left`;
+}
+function licenceChip(t) {
+  const c = tripItems(t.id, 'doccheck').find((x) => /driv|permit|idp/i.test(x.data.text));
+  return c ? `<div class="meta"><a href="#/trip/${t.id}/documents" onclick="event.stopPropagation()">🪪 ${esc(c.data.text)}${c.data.packed ? ' ✓ packed' : ' — not ticked yet'}</a></div>`
+    : `<div class="meta"><a href="#/trip/${t.id}/documents" onclick="event.stopPropagation()">🪪 Add driving licence / permit to the documents checklist</a></div>`;
 }
 function tabSection(t, sec) {
   const list = sortItems(t.data[sec]);
   const dated = list.filter((x) => x.date), undated = list.filter((x) => !x.date);
-  const add = `<button class="row add" data-act="add-item" data-id="${t.id}" data-sec="${sec}">＋ ${esc(SEC[sec].add)}</button>`;
+  const add = `<button class="row add" data-act="add-item" data-id="${t.id}" data-sec="${sec}">＋ ${esc(SEC[sec].add)}</button>${sec === 'car' ? `<button class="row add" data-act="parked-here" data-id="${t.id}">📍 I parked here</button>` : ''}`;
   if (!list.length) return `<div class="group">${add}</div><p class="hint">${esc(SEC[sec].empty)}</p>`;
   return `${dated.length ? `<div class="group">${dated.map((x) => itemCard(t, sec, x)).join('')}</div>` : ''}
     ${undated.length ? `<h2 class="section">${dated.length ? 'No date yet' : SEC[sec].label}</h2><div class="group">${undated.map((x) => itemCard(t, sec, x)).join('')}</div>` : ''}
@@ -517,34 +636,43 @@ function tripForm(t) {
 }
 
 // One form for Transportation, Housing, Activities and Food
-function itemForm(tripId, sec, item, prefill) {
+function itemForm(tripId, sec, item, prefill, draft) {
   const S = SEC[sec], t = getTrip(tripId);
   if (!t) return;
-  const x = item ? structuredClone(item) : Object.assign({ type: S.types ? S.types[0][0] : '', title: '', from: '', to: '', date: defaultDate(t.data) || '', time: '', endDate: '', endTime: '', place: '', conf: '', link: '', details: '', fileIds: [] }, prefill || {});
-  if (!item && sec === 'housing' && !prefill?.date && t.data.start) { x.date = t.data.start; x.endDate = t.data.end || ''; }
+  const x = draft || (item ? structuredClone(item) : Object.assign({ type: S.types ? S.types[0][0] : '', title: '', from: '', to: '', date: defaultDate(t.data) || '', time: '', endDate: '', endTime: '', place: '', conf: '', link: '', details: '', fileIds: [] }, prefill || {}));
+  if (!item && !draft && sec === 'housing' && !prefill?.date && t.data.start) { x.date = t.data.start; x.endDate = t.data.end || ''; }
   x.fileIds = x.fileIds || [];
+  const fields = fieldsOf(sec, x.type);
+  const twoLoc = sec === 'transport' || (sec === 'car' && x.type !== 'parking');
   const pickHTML = () => tripFiles(tripId).map((f) => `<button type="button" class="chip ${x.fileIds.includes(f.id) ? 'on' : ''}" data-fid="${f.id}">${isPrivate(f) ? '🔒' : '📎'} ${esc(f.data.title || f.data.name)}</button>`).join('') || '<span class="small muted">No documents on this trip yet.</span>';
   const locRow = (key, label) => fld(label, `<span class="grow small muted" data-loc-label="${key}" style="text-align:right">${esc(x[key]?.label || 'Found on save')}</span><button type="button" class="copy-btn" data-find-loc="${key}">Find</button>`);
+  const cur = x.currency || Money.localCurrency(t) || settings.home;
   const fieldHTML = ([k, label, kind]) => {
     if (kind === 'textarea') return fld(label, `<textarea name="${k}" rows="3" placeholder="${sec === 'transport' ? 'Baggage, seat, phone number…' : 'Anything useful'}">${esc(x[k])}</textarea>`, 'stack');
-    if (kind === 'date' || kind === 'time') return fld(label, inp(k, x[k], `type="${kind}"`));
+    if (kind === 'date' || kind === 'time' || kind === 'datetime-local') return fld(label, inp(k, x[k], `type="${kind}"`));
     if (kind === 'url') return fld(label, inp(k, x[k], 'type="url" placeholder="https://"'));
+    if (kind === 'tel') return fld(label, inp(k, x[k], 'type="tel" placeholder="+…"'));
+    if (kind === 'money') return fld(label, inp(k, x[k], 'type="number" inputmode="decimal" step="0.01" min="0" placeholder="Optional"') + sel('currency', [...new Set([cur, settings.home, ...CURRENCIES])].map((c) => [c, c]), cur));
     const extra = k === 'conf' ? ' autocapitalize="characters" style="font-family:ui-monospace,Menlo,monospace"' : k === 'title' ? ' autofocus' : '';
     return fld(label, inp(k, x[k], `placeholder="${esc(kind)}"${extra}`));
   };
-  sheet({
+  const { close } = sheet({
     title: (item ? 'Edit · ' : 'New · ') + S.label,
     body: `${S.types ? `<div class="chips" id="types">${S.types.map(([k, i, l]) => `<button type="button" class="chip ${k === x.type ? 'on' : ''}" data-type="${k}">${i} ${l}</button>`).join('')}</div><input type="hidden" name="type" value="${esc(x.type)}">` : ''}
-      <div class="group">${S.fields.map(fieldHTML).join('')}</div>
+      <div class="group">${fields.map(fieldHTML).join('')}</div>
       <h2 class="section">On the map</h2>
-      <div class="group">${sec === 'transport' ? locRow('loc', 'From') + locRow('loc2', 'To') : locRow('loc', 'Location')}</div>
+      <div class="group">${twoLoc ? locRow('loc', sec === 'car' ? 'Pick-up' : 'From') + locRow('loc2', sec === 'car' ? 'Drop-off' : 'To') : locRow('loc', 'Location')}</div>
       <p class="hint">Looked up once from the ${sec === 'transport' ? 'From / To' : 'address or name'} when you save. Tap Find to pick the right place, or paste an Apple / Google Maps link as the address.</p>
-      ${sec !== 'food' ? `<h2 class="section">Documents</h2>
+      ${sec !== 'food' ? `<h2 class="section">${sec === 'car' && x.type === 'parking' ? 'Photo of the spot / ticket' : 'Documents'}</h2>
         <div class="chips" id="file-pick">${pickHTML()}</div>
-        <div class="toolbar"><button type="button" class="btn" data-upload-here>＋ Add ticket or confirmation</button></div>` : ''}`,
+        <div class="toolbar"><button type="button" class="btn" data-upload-here>＋ ${sec === 'car' && x.type === 'parking' ? 'Add photo' : 'Add ticket or confirmation'}</button></div>` : ''}`,
     onOpen(form) {
       $('#types', form)?.addEventListener('click', (e) => {
         const c = e.target.closest('[data-type]'); if (!c) return;
+        if (S.fieldsByType && c.dataset.type !== x.type) {       // different fields: reopen with what was typed so far
+          const v = Object.fromEntries(new FormData(form).entries());
+          close(); itemForm(tripId, sec, item, null, { ...x, ...v, type: c.dataset.type }); return;
+        }
         $$('#types .chip', form).forEach((y) => y.classList.toggle('on', y === c)); form.elements.type.value = c.dataset.type;
       });
       $('#file-pick', form)?.addEventListener('click', (e) => {
@@ -553,25 +681,27 @@ function itemForm(tripId, sec, item, prefill) {
         x.fileIds = $$('#file-pick .chip.on', form).map((y) => y.dataset.fid);
       });
       $('[data-upload-here]', form)?.addEventListener('click', () => {
-        Docs.uploadSheet(tripId, { docType: sec === 'transport' ? 'ticket' : 'booking', title: form.elements.title.value }, (ids) => {
+        Docs.uploadSheet(tripId, { docType: sec === 'transport' ? 'ticket' : sec === 'car' && x.type === 'parking' ? 'other' : 'booking', title: form.elements.title.value || (x.type === 'parking' ? 'Parking spot' : '') }, (ids) => {
           x.fileIds.push(...ids); $('#file-pick', form).innerHTML = pickHTML();
         });
       });
       form.addEventListener('click', (e) => {
         const b = e.target.closest('[data-find-loc]'); if (!b) return;
         const key = b.dataset.findLoc;
-        const q = sec === 'transport' ? (key === 'loc' ? form.elements.from.value : form.elements.to.value) : (form.elements.place.value || form.elements.title.value);
+        const el = (n) => form.elements[n]?.value || '';
+        const q = sec === 'transport' ? (key === 'loc' ? el('from') : el('to')) : key === 'loc2' ? (el('dropPlace') || el('place')) : (el('place') || el('title'));
         Places.pickLocation(q, t.data, (loc) => { x[key] = loc; x[key + 'Q'] = '__manual'; $(`[data-loc-label="${key}"]`, form).textContent = loc ? loc.label : 'Not set'; });
       });
       const dEl = form.elements.date, eEl = form.elements.endDate;
       if (dEl && eEl) dEl.addEventListener('change', () => { if (eEl.value && eEl.value < dEl.value) eEl.value = dEl.value; });
     },
     async onSave(v) {
-      if (!Object.entries(v).some(([k, val]) => k !== 'type' && String(val).trim())) { toast('Nothing to save yet'); return false; }
+      if (!Object.entries(v).some(([k, val]) => k !== 'type' && k !== 'currency' && String(val).trim())) { toast('Nothing to save yet'); return false; }
       const it = { id: item?.id || uid(), fileIds: x.fileIds };
       if (S.types) it.type = v.type;
-      for (const [k] of S.fields) it[k] = String(v[k] ?? '').trim();
-      for (const k of ['loc', 'loc2', 'locQ', 'loc2Q']) if (x[k] !== undefined) it[k] = x[k];
+      for (const [k] of fields) it[k] = String(v[k] ?? '').trim();
+      if (v.currency) it.currency = v.currency;
+      for (const k of ['loc', 'loc2', 'locQ', 'loc2Q', 'parkedAt']) if (x[k] !== undefined) it[k] = x[k];
       if (sec === 'transport' && !it.title && !it.from && !it.to && !it.conf) { toast('Add a title, a route or a confirmation number'); return false; }
       await updateTrip(tripId, (d) => {
         if (item) d[sec] = d[sec].map((y) => y.id === item.id ? { ...y, ...it } : y); else d[sec].push(it);
@@ -581,6 +711,17 @@ function itemForm(tripId, sec, item, prefill) {
     },
     onDelete: item ? async () => { await updateTrip(tripId, (d) => { d[sec] = d[sec].filter((y) => y.id !== item.id); }); render(); } : null,
   });
+}
+// "I parked here": the location is read only when the button is tapped (the browser asks permission then)
+function parkedHere(tripId) {
+  if (!navigator.geolocation) return toast('This browser can’t share your location');
+  toast('Finding where you are…', 6000);
+  navigator.geolocation.getCurrentPosition((pos) => {
+    const now = new Date();
+    const loc = { lat: +pos.coords.latitude.toFixed(6), lon: +pos.coords.longitude.toFixed(6), label: `Parked here (±${Math.round(pos.coords.accuracy)} m)` };
+    toast('Location saved — add the level or bay if you like');
+    itemForm(tripId, 'car', null, null, { type: 'parking', title: 'Parked car', place: '', date: isoOf(now), time: `${pad(now.getHours())}:${pad(now.getMinutes())}`, endDate: '', endTime: '', spot: '', paidUntil: '', conf: '', price: '', details: '', fileIds: [], loc, locQ: '__manual', parkedAt: Date.now() });
+  }, (err) => toast(err.code === 1 ? 'Location permission was declined — you can type the address instead' : 'Couldn’t get your location — try again outside', 4500), { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
 }
 
 // ---------------------------------------------------------------- checklists: To-do, Packing, Shopping
@@ -735,13 +876,13 @@ function noteForm(tripId, note) {
 }
 
 // ---------------------------------------------------------------- quick add
-const QA_KINDS = [['transport', '🚆 Transport'], ['housing', '🏨 Housing'], ['activities', '🎟 Activity'], ['food', '🍽 Food'], ['todo', '✅ To-do'], ['packing', '🧳 Pack'], ['shopping', '🛍 Buy'], ['expense', '💵 Expense'], ['note', '📝 Note']];
+const QA_KINDS = [['transport', '🚆 Transport'], ['car', '🚗 Car / parking'], ['housing', '🏨 Housing'], ['activities', '🎟 Activity'], ['food', '🍽 Food'], ['todo', '✅ To-do'], ['packing', '🧳 Pack'], ['shopping', '🛍 Buy'], ['expense', '💵 Expense'], ['note', '📝 Note']];
 function quickAdd() {
   const all = trips().sort((a, b) => (a.data.start || '9').localeCompare(b.data.start || '9'));
   if (!all.length) return tripForm(null);
   const r = route();
   const tripId = r.view === 'trip' ? r.id : defaultTripId();
-  const fromTab = { transport: 'transport', housing: 'housing', activities: 'activities', food: 'food', todo: 'todo', packing: 'packing', shopping: 'shopping', expenses: 'expense', notes: 'note' }[r.sec];
+  const fromTab = { car: 'car', transport: 'transport', housing: 'housing', activities: 'activities', food: 'food', todo: 'todo', packing: 'packing', shopping: 'shopping', expenses: 'expense', notes: 'note' }[r.sec];
   let kind = fromTab || 'note', manual = false;
   sheet({
     title: 'Quick add',
@@ -763,11 +904,13 @@ function quickAdd() {
     async onSave(v) {
       const text = v.text.trim(); if (!text) return false;
       const id = v.trip, d = getTrip(id).data;
+      if (kind === 'transport' && /car rental|rental car|hertz|avis|sixt|europcar|enterprise|budget rent|parking|car park/i.test(text)) kind = 'car';
       if (SEC[kind]) {
         const b = Parse.booking(text);
         const pre = { title: b.title, conf: b.conf, date: b.date || defaultDate(d), time: b.time, link: b.link };
         if (kind === 'transport') Object.assign(pre, { type: SEC.transport.types.some((x) => x[0] === b.type) ? b.type : 'other', ...Parse.fromTo(text) });
         if (kind === 'housing') pre.type = /airbnb|apartment|flat/i.test(text) ? 'apartment' : 'hotel';
+        if (kind === 'car') pre.type = /park/i.test(text) ? 'parking' : 'rental';
         location.hash = `#/trip/${id}/${kind}`;
         setTimeout(() => itemForm(id, kind, null, pre), 250);
         return;
@@ -896,11 +1039,13 @@ function peopleSheet(tripId) {
       ${owner ? `<div class="toolbar"><button type="button" class="btn primary block" data-invite>＋ Invite family or friends</button></div>
         <p class="hint">You get a link to send by WhatsApp, Messages or email yourself. Whoever opens it types their name and can then see and edit this trip — no password needed. Links work for 30 days. Passport scans and health details stay private to whoever added them unless they switch on sharing for that item.</p>
         <div id="invite-out"></div>
-        ${people.length > 1 ? '<div class="toolbar"><button type="button" class="btn danger" data-cancel-links>Cancel all invite links</button></div>' : ''}`
+        ${people.length > 1 ? '<div class="toolbar"><button type="button" class="btn danger" data-cancel-links>Cancel all invite links</button></div>' : ''}
+        ${People.pickerHTML(tripId)}`
         : `<p class="hint">${esc(memberName(people.find((m) => m.role === 'owner')))} owns this trip. Ask them to invite more people.</p>`}
       <div class="group" style="margin-top:18px"><button type="button" class="row center" data-text>Send trip as text (read-only)</button>
         ${!owner ? '<button type="button" class="row danger" data-leave>Leave this trip</button>' : ''}</div>`,
     onOpen(form, close) {
+      if (owner) People.wire(form, tripId, () => { close(); peopleSheet(tripId); });
       $$('[data-text]', form).forEach((b) => b.addEventListener('click', () => shareTripText(tripId)));
       $('[data-invite]', form)?.addEventListener('click', async (e) => {
         const btn = e.currentTarget; btn.disabled = true; btn.textContent = 'Creating link…';
@@ -945,7 +1090,8 @@ async function handleJoin(info) {
       <div class="group">${fld('Your name', inp('name', Sync.state.name || '', 'placeholder="e.g. Mona" autofocus autocomplete="given-name"'))}</div>
       <p class="hint">${signedIn ? 'It will be added to your trips.' : 'That’s all — no email or password. To use the trip on another phone or iPad, open the same link there.'}</p>
       ${signedIn ? '' : '<div class="group" style="margin-top:16px"><button type="button" class="row center" data-have-account>I already have a Trips account</button></div>'}
-      <p class="hint" id="join-msg"></p>`,
+      <p class="hint" id="join-msg"></p>
+      ${Device.standalone() ? '' : `<h2 class="section">Put Trips on this device</h2>${Device.installHTML('Join first, then install — or install first and open the invite link again inside the app.')}`}`,
     onOpen(form, close) { $('[data-have-account]', form)?.addEventListener('click', () => { close(); signInSheet(); }); },
     async onSave(v, form) {
       const name = v.name.trim();
@@ -986,7 +1132,7 @@ function runSearch() {
     const d = t.data, link = (s) => `#/trip/${t.id}/${s}`;
     if (hit(d.name + ' ' + d.destination + ' ' + d.destinations.map((x) => x.name).join(' '))) res.push([`#/trip/${t.id}`, '🧳', d.name, fmtRange(d.start, d.end)]);
     for (const sec of SEC_KEYS) d[sec].forEach((x) => {
-      if (hit([x.title, x.from, x.to, x.conf, x.place, x.details].join(' '))) res.push([link(sec), typeInfo(sec, x.type)[1], x.title || `${x.from} → ${x.to}`, `${d.name} · ${SEC[sec].label}${x.conf ? ' · Conf. ' + x.conf : x.date ? ' · ' + fmtDay(x.date) : ''}`]);
+      if (hit([x.title, x.from, x.to, x.conf, x.place, x.dropPlace, x.car, x.spot, x.details].join(' '))) res.push([link(sec), typeInfo(sec, x.type)[1], x.title || `${x.from} → ${x.to}`, `${d.name} · ${SEC[sec].label}${x.conf ? ' · Conf. ' + x.conf : x.date ? ' · ' + fmtDay(x.date) : ''}`]);
     });
     [['todo', 'To-do'], ['packing', 'Packing'], ['shopping', 'Shopping']].forEach(([k, l]) => d[k].forEach((p) => { if (hit(p.text + ' ' + (p.forWhom || '') + ' ' + (p.where || ''))) res.push([link(k), p.done ? '✅' : '⬜️', p.text, `${d.name} · ${l}`]); }));
     d.itinerary.forEach((x) => { if (hit(x.text)) res.push([link('itinerary'), '📍', x.text, `${d.name} · Itinerary${x.date ? ' · ' + fmtDay(x.date) : ''}`]); });
@@ -1004,7 +1150,6 @@ function viewSettings() {
   const c = Sync.cfg() || {}, s = Sync.state;
   const signedIn = !!s.userId;
   const last = s.last ? new Date(s.last).toLocaleString() : 'never';
-  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   const dot = s.status === 'ok' || s.status === 'idle' ? 'ok' : s.status === 'busy' ? 'busy' : s.status === 'err' || s.status === 'signedout' ? 'err' : '';
   return `<h1 class="large" style="margin-top:8px">Settings</h1>
   <h2 class="section">Sync & sharing</h2>
@@ -1026,17 +1171,20 @@ function viewSettings() {
   <div class="group">
     <button class="row" data-act="import-note"><span class="lead">📝</span><div class="grow">Import from Apple Notes</div><span class="chev"></span></button>
     <button class="row" data-act="export"><span class="lead">⬆️</span><div class="grow">Export backup<div class="meta">All trips, templates and files in one file</div></div><span class="chev"></span></button>
-    <label class="row"><span class="lead">⬇️</span><div class="grow">Restore from backup<div class="meta">Merges with what is here — nothing is deleted</div></div><span class="chev"></span><input type="file" id="restore-in" accept=".json,application/json" hidden></label>
+    <label class="row"><span class="lead">⬇️</span><div class="grow">Restore backup / import a trip file<div class="meta">Merges with what is here — nothing is deleted</div></div><span class="chev"></span><input type="file" id="restore-in" accept=".json,application/json" hidden></label>
     <button class="row" data-act="templates"><span class="lead">🧳</span><div class="grow">Templates<div class="meta">${templates('packing').length} packing · ${templates('documents').length} document checklists</div></div><span class="chev"></span></button>
   </div>
 
-  <h2 class="section">Put Trips on your Home Screen</h2>
-  <div class="group" style="padding:6px 16px 10px">
-    ${standalone ? '<p>✅ You are using the installed app.</p>' : ''}
-    <p><b>iPhone / iPad</b> (Safari)</p><ol class="steps"><li>Tap the Share button <b>⬆︎</b>.</li><li>Tap <b>Add to Home Screen</b> → <b>Add</b>.</li></ol>
-    <p><b>Mac</b> (Safari, macOS Sonoma or later)</p><ol class="steps"><li>Menu <b>File → Add to Dock…</b> → <b>Add</b>.</li></ol>
-    <p class="small muted">The installed app keeps its own storage, separate from the Safari tab: sign in (or open your invite link) once inside it.</p>
+  <h2 class="section">Just for me</h2>
+  <div class="group">
+    <div class="field"><label>Open places in</label><select id="maps-app">${[['', Device.apple ? 'Ask me' : 'Google Maps (default)'], ['apple', 'Apple Maps'], ['google', 'Google Maps']].map(([v, l]) => `<option value="${v}" ${v === (getPrefs().maps || '') ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    ${'setAppBadge' in navigator ? `<button class="row" data-act="${getPrefs().badge ? 'badge-off' : 'badge-on'}"><span class="lead">🔢</span><div class="grow">Days-left on the app icon<div class="meta">${getPrefs().badge ? 'On — updates when you open the app. Tap to turn off.' : 'Off'}</div></div></button>` : ''}
+    ${signedIn ? '<button class="row" data-act="my-people"><span class="lead">👥</span><div class="grow">My people<div class="meta">Rename, group, add to trips with one tap</div></div><span class="chev"></span></button>' : ''}
   </div>
+  <p class="hint">${signedIn ? "Saved to your account, so your other devices use the same choices." : "Saved on this device (sign in to use them on your other devices too)."} Collapsed sections on trip pages are also just for you.</p>
+
+  <h2 class="section">Install Trips on a device</h2>
+  ${Device.installHTML()}
   <p class="hint" style="text-align:center;margin-top:20px">Trips ${APP_VERSION} · Weather data by <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> · <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener">Rates By Exchange Rate API</a> · Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</p>`;
 }
 function signInSheet() {
@@ -1096,9 +1244,10 @@ function setupLink() {
   const link = appURL() + '#setup=' + b64url(JSON.stringify({ url: c.url, key: c.key }));
   sheet({
     title: 'Your other devices',
-    body: `<p class="hint" style="margin:0 4px 10px">Send this link to your own iPhone, iPad or Mac (AirDrop or Messages to yourself). Open it in <b>Safari</b>, add Trips to the Home Screen, then sign in with the same email and password. The link holds only the project address and its public key — not your password. To share a trip with someone else, use <b>Share</b> inside the trip instead.</p>
+    body: `<p class="hint" style="margin:0 4px 10px">Send this link to your own iPhone, iPad or Mac (AirDrop or Messages to yourself). Open it in Safari or Chrome, install Trips (steps below), then sign in with the same email and password. The link holds only the project address and its public key — not your password. To share a trip with someone else, use <b>Share</b> inside the trip instead.</p>
       <div class="group" style="padding:12px 16px;word-break:break-all;font:13px ui-monospace,Menlo,monospace">${esc(link)}</div>
-      <div class="toolbar"><button type="button" class="btn primary" data-share>Send link…</button><button type="button" class="btn" data-copy>Copy</button></div>`,
+      <div class="toolbar"><button type="button" class="btn primary" data-share>Send link…</button><button type="button" class="btn" data-copy>Copy</button></div>
+      <h2 class="section">Installing Trips</h2>${Device.installHTML()}`,
     onOpen(form) {
       $('[data-copy]', form).addEventListener('click', () => copy(link, 'setup link'));
       $('[data-share]', form).addEventListener('click', async () => { if (navigator.share) { try { await navigator.share({ url: link, title: 'Trips setup' }); } catch {} } else copy(link, 'setup link'); });
@@ -1155,12 +1304,19 @@ async function restoreBackup(file) {
 // ---------------------------------------------------------------- core actions
 Object.assign(ACTIONS, {
   'quick-add': () => quickAdd(),
+  collapse: async (el) => {
+    const { id, key } = el.dataset;
+    await setPrefs((p) => { p.collapsed = p.collapsed || {}; const l = new Set(p.collapsed[id] || []); l.has(key) ? l.delete(key) : l.add(key); p.collapsed[id] = [...l]; });
+    render();
+  },
   'new-trip': () => tripForm(null),
   'edit-trip': (el) => tripForm(getTrip(el.dataset.id)),
   people: (el) => peopleSheet(el.dataset.id),
   'import-note': () => importNote(),
   'open-entry': (el, e) => { if (e.target.closest('.copy-btn')) return; openEntry(getTrip(el.dataset.id), el.dataset.sec, el.dataset.item); },
   'add-item': (el) => itemForm(el.dataset.id, el.dataset.sec),
+  'parked-here': (el) => parkedHere(el.dataset.id),
+  'item-expense': (el) => { const t = getTrip(el.dataset.id), x = t.data[el.dataset.sec].find((y) => y.id === el.dataset.item); Money.expenseForm(t.id, null, { amount: x.price, currency: x.currency || settings.home, cat: el.dataset.sec === 'housing' ? 'lodging' : el.dataset.sec === 'car' || el.dataset.sec === 'transport' ? 'transport' : el.dataset.sec, text: x.title || typeInfo(el.dataset.sec, x.type)[2], date: x.date || todayISO(), payer: tripMembers(t.id).length > 1 ? Sync.state.userId : '', fromItem: { sec: el.dataset.sec, id: x.id } }); },
   'edit-item': (el, e) => { if (e.target.closest('.copy-btn, a')) return; const t = getTrip(el.dataset.id); itemForm(t.id, el.dataset.sec, t.data[el.dataset.sec].find((x) => x.id === el.dataset.item)); },
   copy: (el) => copy(el.dataset.text),
   toggle: async (el, e) => {
@@ -1200,7 +1356,7 @@ Object.assign(ACTIONS, {
 });
 
 // ---------------------------------------------------------------- events
-const STOP = ['copy', 'edit-todo', 'edit-packing', 'edit-shopping', 'shop-expense', 'open-file'];
+const STOP = ['item-expense', 'collapse', 'copy', 'edit-todo', 'edit-packing', 'edit-shopping', 'shop-expense', 'open-file'];
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   if (STOP.includes(el.dataset.act)) e.stopPropagation();
@@ -1233,6 +1389,7 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   if (e.target.id === 'home-cur') { settings.home = e.target.value; saveSettings(); toast('Home currency: ' + settings.home); }
   if (e.target.id === 'units') { settings.units = e.target.value; saveSettings(); }
+  if (e.target.id === 'maps-app') { const v = e.target.value; setPrefs((p) => { if (v) p.maps = v; else delete p.maps; }); }
   if (e.target.id === 'restore-in' && e.target.files[0]) restoreBackup(e.target.files[0]);
   if (e.target.matches('[data-form=add-packing] select')) e.target.dataset.touched = '1';
 });
@@ -1244,6 +1401,7 @@ window.addEventListener('docs-changed', async () => {
 });
 window.addEventListener('blob-ready', () => { const s = route().sec; if ((s === 'documents' || s === 'health') && !$('.sheet-bg') && !$('.viewer')) render(); });
 Sync.on(() => {
+  Countdown.badge();
   const r = route();
   if (r.view === 'settings' && !$('.sheet-bg')) render();
   else { const b = $('#sync-badge'); if (b) b.innerHTML = syncBadge(); }

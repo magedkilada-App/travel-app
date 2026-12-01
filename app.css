@@ -316,3 +316,34 @@ ol.steps li { margin: 3px 0; }
 .cal-cell.today .cal-n { color: #fff; background: var(--blue); border-radius: 99px; padding: 0 6px; display: inline-block; }
 .cal-n { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
 @media (min-width: 900px) { #app:has(.cal-grid), #app:has(.map) { max-width: 1100px; } }
+
+/* ---------- v4: grouped tiles, collapsing ---------- */
+.tgroup { margin-bottom: 14px; }
+.tg-head { display: flex; justify-content: space-between; align-items: center; width: 100%; background: none; border: 0; padding: 10px 4px 8px; font: inherit; font-size: 20px; font-weight: 700; color: var(--label); cursor: pointer; text-align: left; }
+.tg-chev { color: var(--label2); font-size: 15px; }
+.tile-wrap { position: relative; }
+.tile-wrap .tile { height: 100%; grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; gap: 2px; }
+.tile .ti-l { grid-column: auto; align-self: start; margin-top: 4px; }
+.tile .ti-s { font-size: 12px; color: var(--label2); line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-variant-numeric: tabular-nums; }
+.ti-x { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; border-radius: 13px; border: 0; background: transparent; color: var(--label3, #999); font-size: 18px; line-height: 1; cursor: pointer; }
+.ti-x:hover { background: var(--fill); }
+.group.slim { margin-top: 8px; }
+.group.slim .row { min-height: 38px; padding-top: 6px; padding-bottom: 6px; }
+
+/* ---------- v4: cover photo ---------- */
+.hero.cover { position: relative; background-size: cover; background-position: center; min-height: 170px; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; text-shadow: 0 1px 3px rgba(0,0,0,.45); }
+.hero.cover .cv-initials { position: absolute; right: 18px; top: 38px; font-size: 64px; font-weight: 800; opacity: .25; letter-spacing: -2px; }
+.cv-top { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; }
+.cv-btn { background: rgba(0,0,0,.38); color: #fff; border: 0; border-radius: 99px; padding: 5px 11px; font: inherit; font-size: 13px; cursor: pointer; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.cv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.cv-pick { aspect-ratio: 4 / 3; border: 0; border-radius: 10px; background: var(--card2) center / cover no-repeat; cursor: pointer; }
+.cv-pick:hover { outline: 3px solid var(--blue); }
+.trip-card .emoji { background-size: cover; background-position: center; }
+
+/* ---------- v4: next-trip countdown card ---------- */
+.widget { display: block; color: #fff; text-decoration: none; border-radius: 18px; padding: 16px 18px; margin: 4px 0 14px; min-height: 140px; background-size: cover; background-position: center; text-shadow: 0 1px 3px rgba(0,0,0,.5); box-shadow: var(--shadow); }
+.widget .w-top { font-size: 14px; opacity: .92; font-weight: 600; }
+.widget .w-big { font-size: 30px; font-weight: 800; line-height: 1.1; margin: 22px 0 8px; }
+.widget .w-line { font-size: 13px; opacity: .95; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.btn.small { font-size: 13px; padding: 6px 11px; }
+.big-phrase { background: #000; }

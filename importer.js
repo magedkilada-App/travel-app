@@ -86,7 +86,8 @@ const Parse = (() => {
     if (m && /\d|^[A-Z]{6}$/.test(m[1].toUpperCase())) return m[1].toUpperCase();
     if (m && m[1].length === 6) return m[1].toUpperCase();
     m = /\b([A-Z0-9]{6})\b/.exec(text);
-    if (m && /[A-Z]/.test(m[1]) && /\d/.test(m[1])) return m[1];
+    // an unlabelled 6-character code only counts if it doesn't look like a flight number (TK7880, MS0045)
+    if (m && /[A-Z]/.test(m[1]) && /\d/.test(m[1]) && !/^([A-Z]{2}|[A-Z]\d|\d[A-Z])\d{2,4}$/.test(m[1])) return m[1];
     return '';
   }
   function bookingType(text) {
