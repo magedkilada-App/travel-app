@@ -36,6 +36,13 @@ Trips can be **shared**. The owner sends an invite link; whoever opens it types 
 
 ## Having Claude review a trip
 
+**Directly in the app (no files).** Claude has its own Trips login and is invited to a trip like any other person (**Share → Can view and edit**). It reads the trip and leaves its suggestions as one item. Everyone who can edit the trip sees **🤖 Claude suggests N changes** on the trip page, with one line per change, and taps **Apply** or **Dismiss**. Applying merges item by item, as below, and the result then syncs to everyone's devices. Claude never changes a trip by itself, and it sees only the trips it was invited to.
+
+Claude's side is `tools/claude-trips.mjs`. The project address, its public key and Claude's password are kept in the macOS Keychain (service `trips-claude`), never in this repo. One-time setup: `setup '<setup link>'`, `signup <email>` (then confirm the email), and `join '<invite link>'` for each trip.
+
+**With a file (works without Claude's login):**
+
+
 1. In the app: **Settings → Export a trip for Claude to review**. Save the file **outside this folder** (e.g. Desktop). This repo is published on GitHub Pages, so trip files must never be committed.
 2. In a Claude session in this folder, ask Claude to read that file and refine the trip.
 3. Claude edits only the file's `data` part. It leaves `base` untouched, keeps every item's `id`, and gives new items new ids. It then writes a **new** file next to the old one. The file's `howTo` lists these rules.

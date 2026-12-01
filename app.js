@@ -501,6 +501,7 @@ function viewTripHome(t) {
       <button class="icon-btn lb" data-act="people" data-id="${t.id}" aria-label="${people.length > 1 ? `People on this trip (${people.length}) — share or invite` : 'Share this trip with family or friends'}">${people.length > 1 ? `<span class="ib-i">👥 ${people.length}</span><span class="ib-l">People</span>` : '<span class="ib-i">Share</span>'}</button>
       <button class="icon-btn lb" data-act="edit-trip" data-id="${t.id}" aria-label="Edit trip name, dates and places"><span class="ib-i">Edit</span></button></div></div>
     ${Cover.hero(t, s)}
+    ${claudeBanner(t)}
     ${nextUp(t)}
     ${groups}
     <p class="hint">Tap – on a tile to tuck away a section you don’t use. It only changes your own view; nothing is deleted.</p>`;
@@ -1595,12 +1596,9 @@ function exportForClaude(tripId) {
     async onSave(v) { await go(v.trip); },
   });
 }
-async function mergeTripPlan(j) {
-  const t = getTrip(j.trip?.id) || trips().find((x) => x.data.name.trim().toLowerCase() === String(j.trip?.name || '').trim().toLowerCase());
-  if (!t) throw new Error(`The trip “${j.trip?.name || '?'}” isn’t on this device.`);
-  if (!canEditTrip(t.id)) { toast(VIEW_ONLY_MSG, 4000); return; }
-  if (!j.data || typeof j.data !== 'object' || !j.base || typeof j.base !== 'object') throw new Error('This trip file is incomplete.');
-  const edited = structuredClone(j.data), base = structuredClone(j.base);
+// Compare a refined plan with the version it was made from: '' when nothing changed
+function planDiff(t, base0, edited0) {
+  const edited = structuredClone(edited0), base = structuredClone(base0);
   migrateTrip(edited, t.id); migrateTrip(base, t.id);
   const LISTS = [...SEC_KEYS, 'todo', 'packing', 'shopping', 'expenses', 'itinerary', 'destinations', 'notebook', 'tips', 'phrases', 'travellers'];
   for (const k of LISTS) for (const it of edited[k]) if (it && typeof it === 'object' && !it.id) it.id = uid();
@@ -1612,17 +1610,65 @@ async function mergeTripPlan(j) {
     for (const id of bm.keys()) if (!em.has(id)) removed++;
   }
   const details = ['name', 'start', 'end', 'destination', 'emoji'].filter((k) => !Merge.eq(base[k], edited[k])).length;
-  if (!added && !changed && !removed && !details) { toast('That file has no changes to apply'); return; }
   const parts = [added && `${added} added`, changed && `${changed} changed`, removed && `${removed} removed`, details && 'trip details updated'].filter(Boolean).join(', ');
-  if (!confirm(`Apply the refinements to “${t.data.name}”?\n\n${parts}.\n\nAnything you changed in the app since the export is kept.`)) return;
+  return { parts, base, edited };
+}
+// Merge item by item: what changed in the app since `base` is kept; where both changed a field, the app wins
+async function applyPlan(t, base, edited) {
   await updateTrip(t.id, (d) => {
     const m = Merge.merge3(base, structuredClone(d), edited, true);
     for (const k of Object.keys(d)) delete d[k];
     Object.assign(d, m);
     migrateTrip(d, t.id);
   });
+}
+async function mergeTripPlan(j) {
+  const t = getTrip(j.trip?.id) || trips().find((x) => x.data.name.trim().toLowerCase() === String(j.trip?.name || '').trim().toLowerCase());
+  if (!t) throw new Error(`The trip “${j.trip?.name || '?'}” isn’t on this device.`);
+  if (!canEditTrip(t.id)) { toast(VIEW_ONLY_MSG, 4000); return; }
+  if (!j.data || typeof j.data !== 'object' || !j.base || typeof j.base !== 'object') throw new Error('This trip file is incomplete.');
+  const { parts, base, edited } = planDiff(t, j.base, j.data);
+  if (!parts) { toast('That file has no changes to apply'); return; }
+  if (!confirm(`Apply the refinements to “${t.data.name}”?\n\n${parts}.\n\nAnything you changed in the app since the export is kept.`)) return;
+  await applyPlan(t, base, edited);
   await loadAll(); location.hash = `#/trip/${t.id}`; render();
   toast(`Refinements applied: ${parts}`, 4000);
+}
+
+// ---------------------------------------------------------------- Claude's suggestions
+// Claude has its own login and is added to a trip like any other person. It never edits the trip
+// itself: it leaves ONE item (section 'claude') holding the plan it started from (base), its refined
+// plan, and a line per change. Everyone who can edit the trip sees a banner; one tap applies it
+// (same item-by-item merge as a restored file) and the change then syncs to every device.
+const claudeSuggestions = (tripId) => tripItems(tripId, 'claude').filter((x) => x.data.plan && x.data.base);
+function claudeBanner(t) {
+  if (!canEditTrip(t.id)) return '';
+  return claudeSuggestions(t.id).map((x) => {
+    const n = (x.data.notes || []).length;
+    return `<div class="group" style="margin-bottom:12px"><button class="row" data-act="claude-review" data-id="${x.id}">
+      <span class="lead">🤖</span><div class="grow"><div class="title"><b>Claude suggests ${n ? `${n} change${n === 1 ? '' : 's'}` : 'changes'}</b></div><div class="meta">Tap to see them, then apply or dismiss</div></div><span class="chev"></span></button></div>`;
+  }).join('');
+}
+function claudeReview(id) {
+  const x = store.docs.get(id); if (!x || x.deleted) return;
+  const t = getTrip(x.data.tripId); if (!t) return;
+  if (!canEditTrip(t.id)) { toast(VIEW_ONLY_MSG, 3500); return; }
+  const { parts, base, edited } = planDiff(t, x.data.base, x.data.plan);
+  const notes = (x.data.notes || []).map((n) => `<div class="row"><span class="lead small">•</span><div class="grow small">${esc(n)}</div></div>`).join('');
+  sheet({
+    title: 'Claude’s suggestions',
+    saveLabel: 'Apply',
+    deleteLabel: 'Dismiss',
+    body: `${notes ? `<div class="group">${notes}</div>` : ''}
+      <p class="hint">${parts ? esc(parts[0].toUpperCase() + parts.slice(1)) + '.' : 'Nothing left to change: the trip already has these.'} Applying merges them item by item: anything changed in the app since Claude looked is kept, and where both changed the same thing, the app’s version wins. Everyone on the trip then sees the result.</p>`,
+    async onSave() {
+      if (parts) await applyPlan(t, base, edited);
+      await saveDoc({ ...x, deleted: true });
+      await loadAll(); render();
+      toast(parts ? `Applied: ${parts}` : 'Done', 4000);
+    },
+    async onDelete() { await saveDoc({ ...x, deleted: true }); await loadAll(); render(); toast('Dismissed'); },
+  });
 }
 async function restoreBackup(file) {
   try {
@@ -1730,6 +1776,7 @@ Object.assign(ACTIONS, {
   'setup-link': () => setupLink(),
   export: () => exportBackup(),
   'export-claude': () => exportForClaude(),
+  'claude-review': (el) => claudeReview(el.dataset.id),
   templates: () => manageTemplates(),
 });
 
