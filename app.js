@@ -209,6 +209,7 @@ async function saveDoc(doc, quiet) {
   }
   doc.updated_at = Math.max(Date.now(), (doc.updated_at || 0) + 1);
   doc.dirty = true;
+  if (doc.kind === 'trip' && Sync.state.userId && doc.data?.lastBy !== Sync.state.userId) doc.data = { ...doc.data, lastBy: Sync.state.userId };
   const cur = await DB.get('docs', doc.id);   // the sync base lives in IndexedDB; never overwrite it with a stale copy
   if (cur) { doc.base = cur.base; if (cur.user_id && !doc.user_id) doc.user_id = cur.user_id; }
   store.docs.set(doc.id, doc);
@@ -1825,6 +1826,59 @@ window.addEventListener('docs-changed', async () => {
   if (!busy) render();
 });
 window.addEventListener('view-only-reverted', (e) => toast(`👀 View only — ${e.detail} change${e.detail === 1 ? '' : 's'} on a shared trip could not be saved and ${e.detail === 1 ? 'was' : 'were'} undone`, 5000));
+// ---------------------------------------------------------------- "Zara added …"
+// When a sync brings in changes someone else made, say who and what, once per sync.
+const CHANGE_NOUN = { transport: 'booking', car: 'car booking', housing: 'stay', activities: 'activity', food: 'restaurant', todo: 'to-do',
+  packing: 'packing item', shopping: 'shopping item', expenses: 'expense', itinerary: 'itinerary entry', destinations: 'place',
+  notebook: 'note', tips: 'tip', phrases: 'phrase', travellers: 'traveller' };
+const ITEM_NOUN = { doccheck: 'a documents checklist entry', health: 'health & insurance details', claude: 'suggestions from Claude' };
+function describeTripChanges(before, after) {
+  const out = [], q = (s) => `“${String(s).length > 50 ? String(s).slice(0, 49) + '…' : s}”`;
+  const name = (k, x) => x.title || x.text || x.name || (k === 'expenses' ? `${x.amount} ${x.currency}` : '');
+  for (const k of Object.keys(CHANGE_NOUN)) {
+    const was = new Map((before?.[k] || []).map((x) => [x.id, x])), now = after?.[k] || [];
+    for (const x of now) {
+      const o = was.get(x.id), n = name(k, x);
+      if (!o) out.push(`added ${CHANGE_NOUN[k]} ${q(n)}`);
+      else if (!Merge.eq(o, x)) {
+        const onlyDone = Merge.eq({ ...o, done: 0 }, { ...x, done: 0 });
+        out.push(onlyDone ? `${x.done ? 'ticked' : 'unticked'} ${q(n)}` : `changed ${CHANGE_NOUN[k]} ${q(n)}`);
+      }
+      was.delete(x.id);
+    }
+    for (const x of was.values()) out.push(`removed ${CHANGE_NOUN[k]} ${q(name(k, x))}`);
+  }
+  if (['name', 'start', 'end', 'destination'].some((k) => !Merge.eq(before?.[k], after?.[k]))) out.push('changed the trip name or dates');
+  return out;
+}
+function showRemoteChanges(list) {
+  const groups = new Map();
+  for (const c of list) {
+    if (!c.tripId || !getTrip(c.tripId)) continue;
+    const key = c.tripId + '|' + c.by;
+    const lines = groups.get(key) || []; groups.set(key, lines);
+    if (c.kind === 'trip') lines.push(...describeTripChanges(c.before, c.after));
+    else if (c.isNew && !c.deleted) lines.push(c.kind === 'file' ? `added a file “${c.after?.name || 'document'}”` : `added ${ITEM_NOUN[c.after?.section] || 'an item'}`);
+  }
+  for (const [key, lines] of groups) {
+    if (!lines.length) continue;
+    const [tripId, by] = key.split('|'), t = getTrip(tripId);
+    const who = memberName(Sync.membersOf(tripId).find((m) => m.user_id === by)) || 'Someone on the trip';
+    let box = $('#remote-notice');
+    if (!box) { box = document.createElement('div'); box.id = 'remote-notice'; box.setAttribute('role', 'status'); document.body.append(box); }
+    const shown = lines.slice(0, 4), more = lines.length - shown.length;
+    box.innerHTML = `<div class="rn-head">👤 <b>${esc(who)}</b> updated <b>${esc(t.data.name)}</b></div>
+      <ul>${shown.map((l) => `<li>${esc(l[0].toUpperCase() + l.slice(1))}</li>`).join('')}${more > 0 ? `<li class="muted">and ${more} more</li>` : ''}</ul>
+      <div class="rn-btns"><button type="button" data-rn="ok">OK</button><button type="button" class="primary" data-rn="open">Open trip</button></div>`;
+    box.hidden = false;
+    box.onclick = (e) => {
+      const b = e.target.closest('[data-rn]'); if (!b) return;
+      box.hidden = true;
+      if (b.dataset.rn === 'open') location.hash = `#/trip/${tripId}`;
+    };
+  }
+}
+window.addEventListener('remote-changes', async (e) => { await loadAll(); showRemoteChanges(e.detail || []); });
 window.addEventListener('blob-ready', () => { const s = route().sec; if ((s === 'documents' || s === 'health') && !$('.sheet-bg') && !$('.viewer')) render(); });
 Sync.on(() => {
   Countdown.badge();

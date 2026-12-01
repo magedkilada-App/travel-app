@@ -395,3 +395,12 @@ body.view-only #fab, body.view-only .row.add, body.view-only form[data-form], bo
 body.view-only [data-act="edit-trip"], body.view-only [data-act="cover-change"], body.view-only [data-act^="add-"],
 body.view-only [data-act="dest-add"], body.view-only [data-act="tip-add"], body.view-only [data-act="phrase-add"],
 body.view-only [data-act="use-template"], body.view-only [data-act="day-move"] { display: none !important; }
+
+/* "Zara added …": someone else's changes arrived */
+#remote-notice { position: fixed; z-index: 85; left: 12px; right: 12px; bottom: calc(var(--safe-b) + 84px); max-width: 520px; margin: 0 auto; padding: 12px 14px; background: var(--card); border-radius: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.28); font-size: 15px; }
+#remote-notice[hidden] { display: none; }
+#remote-notice ul { margin: 6px 0 10px; padding-left: 20px; }
+#remote-notice li { margin: 2px 0; }
+#remote-notice .rn-btns { display: flex; justify-content: flex-end; gap: 8px; }
+#remote-notice button { border: 0; border-radius: 9px; padding: 8px 14px; font-size: 15px; background: var(--bg, #eee); color: inherit; cursor: pointer; }
+#remote-notice button.primary { background: var(--blue); color: #fff; font-weight: 600; }

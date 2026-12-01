@@ -118,6 +118,7 @@ const Sync = (() => {
   }
   // role: 'editor' (can change the trip) or 'viewer' (can only look)
   async function createInvite(tripId, role = 'editor') {
+    if (!(await user())) throw new Error('This device isn’t signed in to sync. Sign in under Settings first, or invite from a device that is signed in.');
     await run(); // make sure the trip itself is on the server first
     if (!members.some((m) => m.trip_id === tripId && m.user_id === state.userId)) throw new Error('This trip has not reached the cloud yet — check your connection and try again.');
     const row = role === 'viewer' ? { trip_id: tripId, role } : { trip_id: tripId };
@@ -186,6 +187,7 @@ const Sync = (() => {
     } finally {
       running = false;
       if (changed) window.dispatchEvent(new CustomEvent('docs-changed'));
+      if (remote.length) { const list = remote; remote = []; window.dispatchEvent(new CustomEvent('remote-changes', { detail: list })); }
       if (again) { again = false; schedule(300); }
     }
   }
@@ -222,9 +224,17 @@ const Sync = (() => {
     return changed;
   }
 
-  async function mergeRow(r) {
+  // Changes other people made, collected during one sync and announced once at the end ("Zara added …")
+  let remote = [];
+  async function mergeRow(r, notify) {
     r.updated_at = Number(r.updated_at);
     const l = await DB.get('docs', r.id);
+    if (notify) {
+      const by = r.kind === 'trip' ? r.data?.lastBy : (!l ? r.user_id : null);
+      if (by && by !== state.userId && !(l && Merge.eq(l.base ?? l.data, r.data) && !!l.deleted === !!r.deleted)) {
+        remote.push({ kind: r.kind, id: r.id, tripId: r.kind === 'trip' ? r.id : r.data?.tripId, by, before: l ? (l.base ?? l.data) : null, after: r.data, deleted: !!r.deleted, isNew: !l });
+      }
+    }
     let next;
     if (!l) next = { ...r, dirty: false, base: r.data };
     else if (!l.dirty) {
@@ -253,7 +263,7 @@ const Sync = (() => {
       if (since) q = q.gte('synced_at', new Date(Date.parse(since) - 10000).toISOString());
       const { data, error } = await q;
       if (error) throw error;
-      for (const r of data) { changed = await mergeRow(r) || changed; cursor = r.synced_at; }
+      for (const r of data) { changed = await mergeRow(r, !!since) || changed; cursor = r.synced_at; }
       if (data.length < PAGE) break;
       from += PAGE;
     }
