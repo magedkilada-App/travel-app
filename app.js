@@ -736,6 +736,7 @@ function itemForm(tripId, sec, item, prefill, draft) {
       });
       Places.autoLocate(tripId, sec, it.id);
       render();
+      if (!item) offerTodoTicks(tripId, [{ sec, ...it }]);
     },
     onDelete: item ? async () => { await updateTrip(tripId, (d) => { d[sec] = d[sec].filter((y) => y.id !== item.id); }); render(); } : null,
   });
@@ -1018,6 +1019,53 @@ window.addEventListener('drop', (e) => {
   else if (!imgs.length) toast('To add a file, open the trip’s Documents section');
 });
 
+// ---------------------------------------------------------------- bookings tick off matching to-dos
+// After a booking is saved, open to-dos it settles ("Book Tai Woo dinner") are OFFERED for ticking —
+// never ticked silently. A match needs the place's own name, or a booking verb + the same kind of thing
+// (dinner / hotel / flight…) on the same day or with no day given.
+const TODO_GENERIC = new Set('restaurant seafood dinner lunch breakfast brunch table hotel flight flights booking book reserve reservation confirm confirmed the and for with from at to of in on our my trip room rooms night nights ticket tickets tour visit cafe café bar grill kitchen dining airport airlines airways express station terminal centre center city hong kong new'.split(' '));
+const todoWords = (str) => (String(str || '').toLowerCase().match(/\p{L}[\p{L}'’-]+/gu) || []).filter((w) => w.length >= 3 && !TODO_GENERIC.has(w));
+const TODO_VERB = /\b(book|re-?book|reserve|reservation|confirm|arrange|organi[sz]e|sort out|get tickets?|buy tickets?)\b/i;
+const TODO_KIND = {
+  food: /\b(restaurant|dinner|lunch|breakfast|brunch|table|eat|meal|seafood|dim sum)\b/i,
+  housing: /\b(hotel|room|stay|airbnb|accommodation|apartment|guest ?house)\b/i,
+  transport: /\b(flights?|plane|train|ferry|bus|coach|taxi|transfer|airport)\b/i,
+  car: /\b(car|rental|hire|parking)\b/i,
+  activities: /\b(tickets?|tour|museum|show|visit|entry|admission|excursion)\b/i,
+};
+function todosSettledBy(tripId, booked) {
+  const t = getTrip(tripId); if (!t) return [];
+  const out = [];
+  for (const td of t.data.todo.filter((x) => !x.done)) {
+    const tw = new Set(todoWords(td.text)), day = td.due || Parse.dates(td.text)[0]?.iso || '';
+    for (const b of booked) {
+      const label = b.title || [b.from, b.to].filter(Boolean).join(' → ');
+      const named = todoWords(label).some((w) => tw.has(w));
+      const kind = TODO_KIND[b.sec]?.test(td.text), verb = TODO_VERB.test(td.text);
+      const sameDay = !!(day && b.date && day === b.date), dayOk = !day || sameDay;
+      if ((named && (verb || kind || sameDay)) || (verb && kind && dayOk)) { out.push({ todo: td, by: label + (b.date ? ' · ' + fmtDay(b.date) : '') }); break; }
+    }
+  }
+  return out;
+}
+function offerTodoTicks(tripId, booked) {
+  const found = todosSettledBy(tripId, booked.filter((b) => ['transport', 'housing', 'food', 'activities', 'car'].includes(b.sec)));
+  if (!found.length) return;
+  setTimeout(() => sheet({
+    title: found.length === 1 ? 'Tick this to-do?' : `Tick ${found.length} to-dos?`,
+    saveLabel: 'Tick',
+    body: `<p class="hint" style="margin:0 4px 10px">${found.length === 1 ? 'This to-do looks' : 'These to-dos look'} done by what you just added. Untick any that aren’t.</p>
+      <div class="group">${found.map(({ todo, by }) => `<label class="row" style="gap:10px"><input type="checkbox" name="t_${esc(todo.id)}" checked style="width:22px;height:22px;flex:none">
+        <div class="grow"><div class="title">${esc(todo.text)}</div><div class="meta">Booked: ${esc(by)}</div></div></label>`).join('')}</div>`,
+    async onSave(v) {
+      const ids = new Set(Object.keys(v).filter((k) => k.startsWith('t_')).map((k) => k.slice(2)));
+      if (!ids.size) return;
+      await updateTrip(tripId, (d) => d.todo.forEach((x) => { if (ids.has(x.id)) x.done = true; }));
+      render(); toast(`Ticked ${ids.size} to-do${ids.size === 1 ? '' : 's'} ✓`);
+    },
+  }), 350);
+}
+
 // Bookings found in a paste can be moved to another section before importing
 const IMP_MOVABLE = ['transport', 'housing', 'food', 'activities', 'plan'];
 function moveImp(x, sec) {
@@ -1135,6 +1183,7 @@ function importNote(initialImages) {
         if (x.sec === 'doc') await newItem(id, 'doccheck', { text: x.data.text, traveller: myName(), number: x.data.number, expiry: '', fileId: '', packed: false }, 'private');
       }
       location.hash = `#/trip/${id}`; render(); toast(`Imported ${picked.length} item${picked.length === 1 ? '' : 's'}`);
+      offerTodoTicks(id, picked.map((x) => ({ sec: x.sec, ...x.data })));
     },
   });
 }
