@@ -759,12 +759,17 @@ VIEWS.shopping = (t) => {
   const p = t.data.shopping;
   const people = Object.fromEntries(tripMembers(t.id).map((m) => [m.user_id, memberName(m)]));
   const meta = (x) => {
-    const bits = [x.forWhom && `for ${x.forWhom}`, x.where && `at ${x.where}`, x.price && `≈ ${fmtMoney(+x.price, x.currency || settings.home)}`, x.buyer && `${people[x.buyer] || 'someone'} buys`].filter(Boolean);
-    return `${bits.length ? `<div class="meta">${esc(bits.join(' · '))}</div>` : ''}${x.done && !x.expenseId ? `<button class="copy-btn" style="margin-top:6px" data-act="shop-expense" data-id="${t.id}" data-item="${x.id}">Log as expense</button>` : x.expenseId ? '<div class="meta">✓ in Expenses</div>' : ''}`;
+    const bits = [x.forWhom && `for ${x.forWhom}`, x.where && `at ${x.where}`, x.price && `≈ ${fmtMoney(+x.price, x.currency || settings.home)}`, x.buyer && `${people[x.buyer] || 'someone'} buys`, x.due && !x.done && `by ${fmtDay(x.due)}`].filter(Boolean);
+    return `${bits.length ? `<div class="meta">${esc(bits.join(' · '))}</div>` : ''}${x.notes ? `<div class="meta">${linkify(x.notes)}</div>` : ''}${x.done && !x.expenseId ? `<button class="copy-btn" style="margin-top:6px" data-act="shop-expense" data-id="${t.id}" data-item="${x.id}">Log as expense</button>` : x.expenseId ? '<div class="meta">✓ in Expenses</div>' : ''}`;
   };
   const open = p.filter((x) => !x.done), done = p.filter((x) => x.done);
   return `${progress(p, 'bought')}
-    ${open.length ? `<div class="group" style="margin-top:10px">${open.map((x) => checkRow(t, 'shopping', x, meta(x))).join('')}</div>` : ''}
+    ${(() => {
+      if (!open.length) return '';
+      const cats = [...new Set(open.map((x) => x.cat || ''))];
+      if (cats.length === 1 && !cats[0]) return `<div class="group" style="margin-top:10px">${open.map((x) => checkRow(t, 'shopping', x, meta(x))).join('')}</div>`;
+      return cats.sort((a, b) => (a ? 0 : 1) - (b ? 0 : 1)).map((c) => `<div class="sub" style="margin:12px 4px 6px">${esc(c || 'Other')}</div><div class="group">${open.filter((x) => (x.cat || '') === c).map((x) => checkRow(t, 'shopping', x, meta(x))).join('')}</div>`).join('');
+    })()}
     ${addBar(t, 'add-shopping', 'Add something to buy… (gift, souvenir)')}
     ${done.length ? `<h2 class="section">Bought</h2><div class="group">${done.map((x) => checkRow(t, 'shopping', x, meta(x))).join('')}</div>` : ''}
     <p class="hint">Tap ⋯ to add who it’s for, where to buy, a rough price and who’s buying. Once ticked, “Log as expense” fills in an expense for you to check.</p>`;
@@ -792,13 +797,15 @@ function shopForm(tripId, item) {
   sheet({
     title: 'Shopping item',
     body: `<div class="group">${fld('Item', inp('text', item.text, 'autofocus'))}${fld('For', inp('forWhom', item.forWhom || '', 'placeholder="e.g. Mum, the office"'))}
-      ${fld('Where', inp('where', item.where || '', 'placeholder="Shop or area"'))}
+      ${fld('Group', `${inp('cat', item.cat || '', 'list="shop-cats" placeholder="e.g. Electronics (optional)"')}<datalist id="shop-cats">${[...new Set(t.data.shopping.map((x) => x.cat).filter(Boolean))].map((c) => `<option value="${esc(c)}">`).join('')}</datalist>`)}
+      ${fld('Where', inp('where', item.where || '', 'placeholder="Shop or area"'))}${fld('Needed by', inp('due', item.due || '', 'type="date"'))}
       ${fld('Price (est.)', inp('price', item.price || '', 'type="number" inputmode="decimal" step="0.01" min="0"'))}
       ${fld('Currency', sel('currency', [...new Set([cur, settings.home, ...CURRENCIES])].map((c) => [c, c]), cur))}
-      ${tripMembers(tripId).length ? fld('Who buys', sel('buyer', memberOpts(tripId, 'Anyone'), item.buyer || '')) : ''}</div>`,
+      ${tripMembers(tripId).length ? fld('Who buys', sel('buyer', memberOpts(tripId, 'Anyone'), item.buyer || '')) : ''}</div>
+      <div class="group" style="margin-top:12px">${fld('Notes', `<textarea name="notes" rows="2" placeholder="Size, model, voltage…">${esc(item.notes || '')}</textarea>`, 'stack')}</div>`,
     async onSave(v) {
       if (!v.text.trim()) return false;
-      await updateTrip(tripId, (d) => { d.shopping = d.shopping.map((x) => x.id === item.id ? { ...x, text: v.text.trim(), forWhom: v.forWhom.trim(), where: v.where.trim(), price: v.price, currency: v.currency, buyer: v.buyer ?? x.buyer ?? '' } : x); });
+      await updateTrip(tripId, (d) => { d.shopping = d.shopping.map((x) => x.id === item.id ? { ...x, text: v.text.trim(), forWhom: v.forWhom.trim(), cat: v.cat.trim(), where: v.where.trim(), due: v.due, notes: v.notes.trim(), price: v.price, currency: v.currency, buyer: v.buyer ?? x.buyer ?? '' } : x); });
       render();
     },
     onDelete: async () => { await updateTrip(tripId, (d) => { d.shopping = d.shopping.filter((x) => x.id !== item.id); }); render(); },
@@ -1285,7 +1292,34 @@ async function restoreBackup(file) {
     const j = JSON.parse(await file.text());
     if (j.app !== 'trips' || !Array.isArray(j.docs)) throw new Error('Not a Trips backup file');
     let n = 0;
+    // A trip file whose trip isn't here yet but has the same name as one of mine: offer to merge into mine
+    const remap = {};
+    for (const d of j.docs.filter((x) => x.kind === 'trip' && !store.docs.get(x.id))) {
+      const same = trips().find((t) => t.data.name.trim().toLowerCase() === (d.data.name || '').trim().toLowerCase());
+      if (same && confirm(`You already have a trip called “${same.data.name}”. Add the imported bookings and lists to it?\n\nOK = add to my existing trip · Cancel = import as a separate trip`)) remap[d.id] = same.id;
+    }
+    for (const d of j.docs) if (d.data?.tripId && remap[d.data.tripId]) d.data.tripId = remap[d.data.tripId];
+    for (const [from, to] of Object.entries(remap)) {
+      const inc = j.docs.find((x) => x.id === from).data;
+      migrateTrip(inc, to);
+      await updateTrip(to, (x) => {
+        for (const k of [...SEC_KEYS, 'todo', 'packing', 'shopping', 'expenses', 'itinerary', 'notebook', 'tips', 'phrases']) {
+          const have = new Set(x[k].map((y) => y.id)), txt = new Set(x[k].map((y) => (y.title || y.text || '').trim().toLowerCase()).filter(Boolean));
+          for (const y of inc[k] || []) if (!have.has(y.id) && !txt.has((y.title || y.text || '').trim().toLowerCase())) x[k].push(y);
+        }
+        for (const y of inc.destinations || []) {
+          const mine = x.destinations.find((z) => z.name.toLowerCase() === y.name.toLowerCase());
+          if (!mine) x.destinations.push(y);
+          else { if (!mine.start) mine.start = y.start; if (!mine.end) mine.end = y.end; }
+        }
+        if (!x.start) x.start = inc.start; if (!x.end) x.end = inc.end;
+        if (!x.destination) x.destination = inc.destination;
+        if (!x.emoji || x.emoji === '✈️') x.emoji = inc.emoji || x.emoji;
+      });
+      n++;
+    }
     for (const d of j.docs) {
+      if (remap[d.id]) continue;
       const cur = store.docs.get(d.id);
       if (cur && !cur.deleted && cur.updated_at >= d.updated_at) continue;
       if (d.kind === 'file' && j.files?.[d.id]) {
@@ -1297,7 +1331,10 @@ async function restoreBackup(file) {
       n++;
     }
     await loadAll();
-    toast(`Restored ${n} item${n === 1 ? '' : 's'}`); render();
+    const tripDocs = j.docs.filter((x) => x.kind === 'trip');
+    toast(`Imported ${n} item${n === 1 ? '' : 's'}`);
+    if (tripDocs.length === 1) { const id = Object.values(remap)[0] || tripDocs[0].id; if (getTrip(id)) { location.hash = `#/trip/${id}`; return; } }
+    render();
   } catch (e) { toast('Could not restore: ' + e.message, 4000); }
 }
 
