@@ -134,7 +134,7 @@ const isPrivate = (d) => d.visibility === 'private';
 // One-way upgrades of a trip's data; every old item ends up somewhere, ids kept.
 function migrateTrip(d, tripId) {
   const before = JSON.stringify(d);
-  for (const k of [...SEC_KEYS, 'todo', 'packing', 'expenses', 'shopping', 'itinerary', 'destinations', 'notebook', 'settlements', 'tips', 'phrases']) if (!Array.isArray(d[k])) d[k] = [];
+  for (const k of [...SEC_KEYS, 'todo', 'packing', 'expenses', 'shopping', 'itinerary', 'destinations', 'notebook', 'settlements', 'tips', 'phrases', 'travellers']) if (!Array.isArray(d[k])) d[k] = [];
   if (!d.dayOrder || typeof d.dayOrder !== 'object' || Array.isArray(d.dayOrder)) d.dayOrder = {};
   const have = new Set(SEC_KEYS.flatMap((k) => d[k].map((x) => x.id)));
   const blank = { title: '', date: '', time: '', endDate: '', endTime: '', place: '', conf: '', details: '', link: '' };
@@ -603,8 +603,23 @@ const inp = (name, val = '', attrs = '') => `<input name="${name}" value="${esc(
 const sel = (name, opts, val) => `<select name="${name}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${v === val ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
 const memberOpts = (tripId, blankLabel) => [['', blankLabel], ...tripMembers(tripId).map((m) => [m.user_id, memberName(m) + (m.user_id === Sync.state.userId ? ' (me)' : '')])];
 const shareSwitch = (on, label, hint) => `<div class="group" style="margin-top:14px"><label class="field"><span class="grow" style="text-align:left">${label}</span><input type="checkbox" name="shared" class="switch" ${on ? 'checked' : ''}></label></div>${hint ? `<p class="hint">${hint}</p>` : ''}`;
+// Travellers on a trip, each with the name everyone uses (e.g. "Zara") and optionally a full first name
+// ("Potchanee"). Anything recorded under either name is shown under the one person.
+const tripTravellers = (tripId) => getTrip(tripId)?.data.travellers || [];
+function travellerOf(tripId, v) {
+  const k = String(v || '').trim().toLowerCase(); if (!k) return null;
+  return tripTravellers(tripId).find((x) => x.name.toLowerCase() === k || (x.full || '').toLowerCase() === k || `${x.name} (${x.full})`.toLowerCase() === k) || null;
+}
+const whoName = (tripId, v) => travellerOf(tripId, v)?.name || v;                       // short name for lists
+const whoFull = (tripId, v) => { const x = travellerOf(tripId, v); return x ? (x.full ? `${x.name} (${x.full})` : x.name) : v; };
+const parseTravellers = (text, old = []) => text.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+  const m = /^(.+?)\s*\((.+)\)$/.exec(l), name = (m ? m[1] : l).trim(), full = m ? m[2].trim() : '';
+  const prev = old.find((x) => x.name.toLowerCase() === name.toLowerCase());
+  return { id: prev?.id || uid(), name, full };
+});
 function travellerField(tripId, val) {
-  const names = [...new Set([myName(), ...tripMembers(tripId).map(memberName)])].filter(Boolean);
+  const names = [...new Set([...tripTravellers(tripId).map((x) => x.name), myName(), ...tripMembers(tripId).map(memberName)])].filter(Boolean);
+  val = whoName(tripId, val);
   return fld('Traveller', `${inp('traveller', val || '', 'list="travellers" placeholder="Who is this for?"')}<datalist id="travellers">${names.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>`);
 }
 
@@ -617,6 +632,9 @@ function tripForm(t) {
     body: `<div class="group">${fld('Trip', inp('name', d.name, 'placeholder="e.g. Rome with family" required autofocus'))}${fld('Where', inp('destination', d.destination, 'placeholder="Main city, country"'))}
       ${fld('From', inp('start', d.start, 'type="date"'))}${fld('To', inp('end', d.end, 'type="date"'))}</div>
       <p class="hint">Visiting several places? Add each one with its dates under Weather.</p>
+      <h2 class="section">Travellers</h2>
+      <div class="group">${fld('', `<textarea name="travellers" rows="3" placeholder="One per line, e.g.\nMaged\nZara (Potchanee)">${esc((d.travellers || []).map((x) => x.full ? `${x.name} (${x.full})` : x.name).join('\n'))}</textarea>`, 'stack')}</div>
+      <p class="hint">Write the name you use, with the full first name in brackets if it differs — e.g. <i>Zara (Potchanee)</i>. Documents, insurance and shopping filed under either name show under one person.</p>
       <h2 class="section">Icon</h2><div class="chips" id="emoji-chips">${EMOJIS.map((e) => `<button type="button" class="chip ${e === d.emoji ? 'on' : ''}" data-emoji="${e}">${e}</button>`).join('')}</div><input type="hidden" name="emoji" value="${esc(d.emoji)}">`,
     onOpen(form) {
       $('#emoji-chips', form).addEventListener('click', (e) => {
@@ -628,7 +646,7 @@ function tripForm(t) {
     async onSave(v) {
       if (!v.name.trim()) { toast('Give the trip a name'); return false; }
       if (v.end && v.start && v.end < v.start) { toast('“To” is before “From”'); return false; }
-      const f = { name: v.name.trim(), destination: v.destination.trim(), start: v.start, end: v.end || v.start, emoji: v.emoji };
+      const f = { name: v.name.trim(), destination: v.destination.trim(), start: v.start, end: v.end || v.start, emoji: v.emoji, travellers: parseTravellers(v.travellers || '', t ? t.data.travellers : []) };
       if (t) await updateTrip(t.id, (x) => {
         // a trip with one destination keeps it in step with the trip's own place and dates
         const single = x.destinations.length <= 1 && (!x.destinations[0] || x.destinations[0].name === x.destination);
@@ -769,7 +787,7 @@ VIEWS.shopping = (t) => {
   const p = t.data.shopping;
   const people = Object.fromEntries(tripMembers(t.id).map((m) => [m.user_id, memberName(m)]));
   const meta = (x) => {
-    const bits = [x.forWhom && `for ${x.forWhom}`, x.where && `at ${x.where}`, x.price && `≈ ${fmtMoney(+x.price, x.currency || settings.home)}`, x.buyer && `${people[x.buyer] || 'someone'} buys`, x.due && !x.done && `by ${fmtDay(x.due)}`].filter(Boolean);
+    const bits = [x.forWhom && `for ${whoName(t.id, x.forWhom)}`, x.where && `at ${x.where}`, x.price && `≈ ${fmtMoney(+x.price, x.currency || settings.home)}`, x.buyer && `${people[x.buyer] || 'someone'} buys`, x.due && !x.done && `by ${fmtDay(x.due)}`].filter(Boolean);
     return `${bits.length ? `<div class="meta">${esc(bits.join(' · '))}</div>` : ''}${x.notes ? `<div class="meta">${linkify(x.notes)}</div>` : ''}${x.done && !x.expenseId ? `<button class="copy-btn" style="margin-top:6px" data-act="shop-expense" data-id="${t.id}" data-item="${x.id}">Log as expense</button>` : x.expenseId ? '<div class="meta">✓ in Expenses</div>' : ''}`;
   };
   const open = p.filter((x) => !x.done), done = p.filter((x) => x.done);
@@ -1360,6 +1378,7 @@ async function restoreBackup(file) {
           if (!mine) x.destinations.push(y);
           else { if (!mine.start) mine.start = y.start; if (!mine.end) mine.end = y.end; }
         }
+        for (const y of inc.travellers || []) { const m = x.travellers.find((z) => z.name.toLowerCase() === y.name.toLowerCase()); if (!m) x.travellers.push(y); else if (!m.full && y.full) m.full = y.full; }
         if (!x.start) x.start = inc.start; if (!x.end) x.end = inc.end;
         if (!x.destination) x.destination = inc.destination;
         if (!x.emoji || x.emoji === '✈️') x.emoji = inc.emoji || x.emoji;

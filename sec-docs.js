@@ -140,7 +140,7 @@ const Docs = (() => {
   function checklistHTML(t) {
     const list = checks(t.id);
     const byWho = {};
-    list.forEach((c) => { const k = c.data.traveller || myName(); (byWho[k] = byWho[k] || []).push(c); });
+    list.forEach((c) => { const k = whoFull(t.id, c.data.traveller || myName()); (byWho[k] = byWho[k] || []).push(c); });
     const row = (c) => {
       const x = c.data, f = x.fileId && store.docs.get(x.fileId);
       return `<div class="row ${x.packed ? 'done' : ''}" data-act="dc-toggle" data-item="${c.id}" role="checkbox" aria-checked="${!!x.packed}" tabindex="0">
@@ -196,7 +196,7 @@ const Docs = (() => {
         body: `<div class="group">${travellerField(tripId, myName())}</div><p class="hint">Adds ${tp.data.items.length} items for this traveller, private to you. Items they already have are skipped.</p>`,
         async onSave(v) {
           const who = v.traveller.trim() || myName();
-          const have = new Set(checks(tripId).filter((c) => (c.data.traveller || myName()) === who).map((c) => c.data.text.toLowerCase()));
+          const have = new Set(checks(tripId).filter((c) => whoName(tripId, c.data.traveller || myName()) === whoName(tripId, who)).map((c) => c.data.text.toLowerCase()));
           let n = 0;
           for (const it of tp.data.items) if (!have.has(it.text.toLowerCase())) { await newItem(tripId, 'doccheck', { text: it.text, traveller: who, packed: false, expiry: '', number: '', fileId: '' }, 'private'); n++; }
           render(); toast(`${n} item${n === 1 ? '' : 's'} added`);
@@ -251,13 +251,13 @@ const Docs = (() => {
         ${x.claim ? `<div class="meta">How to claim: ${linkify(x.claim)}</div>` : ''}
         <div class="meta">${file(x.fileId)} ${vis(c)}</div></div></div>`; };
     const hiCard = (c) => { const x = c.data; return `<div class="row" data-act="health-edit" data-item="${c.id}" role="button" tabindex="0"><span class="lead">🏥</span><div class="grow">
-        <div class="title"><b>${esc(x.insurer || 'Health insurance')}</b>${x.traveller ? ` <span class="muted small">· ${esc(x.traveller)}</span>` : ''}</div>
+        <div class="title"><b>${esc(x.insurer || 'Health insurance')}</b>${x.traveller ? ` <span class="muted small">· ${esc(whoFull(t.id, x.traveller))}</span>` : ''}</div>
         ${x.member ? `<div class="conf"><code>${esc(x.member)}</code><button class="copy-btn" data-act="copy" data-text="${esc(x.member)}">Copy</button></div>` : ''}
         ${x.phone ? `<div class="meta">International: ${tel(x.phone)}</div>` : ''}
         <div class="meta">Care abroad: ${x.abroad === 'yes' ? '✅ covered' : x.abroad === 'no' ? '❌ not covered' : 'not sure — check with the insurer'}</div>
         <div class="meta">${file(x.fileId)} ${vis(c)}</div></div></div>`; };
     const byWho = {};
-    hc.forEach((c) => { const k = c.data.traveller || myName(); (byWho[k] = byWho[k] || []).push(c); });
+    hc.forEach((c) => { const k = whoFull(t.id, c.data.traveller || myName()); (byWho[k] = byWho[k] || []).push(c); });
     const kinds = { vaccination: '💉', medicine: '💊', prescription: '📄', other: '•' };
     return `<h2 class="section">Travel insurance</h2>
       <div class="group">${ins.map(insCard).join('')}<button class="row add" data-act="health-add" data-id="${t.id}" data-h="travel">＋ Add travel insurance policy</button></div>
