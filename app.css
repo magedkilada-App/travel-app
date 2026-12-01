@@ -192,7 +192,7 @@ body.sheet-open #fab { display: none; }
 /* ---------- sheets ---------- */
 .sheet-bg { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.4); display: flex; align-items: flex-end; justify-content: center; animation: fade .18s; }
 .sheet {
-  width: 100%; max-width: 640px; max-height: calc(100vh - var(--safe-t) - 20px); overflow-y: auto; -webkit-overflow-scrolling: touch;
+  width: 100%; max-width: 640px; max-height: calc(100vh - var(--safe-t) - 20px); max-height: calc(100dvh - var(--safe-t) - 20px); overflow-y: auto; -webkit-overflow-scrolling: touch;
   background: var(--bg); border-radius: 14px 14px 0 0; padding: 8px 16px calc(var(--safe-b) + 20px);
   animation: up .24s cubic-bezier(.2,.9,.3,1);
 }
