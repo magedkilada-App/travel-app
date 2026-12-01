@@ -1,7 +1,17 @@
 /* Boot: read setup / invite links, load data, then start sync. Runs after every module has registered. */
 'use strict';
 (async function boot() {
-  let join = null, setup = false;
+  let join = null, setup = false, recovery = null;
+  // Password-reset link: #access_token=…&type=recovery — read it before the router sees the hash, then clear it
+  if (/[#&]type=recovery/.test(location.hash) && /access_token=/.test(location.hash)) {
+    const q = new URLSearchParams(location.hash.slice(1));
+    recovery = { access_token: q.get('access_token'), refresh_token: q.get('refresh_token') };
+    history.replaceState(null, '', location.pathname + '#/settings');
+  } else if (/[#&]error_description=/.test(location.hash)) {
+    const q = new URLSearchParams(location.hash.slice(1));
+    history.replaceState(null, '', location.pathname + '#/settings');
+    setTimeout(() => toast((q.get('error_description') || 'That link did not work').replace(/\+/g, ' ') + ' — ask for a new one.', 6000), 800);
+  }
   const m = /#(setup|join)=([^&]+)/.exec(location.hash);
   if (m) {
     try {
@@ -23,7 +33,8 @@
   await ensureStarterTemplates();   // after sign-in is known, so starter templates get per-user ids
   render();
   Countdown.badge();
-  if (join) handleJoin(join);
+  if (recovery) passwordSheet(recovery);
+  else if (join) handleJoin(join);
   else if (setup) toast(Sync.state.userId ? 'Already signed in' : 'Sync details added — now sign in');
   else resumePendingJoin();
   Money.loadRates();

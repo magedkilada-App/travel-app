@@ -78,6 +78,23 @@ const Sync = (() => {
     if (error) throw error;
     await afterSignIn();
   }
+  // Password reset: Supabase emails a link back to this app; the link carries a short-lived recovery session
+  async function sendReset(email) {
+    const { error } = await need().auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+    if (error) throw error;
+  }
+  async function recover(tokens, password) {
+    const c = need();
+    const s = await c.auth.setSession(tokens);
+    if (s.error) throw new Error(/expired|invalid/i.test(s.error.message) ? 'This reset link has expired or was already used — ask for a new one.' : s.error.message);
+    const r = await c.auth.updateUser({ password });
+    if (r.error) throw r.error;
+    await afterSignIn();
+  }
+  async function changePassword(password) {
+    const { error } = await need().auth.updateUser({ password });
+    if (error) throw error;
+  }
   async function signOut() {
     unsubscribe();
     const c = getClient(); if (c) await c.auth.signOut();
@@ -303,7 +320,7 @@ const Sync = (() => {
   setInterval(() => { if (document.visibilityState === 'visible') run(); }, 45000);
 
   return {
-    cfg, setCfg, init, signIn, signUp, joinAsGuest, signOut, setName,
+    cfg, setCfg, init, signIn, signUp, joinAsGuest, signOut, setName, sendReset, recover, changePassword,
     acceptInvite, createInvite, cancelInvites, removeMember, addMember, allMembers, knownPeople, membersOf, roleIn,
     schedule, run, download, state,
     on: (f) => listeners.add(f), off: (f) => listeners.delete(f),

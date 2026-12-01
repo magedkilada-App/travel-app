@@ -1230,7 +1230,7 @@ function viewSettings() {
     ${c.url ? `<div class="row" style="cursor:default"><div class="grow"><div class="title"><span class="sync-dot ${dot}"></span>${signedIn ? esc(s.name || s.email || 'Guest') : 'Not signed in'}</div>
       <div class="meta">${signedIn ? (s.anon ? 'Joined by invite link (this device only)' : esc(s.email || '')) + ' · ' : ''}${s.status === 'err' ? 'Problem: ' + esc(s.message) : s.status === 'offline' ? 'Offline — will sync when back online' : 'Last synced: ' + esc(last)}</div></div></div>` : ''}
     ${signedIn ? `<button class="row center" data-act="set-name">Change my name</button><button class="row center" data-act="sync-now">Sync now</button>
-        ${s.anon ? '' : '<button class="row center" data-act="setup-link">Set up my other devices…</button>'}
+        ${s.anon ? '' : '<button class="row center" data-act="setup-link">Set up my other devices…</button><button class="row center" data-act="change-password">Change password</button>'}
         <button class="row danger" data-act="sign-out">Sign out on this device</button>`
       : `<button class="row center" data-act="sync-setup">${c.url ? 'Sign in…' : 'Turn on sync…'}</button>`}
   </div>
@@ -1274,7 +1274,7 @@ function signInSheet() {
       <h2 class="section">Your account</h2>
       <div class="group">${fld('Email', inp('email', '', 'type="email" autocomplete="username" autocapitalize="off"'))}${fld('Password', inp('password', '', 'type="password" autocomplete="current-password"'))}
       ${fld('Your name', inp('name', '', 'placeholder="Shown to people you share with" autocomplete="given-name"'))}</div>
-      <div class="toolbar"><button type="button" class="btn" data-signup>First time? Create account</button>${needCfg ? '' : '<button type="button" class="btn" data-edit-cfg>Project settings</button>'}</div>
+      <div class="toolbar"><button type="button" class="btn" data-signup>First time? Create account</button><button type="button" class="btn" data-forgot>Forgot password?</button>${needCfg ? '' : '<button type="button" class="btn" data-edit-cfg>Project settings</button>'}</div>
       <p class="hint" id="sync-msg"></p>`,
     onOpen(form, close) {
       $('[data-edit-cfg]', form)?.addEventListener('click', () => { form.querySelector('.group[hidden]')?.removeAttribute('hidden'); });
@@ -1289,6 +1289,18 @@ function signInSheet() {
           msg.innerHTML = '✅ Project filled in — now type your email and password and tap <b>Sign in</b>.'; $('#sync-msg', form).textContent = '';
           form.elements.email.focus();
         } catch { msg.textContent = '⚠️ That link looks incomplete — send it again.'; }
+      });
+      $('[data-forgot]', form).addEventListener('click', async (e) => {
+        const v = Object.fromEntries(new FormData(form).entries()), msg = $('#sync-msg', form);
+        if (!(v.url || '').trim() && !(v.key || '').trim()) { msg.innerHTML = '⚠️ First paste the setup link at the top, so this browser knows your sync project.'; return; }
+        if (!/\S+@\S+\.\S+/.test(v.email || '')) { msg.textContent = '⚠️ Type your email address first.'; form.elements.email.focus(); return; }
+        if (!saveCfg(v)) return;
+        e.currentTarget.disabled = true;
+        try {
+          await Sync.sendReset(v.email.trim());
+          msg.innerHTML = '📧 If that email has a Trips account, a reset link is on its way (check Junk too). <b>Open it in this same browser</b>: in Mail, right-click the link → Copy Link, then paste it into this browser’s address bar. The link works once and expires after about an hour.';
+        } catch (err) { msg.textContent = '⚠️ ' + (/rate|seconds|too many/i.test(err.message) ? 'Too many emails just now — wait a minute and try again.' : err.message); }
+        e.currentTarget.disabled = false;
       });
       $('[data-signup]', form).addEventListener('click', async () => {
         const v = Object.fromEntries(new FormData(form).entries());
@@ -1319,6 +1331,34 @@ function saveCfg(v) {
   if (/service_role|sb_secret_/.test(key) || /"role":"service_role"/.test((() => { try { return atob(key.split('.')[1]); } catch { return ''; } })())) { toast('That is the SECRET key — use the anon / publishable key instead', 5000); return false; }
   Sync.setCfg({ url, key });
   return true;
+}
+// New password: after a reset link (tokens) or from Settings while signed in (tokens = null)
+function passwordSheet(tokens) {
+  const needCfg = tokens && !Sync.cfg();
+  sheet({
+    title: tokens ? 'Set a new password' : 'Change password',
+    saveLabel: tokens ? 'Save and sign in' : 'Save',
+    body: `${needCfg ? `<div class="hint-card" style="margin-top:0">This browser doesn’t know your sync project yet. Paste the setup link (from <b>Settings → Set up my other devices…</b> on a signed-in device), or open the reset link in the browser where you asked for it.
+        <div class="group" style="margin-top:8px">${fld('Setup link', inp('setupLink', '', 'autocapitalize="off" spellcheck="false" placeholder="Paste the setup link"'))}</div></div>` : ''}
+      <div class="group">${fld('New password', `<input name="pw" type="password" autocomplete="new-password" minlength="8" autofocus style="flex:1"><button type="button" class="copy-btn" data-show aria-label="Show or hide the password">Show</button>`)}</div>
+      <p class="hint">At least 8 characters. Your browser or iCloud Passwords can save it for your other devices.</p><p class="hint" id="pw-msg"></p>`,
+    onOpen(form) {
+      $('[data-show]', form).addEventListener('click', (e) => { const i = form.elements.pw; i.type = i.type === 'password' ? 'text' : 'password'; e.currentTarget.textContent = i.type === 'password' ? 'Show' : 'Hide'; });
+    },
+    async onSave(v, form) {
+      const msg = $('#pw-msg', form);
+      if ((v.pw || '').length < 8) { msg.textContent = '⚠️ Use at least 8 characters.'; return false; }
+      if (needCfg) {
+        const m = /#(setup|join)=([^&\s]+)/.exec((v.setupLink || '').trim());
+        try { const c = JSON.parse(unb64url(m[2])); Sync.setCfg({ url: c.url || c.u, key: c.key || c.k }); } catch { msg.textContent = '⚠️ Paste the setup link first.'; return false; }
+      }
+      try {
+        if (tokens) { await Sync.recover(tokens, v.pw); toast('Password saved — you’re signed in'); }
+        else { await Sync.changePassword(v.pw); toast('Password changed'); }
+        render();
+      } catch (e) { msg.textContent = '⚠️ ' + e.message; return false; }
+    },
+  });
 }
 function nameSheet() {
   sheet({
@@ -1467,6 +1507,7 @@ Object.assign(ACTIONS, {
   },
   'sync-setup': () => signInSheet(),
   'set-name': () => nameSheet(),
+  'change-password': () => passwordSheet(null),
   'sync-now': () => { Sync.run(); toast('Syncing…'); },
   'sign-out': async () => { if (confirm('Sign out on this device? Your trips stay in the cloud; shared trips stay shared.')) { await Sync.signOut(); render(); } },
   'setup-link': () => setupLink(),
