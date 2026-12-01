@@ -117,7 +117,7 @@ const Docs = (() => {
       },
       onDelete: mine || !isPrivate(f) ? async () => {
         await saveDoc({ ...f, deleted: true }); await DB.del('blobs', id);
-        await updateTrip(f.data.tripId, (d) => { for (const s of SEC_KEYS) d[s].forEach((x) => { if (x.fileIds) x.fileIds = x.fileIds.filter((y) => y !== id); }); });
+        if (canEditTrip(f.data.tripId)) await updateTrip(f.data.tripId, (d) => { for (const s of SEC_KEYS) d[s].forEach((x) => { if (x.fileIds) x.fileIds = x.fileIds.filter((y) => y !== id); }); });
         render(); toast('Deleted');
       } : null,
       deleteLabel: isShared(f.data.tripId) && !isPrivate(f) ? 'Delete for everyone' : 'Delete document',

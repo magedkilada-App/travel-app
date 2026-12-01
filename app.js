@@ -1598,6 +1598,7 @@ function exportForClaude(tripId) {
 async function mergeTripPlan(j) {
   const t = getTrip(j.trip?.id) || trips().find((x) => x.data.name.trim().toLowerCase() === String(j.trip?.name || '').trim().toLowerCase());
   if (!t) throw new Error(`The trip “${j.trip?.name || '?'}” isn’t on this device.`);
+  if (!canEditTrip(t.id)) { toast(VIEW_ONLY_MSG, 4000); return; }
   if (!j.data || typeof j.data !== 'object' || !j.base || typeof j.base !== 'object') throw new Error('This trip file is incomplete.');
   const edited = structuredClone(j.data), base = structuredClone(j.base);
   migrateTrip(edited, t.id); migrateTrip(base, t.id);
@@ -1776,6 +1777,7 @@ window.addEventListener('docs-changed', async () => {
   const busy = $('.sheet-bg') || $('.viewer') || document.activeElement?.closest?.('[data-form]') || document.activeElement?.closest?.('.conv');
   if (!busy) render();
 });
+window.addEventListener('view-only-reverted', (e) => toast(`👀 View only — ${e.detail} change${e.detail === 1 ? '' : 's'} on a shared trip could not be saved and ${e.detail === 1 ? 'was' : 'were'} undone`, 5000));
 window.addEventListener('blob-ready', () => { const s = route().sec; if ((s === 'documents' || s === 'health') && !$('.sheet-bg') && !$('.viewer')) render(); });
 Sync.on(() => {
   Countdown.badge();

@@ -172,7 +172,9 @@ const Sync = (() => {
     try {
       changed = await syncMembers(c, u) || changed;
       changed = await pull(c) || changed;
+      state.reverted = 0;
       const pushedTrips = await push(c);
+      if (state.reverted) { changed = true; window.dispatchEvent(new CustomEvent('view-only-reverted', { detail: state.reverted })); }
       if (pushedTrips) changed = await syncMembers(c, u) || changed; // new trips now have their owner row
       await fetchMissingBlobs(c);
       state.last = new Date().toISOString();
@@ -270,9 +272,18 @@ const Sync = (() => {
     for (let i = 0; i < rows.length; i++) {
       const r = await c.from(TABLE).upsert(rows[i], { onConflict: 'id' });
       if (!r.error) ok.push(docs[i]);
+      else if (roleIn(rows[i].trip_id) === 'viewer' && rows[i].visibility !== 'private') await revert(docs[i]);
       else { console.warn('push rejected', rows[i].id, r.error); state.pushProblem = 'Some changes could not be saved: ' + r.error.message; }
     }
     return ok;
+  }
+  // View only on this trip: the server will never take this change, so undo it on this device
+  // (back to the last version from the server, or gone if it never reached the server).
+  async function revert(d) {
+    const cur = await DB.get('docs', d.id); if (!cur) return;
+    if (cur.base) await DB.put('docs', { ...cur, data: cur.base, deleted: false, dirty: false });
+    else { await DB.del('docs', d.id); await DB.del('blobs', d.id); }
+    state.reverted = (state.reverted || 0) + 1;
   }
   async function push(c) {
     state.pushProblem = '';
