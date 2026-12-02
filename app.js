@@ -708,7 +708,11 @@ function tripForm(t) {
       render();
     },
     onDelete: !t ? null : owner
-      ? async () => { await deleteTrip(t.id); location.hash = '#/'; toast('Trip deleted'); }
+      ? async () => {
+        const n = tripFiles(t.id).length;
+        if (n && !confirm(`This trip holds ${n} document${n === 1 ? '' : 's'} (photos or PDFs, such as passports or tickets). They are deleted with it.\n\nDelete them too?`)) return;
+        await deleteTrip(t.id); location.hash = '#/'; toast('Trip deleted');
+      }
       : async () => { try { await Sync.removeMember(t.id, Sync.state.userId); location.hash = '#/'; toast('You left the trip'); } catch (e) { toast(e.message, 4000); } },
     deleteLabel: owner ? (t && isShared(t.id) ? 'Delete trip for everyone' : 'Delete trip') : 'Leave this trip',
   });
@@ -1170,6 +1174,14 @@ function importNote(initialImages) {
       const paintKept = () => {
         const box = $('#imp-kept', form);
         if (!kept.length) { box.innerHTML = ''; return; }
+        // Pictures belong to a trip you already have (a passport for the coming trip), not a new empty
+        // "Imported trip" that is easy to delete as clutter — and its Documents with it.
+        const tg = form.elements.target;
+        if (tg.value === 'new' && !tg.dataset.touched && all.length) {
+          const today = new Date().toISOString().slice(0, 10);
+          const next = [...all].filter((t) => (t.data.end || t.data.start || '') >= today).sort((a, b) => (a.data.start || '').localeCompare(b.data.start || ''))[0];
+          tg.value = (all.find((t) => t.id === settings.lastTrip) || next || all[0]).id;
+        }
         keptURLs.forEach((u) => URL.revokeObjectURL(u)); keptURLs = kept.map((f) => URL.createObjectURL(f));
         const priv = Docs.PRIVATE_TYPES.includes(keepType);
         const shared = keepTouched ? keepShared : !priv;
@@ -1180,6 +1192,7 @@ function importNote(initialImages) {
           <div class="group" style="margin-top:10px"><label class="field"><span class="grow" style="text-align:left">Share with trip members</span><input type="checkbox" class="switch" id="keep-shared" ${shared ? 'checked' : ''}></label></div>
           <p class="hint">${shared ? 'Everyone on the trip can open it, and it is saved on their devices for offline use.' : '🔒 Only you can open it, on your own signed-in devices. It is kept in your private storage — no public links.'}</p>`;
       };
+      form.elements.target.addEventListener('change', (e) => { e.target.dataset.touched = '1'; });
       $('#imp-kept', form).addEventListener('click', (e) => {
         const t = e.target.closest('[data-ktype]'), u = e.target.closest('[data-unkeep]');
         if (t) { keepType = t.dataset.ktype; paintKept(); }

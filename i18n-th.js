@@ -1150,3 +1150,7 @@ Object.assign(window.TH, {
   "Tap the picture to zoom": "แตะรูปเพื่อซูม",
   "Turn your screen brightness up for the scanner · Tap the picture to zoom": "เพิ่มความสว่างหน้าจอเพื่อให้สแกนได้ · แตะรูปเพื่อซูม",
 });
+Object.assign(window.TH, {
+  "This trip holds {0} document{1} (photos or PDFs, such as passports or tickets). They are deleted with it.": "ทริปนี้มีเอกสาร {0} รายการ (รูปหรือ PDF เช่น พาสปอร์ตหรือตั๋ว) ซึ่งจะถูกลบไปด้วย",
+  "Delete them too?": "ลบเอกสารเหล่านี้ด้วยไหม",
+});
