@@ -17,6 +17,8 @@ const Sync = (() => {
     const old = cfg();
     if (c) localStorage.setItem(CFG_KEY, JSON.stringify(c)); else localStorage.removeItem(CFG_KEY);
     if (!old || !c || old.url !== c.url || old.key !== c.key) { unsubscribe(); client = null; }
+    // Another project (a move): read everything from it again, not only what changed since the last sync with the old one
+    if (old && c && old.url !== c.url) { DB.meta('lastPull', null); DB.meta('memberTrips', null); DB.meta('uploadsPending', true); }
   }
   function emit() { listeners.forEach((f) => { try { f(state); } catch {} }); }
   // "Syncing…" shows only when a sync takes longer than a second: the quick background checks
