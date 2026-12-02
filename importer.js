@@ -10,9 +10,10 @@ const Parse = (() => {
   const valid = (y, m, d) => { const t = new Date(y, m - 1, d); return t.getFullYear() === y && t.getMonth() === m - 1 && t.getDate() === d; };
 
   // Year omitted → the next time that date comes round (or within the last 60 days).
-  let ctxYear = null; // set while importing a note that names its year
+  let ctxYear = null, ctxMonth = 0; // set while importing a note that names its year
   function guessYear(m, d, ref = new Date()) {
-    if (ctxYear) return ctxYear;
+    // a New Year trip: "29 Dec 2026 … 2 Jan" means 2 Jan 2027
+    if (ctxYear) return ctxYear + (ctxMonth && ctxMonth - m > 6 ? 1 : ctxMonth && m - ctxMonth > 6 ? -1 : 0);
     const y = ref.getFullYear();
     const cand = new Date(y, m - 1, d);
     return (ref - cand) / 864e5 > 60 ? y + 1 : y;
@@ -179,7 +180,9 @@ const Parse = (() => {
   function note(text) {
     const y = /\b(20\d\d)\b/.exec(text);
     ctxYear = y ? +y[1] : null;
-    try { return noteInner(text); } finally { ctxYear = null; }
+    const near = y && (new RegExp(`\\b${MON_RE}\\b[^\\n]{0,10}$`, 'i').exec(text.slice(0, y.index)) || [])[1], num = y && /^20\d\d-(\d{1,2})-\d/.exec(text.slice(y.index));
+    ctxMonth = near ? monIdx(near) : num ? +num[1] : 0;
+    try { return noteInner(text); } finally { ctxYear = null; ctxMonth = 0; }
   }
   function noteInner(text) {
     const lines = String(text).replace(/\r/g, '').split('\n');
@@ -232,7 +235,7 @@ const Parse = (() => {
     return out;
   }
 
-  return { dates, time, money, venue, booking, bookingType, confCode, guess, section, fromTo, note, iso, HEADING_RE };
+  return { dates, time, money, venue, booking, bookingType, confCode, guess, section, fromTo, note, afterDate, iso, HEADING_RE };
 })();
 
 // Booking text → structured items. Reads blocks of lines (an e-ticket, a hotel confirmation, an insurance
@@ -406,12 +409,14 @@ const Extract = (() => {
     for (let i = 0; i < lines.length; i++) {
       if (used.has(i) || !FOOD_RE.test(lines[i]) || lines[i].length > 90) continue;
       const a = i; let b = i;
-      for (let k = i + 1; k < Math.min(lines.length, i + 4) && lines[k].trim() && !flightCandidates(lines[k]).length && !HOTEL_RE.test(lines[k]) && !FOOD_RE.test(lines[k]); k++) b = k;
+      for (let k = i + 1; k < Math.min(lines.length, i + 4) && lines[k].trim() && !flightCandidates(lines[k]).length && !HOTEL_RE.test(lines[k]) && !FOOD_RE.test(lines[k])
+        && !(Parse.dates(lines[i]).length && Parse.dates(lines[k]).length) && !Parse.afterDate(lines[k].trim()); k++) b = k;   // the next day's plan is not part of this table
       const w = lines.slice(a, b + 1).join('\n');
       const d = Parse.dates(w)[0]?.iso || '';
       if (!d) continue;
+      const more = lines.slice(a + 1, b + 1).map(tidy).filter(Boolean).join(' · ');
       const party = /(?:table for|for|party of)\s*(\d{1,2})\s*(people|persons|guests|pax)?/i.exec(w);
-      items.push({ sec: 'food', data: { title: tidy(lines[i]).slice(0, 80), date: d, time: times(w)[0] || '', place: '', conf: conf(w), link: '', details: party ? `Table for ${party[1]}` : '' } });
+      items.push({ sec: 'food', data: { title: tidy(Parse.afterDate(tidy(lines[i])) || lines[i]).slice(0, 80), date: d, time: times(w)[0] || '', place: '', conf: conf(w), link: '', details: more || (party ? `Table for ${party[1]}` : '') } });
       take(a, b);
     }
 
