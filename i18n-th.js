@@ -1201,3 +1201,8 @@ Object.assign(window.TH, {
   "PDF added — it will be kept in Documents": "เพิ่ม PDF แล้ว — จะเก็บไว้ในเอกสาร",
   "{0} PDFs added — they will be kept in Documents": "เพิ่ม PDF {0} ไฟล์แล้ว — จะเก็บไว้ในเอกสาร",
 });
+Object.assign(window.TH, {
+  "Reading…": "กำลังอ่าน…",
+  "Could not save: {0}": "บันทึกไม่ได้: {0}",
+  "Could not read “{0}”. If it is in iCloud Drive, open it once in the Files app so it downloads to the iPhone, then add it again — or save it to “On My iPhone” first.": "อ่าน “{0}” ไม่ได้ ถ้าอยู่ใน iCloud Drive ให้เปิดในแอปไฟล์หนึ่งครั้งเพื่อดาวน์โหลดลง iPhone แล้วเพิ่มใหม่ — หรือบันทึกไว้ใน “ใน iPhone ของฉัน” ก่อน",
+});

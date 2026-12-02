@@ -54,6 +54,14 @@ const Docs = (() => {
   }
 
   // ------------------------------------------------------------ upload
+  // A file picked on iPhone can lose its contents a little later (iCloud Drive, Mail attachments):
+  // read it straight away into the app's own copy, and say clearly when it cannot be read.
+  async function ownCopy(f) {
+    const b = await f.arrayBuffer();
+    if (!b.byteLength) throw new Error('empty');
+    return new File([b], f.name || 'document', { type: f.type || (/\.pdf$/i.test(f.name || '') ? 'application/pdf' : 'application/octet-stream') });
+  }
+  const readProblem = (f, e) => `Could not read “${f.name || 'the file'}”${e?.message === 'empty' ? ' (it came through empty)' : ''}. If it is in iCloud Drive, open it once in the Files app so it downloads to the iPhone, then add it again — or save it to “On My iPhone” first.`;
   function uploadSheet(tripId, pre = {}, done) {
     let type = pre.docType || 'ticket';
     let shared = !PRIVATE_TYPES.includes(type);
@@ -78,15 +86,20 @@ const Docs = (() => {
             : '🔒 Private: only you can open it, on your own signed-in devices. The file is kept in a private storage bucket — no public links.';
         };
         // Files can be chosen, or copied elsewhere (Files, Mail, Photos: Share → Copy) and pasted here
-        const names = () => { const f = [...form.elements.files.files, ...pasted]; $('#up-names', form).textContent = f.length ? f.map((x) => x.name).join(', ') : 'No file chosen.'; };
-        form.elements.files.addEventListener('change', names);
+        const names = () => { $('#up-names', form).textContent = pasted.length ? pasted.map((x) => x.name).join(', ') : 'No file chosen.'; };
+        form.elements.files.addEventListener('change', async (e) => {
+          const fs = [...e.target.files]; e.target.value = '';
+          $('#up-names', form).textContent = 'Reading…';
+          for (const f of fs) { try { pasted.push(await ownCopy(f)); } catch (err) { toast(readProblem(f, err), 7000); } }
+          names();
+        });
         const keepable = (f) => f && f.size !== 0 && (/^image\/|pdf|pkpass/.test(f.type) || /\.(pdf|pkpass)$/i.test(f.name || ''));
         const named = (f) => f.name && !/^(image|blob)(\.\w+)?$/i.test(f.name) ? f
           : new File([f], `Pasted ${/pdf/.test(f.type) ? 'document' : 'picture'} ${todayISO()}.${/pdf/.test(f.type) ? 'pdf' : (f.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg')}`, { type: f.type });
         const got = (fs) => {
           fs = fs.filter(keepable);
           if (!fs.length) { toast('Nothing to paste — first copy the PDF or picture (in Files, Mail or Photos: Share → Copy)', 5000); return; }
-          pasted.push(...fs.map(named)); names(); toast(fs.length === 1 ? 'Pasted' : `${fs.length} pasted`);
+          (async () => { let n = 0; for (const f of fs) { try { pasted.push(await ownCopy(named(f))); n++; } catch (err) { toast(readProblem(f, err), 7000); } } names(); if (n) toast(n === 1 ? 'Pasted' : `${n} pasted`); })();
         };
         $('[data-paste]', form).addEventListener('paste', (e) => {
           e.preventDefault(); e.stopPropagation();
@@ -114,7 +127,7 @@ const Docs = (() => {
         paintHint();
       },
       async onSave(v, form) {
-        const files = [...form.elements.files.files, ...pasted];
+        const files = [...pasted];
         if (!files.length) { toast('Choose a photo or PDF first'); return false; }
         const ids = await saveFiles(tripId, files, { docType: type, shared: form.elements.shared.checked, title: v.title.trim(), traveller: v.traveller.trim() });
         toast(ids.length === 1 ? 'Document added' : `${ids.length} documents added`);
@@ -450,5 +463,5 @@ const Docs = (() => {
     return `<div class="passes" role="group" aria-label="Tickets and boarding passes">${fs.map((f) => `<button class="pass-chip" data-act="open-file" data-file="${f.id}">${typeOf(f.data.docType)[1]} ${esc(f.data.title || f.data.traveller || typeOf(f.data.docType)[2])}${f.data.title && f.data.traveller ? ' · ' + esc(f.data.traveller) : ''}</button>`).join('')}</div>`;
   }
 
-  return { uploadSheet, openFile, saveFiles, deleteFiles, deleteWarning, passesStrip, TYPES, PRIVATE_TYPES };
+  return { uploadSheet, openFile, saveFiles, ownCopy, readProblem, deleteFiles, deleteWarning, passesStrip, TYPES, PRIVATE_TYPES };
 })();

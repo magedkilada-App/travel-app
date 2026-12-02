@@ -661,7 +661,12 @@ function sheet({ title, body, onSave, saveLabel = 'Save', onDelete, deleteLabel 
   const close = () => { bg.remove(); if (!$('#sheet-root').children.length) document.body.classList.remove('sheet-open'); };
   const vals = () => Object.fromEntries(new FormData(form).entries());
   let saving = false;
-  const doSave = async () => { if (saving) return; saving = true; try { const r = await onSave(vals(), form); if (r !== false) close(); } finally { saving = false; } };
+  const doSave = async () => {
+    if (saving) return; saving = true;
+    try { const r = await onSave(vals(), form); if (r !== false) close(); }
+    catch (e) { console.warn('save', e); if (e?.message !== 'view only') toast('Could not save: ' + (e?.message || e), 6000); }
+    finally { saving = false; }
+  };
   bg.addEventListener('click', async (e) => {
     if (e.target === bg) return close();
     const s = e.target.closest('[data-s]')?.dataset.s;
@@ -1278,8 +1283,11 @@ function importNote(initialImages) {
       };
       // PDFs (an insurance policy, an e-ticket) are kept as they are; pictures get the keep / read choice
       const isPdf = (f) => /pdf/.test(f.type) || /\.pdf$/i.test(f.name || '');
-      const addFiles = (list) => {
-        const pdfs = [...(list || [])].filter(isPdf);
+      const addFiles = async (list) => {
+        const copies = [];
+        for (const f of [...(list || [])].filter((f) => isPdf(f) || /^image\//.test(f.type))) { try { copies.push(await Docs.ownCopy(f)); } catch (err) { toast(Docs.readProblem(f, err), 7000); } }
+        list = copies;
+        const pdfs = list.filter(isPdf);
         if (pdfs.length) { kept.push(...pdfs); paintKept(); toast(pdfs.length === 1 ? 'PDF added — it will be kept in Documents' : `${pdfs.length} PDFs added — they will be kept in Documents`, 3500); }
         askImages(list);
       };
