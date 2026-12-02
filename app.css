@@ -437,3 +437,5 @@ body.view-only [data-act="use-template"], body.view-only [data-act="day-move"] {
 .file-tile.unpickable { opacity: .4; }
 .paste-box { width: 100%; box-sizing: border-box; margin: 8px 0 0; padding: 10px 12px; border: 1.5px dashed var(--sep, #ccc); border-radius: 12px; background: var(--card); color: var(--label); font: inherit; resize: none; caret-color: transparent; }
 input.filled, select.filled, textarea.filled { background: color-mix(in srgb, var(--blue) 12%, transparent); border-radius: 6px; }
+a.pass-chip { text-decoration: none; padding: 10px 12px; }
+a.pass-chip b { color: var(--blue); margin-left: 2px; }

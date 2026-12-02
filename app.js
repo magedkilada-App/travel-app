@@ -569,9 +569,16 @@ function viewTripHome(t) {
     ${claudeBanner(t)}
     ${nextUp(t)}
     ${Docs.passesStrip(t)}
+    ${listsStrip(t)}
     ${canEditTrip(t.id) ? '<div class="group" style="margin-bottom:12px"><button class="row" data-act="import-note"><span class="lead">📝</span><div class="grow"><div class="title"><b>Add a note or booking</b></div><div class="meta">Paste from Apple Notes or an email, or add a photo or PDF</div></div><span class="chev"></span></button></div>' : ''}
     ${groups}
     <p class="hint">Tap – on a tile to tuck away a section you don’t use. It only changes your own view; nothing is deleted.</p>`;
+}
+// The lists in use, within reach at the top of the trip (their tiles are further down the page)
+function listsStrip(t) {
+  const d = t.data, left = (l) => l.filter((x) => !x.done).length;
+  const chips = [['shopping', '🛍', 'Shopping', left(d.shopping), d.shopping.length], ['todo', '✅', 'To-do', left(d.todo), d.todo.length], ['packing', '🧳', 'Packing', left(d.packing), d.packing.length]].filter((c) => c[4]);
+  return chips.length ? `<div class="passes" role="group" aria-label="Lists">${chips.map(([k, i, l, n]) => `<a class="pass-chip" href="#/trip/${t.id}/${k}">${i} <span>${l}</span> <b>${n || '✓'}</b></a>`).join('')}</div>` : '';
 }
 // "Next up": the next dated thing from now, so the trip home is useful at a glance
 function nextUp(t) {
@@ -1089,6 +1096,7 @@ const IMP_SECS = {
   doc: ['🔒', 'Private number', [['text', 'What'], ['number', 'Number']]],
   plan: ['📍', 'Itinerary', [['text', 'Plan'], ['date', 'Day', 'date'], ['time', 'Time', 'time']]],
   packing: ['🧳', 'Packing', [['text', 'Item']]],
+  shopping: ['🛍', 'Shopping', [['text', 'Item'], ['cat', 'Group']]],
   expense: ['💵', 'Expense', [['text', 'What'], ['amount', 'Amount', 'number'], ['currency', 'Currency']]],
 };
 // Screenshots and photos of bookings: the text is read ON THIS DEVICE with Tesseract.js.
@@ -1357,6 +1365,10 @@ function importNote(initialImages) {
             if (x.sec === 'housing') it.type = it.type || 'hotel';
             if (!dup(x.sec, it)) d[x.sec].push(it);
           } else if (x.sec === 'plan') { const it = { id: uid(), text: x.data.text, date: x.data.date || '', time: x.data.time || '', place: '' }; if (!dup('itinerary', it)) d.itinerary.push(it); }
+          else if (x.sec === 'shopping') {
+            const to = /^for\s+(.+)$/i.exec(x.data.cat || '')?.[1] || '', who = /^(me|you|myself)$/i.test(to) ? myName() : to, it = { id: uid(), text: x.data.text.trim(), cat: x.data.cat || '', forWhom: who, where: '', due: '', notes: '', price: '', done: !!x.data.done };
+            if (it.text && !dup('shopping', it)) d.shopping.push(it);
+          }
           else if (x.sec === 'packing') d.packing.push({ id: uid(), text: x.data.text, cat: guessPackCat(x.data.text), done: !!x.data.done });
           else if (x.sec === 'expense') d.expenses.push({ id: uid(), amount: +x.data.amount || 0, currency: x.data.currency || settings.home, cat: Money.guessCat(x.data.text), date: x.data.date || '', text: x.data.text, by: '' });
         }

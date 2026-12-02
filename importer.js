@@ -269,10 +269,41 @@ const Extract = (() => {
     return null;
   }
 
+  // A shopping list inside (or instead of) a trip note: from its heading ("Shopping list", "To buy:") to the
+  // next dated line or other heading. Taken out first, so prices and shop names are not read as expenses or
+  // restaurants. Sub-headings ("For Zara:") become groups.
+  const SHOP_HEAD = /^(?:(?:my|our|\p{L}+['’]s)\s+)?(shopping(?:\s+list)?|to[ -]?buy|things to buy|gifts?(?:\s+(?:list|to buy))|souvenirs(?:\s+(?:list|to buy))?)(?:\s*[-–(].{0,40}|\s+for\s+.{1,30})?\s*:?$/iu;
+  const OTHER_HEAD = /^(flights?|hotels?|bookings?|reservations?|restaurants?|transport(?:ation)?|itinerary|plan|schedule|program(?:me)?|pack(?:ing)?(?: list)?|to ?do(?: list)?|budget|expenses|costs|notes|insurance|documents|contacts|activities)\s*:?$/i;
+  const MARK = /^\s*(?:[☐☑✓✔✗▢□■◦○●]|\[\s?[xX✓]?\s?\]|-\s\[\s?[xX]?\s?\]|[-*•–]|\d+[.)](?=\s))\s*/;
+  const bare = (l) => l.replace(/^\s*#+\s*/, '').replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '').trim();
+  function shopping(text) {
+    const ls = String(text).replace(/\r/g, '').split('\n'), rest = [], items = [];
+    const firstLine = ls.findIndex((l) => l.trim());
+    let on = false, cat = '', numbered = false;
+    const next = (i) => ls.slice(i + 1).find((x) => x.trim()) || '';
+    ls.forEach((raw, i) => {
+      const l = bare(raw), marked = MARK.test(raw), m = !marked && (SHOP_HEAD.exec(l) || (i === firstLine && l.length < 120 && /\bshopping list\b/i.test(l)));
+      // the single word "Shopping" can also be an afternoon's plan: it starts a list only at the top, with a colon, or above bullets
+      if (m && (/\s|:$/.test(l) || i === firstLine || MARK.test(next(i)))) { on = true; cat = ''; numbered = false; return; }
+      if (!on) { rest.push(raw); return; }
+      if (!l) return;
+      const d = !marked && Parse.dates(l)[0];
+      if ((!marked && OTHER_HEAD.test(l)) || (d && d.index < 12)) { on = false; rest.push(raw); return; }
+      if (marked) numbered = true;
+      // a short line right above a bullet or number is a group, with or without a colon
+      if (!marked && (/^\s*#/.test(raw) || /^[^:]{2,40}:$/.test(l) || (l.length <= 40 && !/[.!?]$/.test(l) && MARK.test(next(i))))) { cat = l.replace(/:$/, ''); return; }
+      if (!marked && numbered) { rest.push(raw); return; }   // a remark between or after the items is not something to buy
+      const t = raw.replace(MARK, '').trim();
+      if (t) items.push({ sec: 'shopping', data: { text: t, cat, done: /^\s*(?:-\s)?(?:[☑✓✔■]|\[\s?[xX✓])/.test(raw) } });
+    });
+    return { items, rest: rest.join('\n') };
+  }
+
   function run(text) {
-    const lines = String(text).replace(/\r/g, '').split('\n');
+    const shop = shopping(text);
+    const lines = shop.rest.split('\n');
     const used = new Set();
-    const items = [];
+    const items = [...shop.items];
     const take = (a, b) => { for (let k = a; k <= b; k++) used.add(k); };
     const win = (i, n) => { const end = Math.min(lines.length - 1, i + n); return { a: i, b: end, text: lines.slice(i, end + 1).join('\n') }; };
     // a labelled reference above this line (shared by every flight on one e-ticket)
