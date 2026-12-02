@@ -71,7 +71,7 @@ const Sync = (() => {
     for (const d of await DB.all('docs')) {
       if (d.kind !== 'file' || d.deleted || (d.user_id && d.user_id !== state.userId)) continue;
       const b = await DB.get('blobs', d.id);
-      if (b?.uploaded) await DB.put('blobs', { ...b, uploaded: false });
+      if (b?.uploaded && b.blob?.size) await DB.put('blobs', { ...b, uploaded: false });
     }
     await DB.meta('uploadsPending', true);
     await DB.meta('lastPull', null);
@@ -264,7 +264,10 @@ const Sync = (() => {
       const data = Merge.merge3(l.base || {}, l.data, r.data, l.updated_at >= r.updated_at);
       next = { ...l, data, base: r.data, updated_at: Math.max(l.updated_at, r.updated_at) + 1, dirty: true };
     }
-    if (r.deleted && r.kind === 'file') await DB.del('blobs', r.id);
+    if (r.kind === 'file' && r.deleted) {
+      if (next ? next.deleted : true) await DB.del('blobs', r.id);
+      else { const b = await DB.get('blobs', r.id); if (b) await DB.put('blobs', { ...b, uploaded: false }); }   // our edit won over a deletion elsewhere: the cloud copy is gone, send ours again
+    }
     if (!next) return false;
     delete next.synced_at;
     await DB.put('docs', next);
@@ -328,7 +331,7 @@ const Sync = (() => {
     const docs = (await DB.all('docs')).filter((d) => d.dirty);
     // file contents still to upload (an upload that failed, or was cut off when the app went to the background)
     const retryUploads = await DB.meta('uploadsPending');
-    if (!docs.length && !retryUploads) return false;
+    if (!docs.length && !retryUploads && !(await DB.meta('removalsPending'))?.length) return false;
     const done = [];
     // Trips first (a new trip creates its membership), then other rows, then file
     // contents: storage access is checked against the file's row, so the row goes first.
@@ -339,22 +342,45 @@ const Sync = (() => {
     const fileDocs = (await DB.all('docs')).filter((x) => x.kind === 'file' && !synced.has(x.id) && (x.deleted ? done.some((y) => y.id === x.id) : true));
     await DB.meta('uploadsPending', true);   // cleared only once every upload below has gone through
     let uploadFailed = false;
+    // Deleted files leave the cloud storage too; a removal that fails is tried again on later syncs
+    const removals = new Set(await DB.meta('removalsPending') || []);
+    for (const d of fileDocs) if (d.deleted) removals.add(`${d.data.tripId}/${d.id}`);
+    for (const path of removals) {
+      const { error } = await c.storage.from(BUCKET).remove([path]).catch((e) => ({ error: e }));
+      if (!error) removals.delete(path);
+    }
+    await DB.meta('removalsPending', [...removals]);
+    const now = Date.now();
     for (const d of fileDocs) {
       const path = `${d.data.tripId}/${d.id}`;
-      if (d.deleted) { await c.storage.from(BUCKET).remove([path]); continue; }
+      if (d.deleted) continue;
       const b = await DB.get('blobs', d.id);
+      if (b?.refused) { state.pushProblem = `“${d.data.title || d.data.name}” could not be uploaded: ${b.refused}`; continue; }
+      if (b?.retryAt > now) { uploadFailed = true; continue; }     // failed recently: wait before sending it again
       if (b?.unreadable) { state.pushProblem = `The picture “${d.data.title || d.data.name}” was lost on this device before it could be uploaded — please delete it and add it again.`; continue; }
       if (b && !b.uploaded) {
         // the stored picture must still have its bytes (see DB.ownBytes); one that lost them cannot be sent
         let body = null; try { body = b.blob && b.blob.size ? await DB.ownBytes(b.blob) : null; } catch {}
         if (!body || !body.size) {
+          // maybe it reached the cloud before this device lost it: then fetch that copy instead
+          await DB.del('blobs', d.id);
+          if (await download(d.id, c).catch(() => null)) continue;
           await DB.put('blobs', { ...b, unreadable: true });
           state.pushProblem = `The picture “${d.data.title || d.data.name}” was lost on this device before it could be uploaded — please delete it and add it again.`;
           continue;
         }
         const { error } = await c.storage.from(BUCKET).upload(path, body, { upsert: true, contentType: d.data.type || 'application/octet-stream' });
-        if (error) { state.pushProblem = 'A file could not be uploaded: ' + error.message; uploadFailed = true; continue; }
-        await DB.put('blobs', { ...b, uploaded: true });
+        if (error) {
+          state.pushProblem = 'A file could not be uploaded: ' + error.message;
+          const code = Number(error.statusCode || error.status || 0);
+          // too big, or not allowed: sending it again will not help
+          if (code === 413 || code === 403 || /too large|exceeded the maximum|row-level security|not authorized/i.test(error.message || '')) await DB.put('blobs', { ...b, refused: error.message });
+          else { const tries = (b.tries || 0) + 1; await DB.put('blobs', { ...b, tries, retryAt: now + Math.min(6 * 3600e3, 60e3 * 2 ** tries) }); uploadFailed = true; }
+          continue;
+        }
+        // deleted while it was uploading: leave it gone
+        if ((await DB.get('docs', d.id))?.deleted || !(await DB.get('blobs', d.id))) continue;
+        await DB.put('blobs', { ...b, uploaded: true, tries: 0, retryAt: 0 });
       }
     }
     await DB.meta('uploadsPending', uploadFailed);
@@ -368,7 +394,8 @@ const Sync = (() => {
   async function fetchMissingBlobs(c) {
     const files = (await DB.all('docs')).filter((d) => d.kind === 'file' && !d.deleted);
     for (const f of files) {
-      if (await DB.get('blobs', f.id)) continue;
+      const have = await DB.get('blobs', f.id);
+      if (have && (have.blob?.size || !have.uploaded)) continue;   // an emptied copy of an uploaded file is fetched again
       if ((f.data.size || 0) > 30 * 1024 * 1024) continue; // very large: fetched when opened
       await download(f.id, c).catch(() => {});
     }
@@ -378,6 +405,7 @@ const Sync = (() => {
     const f = await DB.get('docs', id); if (!f) return null;
     const { data, error } = await c.storage.from(BUCKET).download(`${f.data.tripId}/${id}`);
     if (error) throw error;
+    if (!data?.size) throw new Error('empty download');   // never replace a picture with nothing
     const rec = { id, blob: data, uploaded: true };
     await DB.put('blobs', rec);
     window.dispatchEvent(new CustomEvent('blob-ready', { detail: id }));

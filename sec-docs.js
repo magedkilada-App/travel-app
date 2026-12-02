@@ -91,16 +91,19 @@ const Docs = (() => {
   // ------------------------------------------------------------ deleting
   // Plans change and documents expire. Deleting removes the file on every device at their next sync
   // and from the cloud storage, and unlinks it from bookings and the checklist that pointed at it.
-  const canDelete = (f) => isMineDoc(f) || (!isPrivate(f) && canEditTrip(f.data.tripId));
+  const canDelete = (f) => canEditTrip(f.data.tripId) ? (isMineDoc(f) || !isPrivate(f)) : (isMineDoc(f) && isPrivate(f));
   async function deleteFiles(ids) {
     const fs = ids.map((id) => store.docs.get(id)).filter((f) => f && !f.deleted && canDelete(f));
-    for (const f of fs) { await saveDoc({ ...f, deleted: true }); await DB.del('blobs', f.id); }
-    const gone = new Set(fs.map((f) => f.id));
-    for (const tripId of new Set(fs.map((f) => f.data.tripId))) {
-      if (canEditTrip(tripId)) await updateTrip(tripId, (d) => { for (const s of SEC_KEYS) d[s].forEach((x) => { if (x.fileIds) x.fileIds = x.fileIds.filter((y) => !gone.has(y)); }); });
-      for (const c of checks(tripId)) if (gone.has(c.data.fileId) && isMineDoc(c)) await updateItem(c.id, (d) => { d.fileId = ''; });
+    const gone = new Set();
+    for (const f of fs) { try { await saveDoc({ ...f, deleted: true }); await DB.del('blobs', f.id); gone.add(f.id); } catch (e) { console.warn('delete', f.id, e); } }
+    for (const tripId of new Set(fs.filter((f) => gone.has(f.id)).map((f) => f.data.tripId))) {
+      const edit = canEditTrip(tripId);
+      if (edit) await updateTrip(tripId, (d) => { for (const s of SEC_KEYS) d[s].forEach((x) => { if (x.fileIds) x.fileIds = x.fileIds.filter((y) => !gone.has(y)); }); });
+      // checklist and health entries that pointed at it
+      for (const c of [...store.docs.values()].filter((x) => x.kind === 'item' && !x.deleted && x.data.tripId === tripId && gone.has(x.data.fileId)))
+        if (isMineDoc(c) || (edit && !isPrivate(c))) await updateItem(c.id, (d) => { d.fileId = ''; }).catch(() => {});
     }
-    return fs.length;
+    return gone.size;
   }
   const deleteWarning = (fs) => {
     const shared = fs.filter((f) => !isPrivate(f) && isShared(f.data.tripId)).length;
@@ -260,11 +263,13 @@ const Docs = (() => {
   }
 
   // Select mode: tap several documents, then delete them together
-  let picking = null;   // { trip, ids: Set }
+  let picking = null;   // { trip, hash, ids: Set }
+  window.addEventListener('hashchange', () => { picking = null; });
   VIEWS.documents = (t) => {
     const files = tripFiles(t.id);
     const expired = files.filter((f) => expiredOn(f) && canDelete(f));
     if (picking && (picking.trip !== t.id || picking.hash !== location.hash)) picking = null;
+    if (picking) for (const id of picking.ids) if (!files.some((f) => f.id === id)) picking.ids.delete(id);
     const groups = TYPES.map(([k, i, l]) => [k, i, l, files.filter((f) => (f.data.docType || 'other') === k)]).filter((g) => g[3].length);
     return `${checklistHTML(t)}
       <h2 class="section">Files</h2>

@@ -797,7 +797,9 @@ function itemForm(tripId, sec, item, prefill, draft) {
       await updateTrip(tripId, (d) => { d[sec] = d[sec].filter((y) => y.id !== item.id); });
       // a booking that is cancelled usually takes its ticket / voucher with it — but a file may also be
       // attached to another booking, so only the ones nothing else uses are offered
-      const others = new Set((getTrip(tripId)?.data ? SEC_KEYS.flatMap((k) => getTrip(tripId).data[k].flatMap((y) => y.fileIds || [])) : []));
+      const td = getTrip(tripId)?.data;
+      const others = new Set([...(td ? SEC_KEYS.flatMap((k) => td[k].flatMap((y) => y.fileIds || [])) : []), td?.cover?.fileId,
+        ...[...store.docs.values()].filter((x) => x.kind === 'item' && !x.deleted && x.data.tripId === tripId && x.data.fileId).map((x) => x.data.fileId)]);
       const files = (item.fileIds || []).map((id) => store.docs.get(id)).filter((f) => f && !f.deleted && !others.has(f.id) && (isMineDoc(f) || !isPrivate(f)));
       if (files.length && confirm(`Also delete the ${files.length === 1 ? 'document' : files.length + ' documents'} attached to it?\n\n${files.map((f) => '• ' + (f.data.title || f.data.name)).join('\n')}\n\nCancel = keep ${files.length === 1 ? 'it' : 'them'} in Documents.`)) await Docs.deleteFiles(files.map((f) => f.id));
       render();
@@ -1149,6 +1151,9 @@ function importNote(initialImages) {
     shared: keepTouched ? keepShared : !Docs.PRIVATE_TYPES.includes(keepType) });
   const paint = (form) => {
     const p = $('#imp-prev', form);
+    // bookings were found in the text after all: undo the automatic choice of trip made for pictures alone
+    const tg = form.elements.target;
+    if (res?.items?.length && tg?.dataset.auto && !tg.dataset.touched) { tg.value = route().view === 'trip' && route().id ? route().id : 'new'; delete tg.dataset.auto; }
     if (!res) { p.innerHTML = '<div class="preview-box"><span class="muted">Paste a note or booking emails to see what I find.</span></div>'; return; }
     const order = Object.keys(IMP_SECS);
     const its = res.items.map((x, i) => ({ x, i })).sort((a, b) => order.indexOf(a.x.sec) - order.indexOf(b.x.sec));
@@ -1185,10 +1190,12 @@ function importNote(initialImages) {
         // Pictures belong to a trip you already have (a passport for the coming trip), not a new empty
         // "Imported trip" that is easy to delete as clutter — and its Documents with it.
         const tg = form.elements.target;
-        if (tg.value === 'new' && !tg.dataset.touched && all.length) {
-          const today = new Date().toISOString().slice(0, 10);
-          const next = [...all].filter((t) => (t.data.end || t.data.start || '') >= today).sort((a, b) => (a.data.start || '').localeCompare(b.data.start || ''))[0];
-          tg.value = (all.find((t) => t.id === settings.lastTrip) || next || all[0]).id;
+        if (tg.value === 'new' && !tg.dataset.touched && all.length && !form.elements.text.value.trim()) {
+          const today = todayISO();
+          const ahead = (t) => (t.data.end || t.data.start || '') >= today;
+          const next = [...all].filter(ahead).sort((a, b) => (a.data.start || '').localeCompare(b.data.start || ''))[0];
+          const last = all.find((t) => t.id === settings.lastTrip && ahead(t));
+          tg.value = (last || next || all[0]).id; tg.dataset.auto = '1';
         }
         keptURLs.forEach((u) => URL.revokeObjectURL(u)); keptURLs = kept.map((f) => URL.createObjectURL(f));
         const priv = Docs.PRIVATE_TYPES.includes(keepType);

@@ -88,7 +88,7 @@ function fakeClient(uid) {
       return { data: inv.trip_id, error: null };
     },
     channel: () => ({ on() { return this; }, subscribe() { return this; } }), removeChannel() {},
-    storage: { from: () => ({ upload: async (p, b) => { if (server.failUploads) { server.failUploads--; return { error: { message: 'network connection was lost' } }; } server.blobs.set(p, b); return { error: null }; }, remove: async () => ({}), download: async (p) => ({ data: server.blobs.get(p), error: null }) }) },
+    storage: { from: () => ({ upload: async (p, b) => { if (server.failUploads) { server.failUploads--; return { error: { message: 'network connection was lost' } }; } server.blobs.set(p, b); return { error: null }; }, remove: async (ps) => { if (server.failRemoves) { server.failRemoves--; return { error: { message: 'network connection was lost' } }; } ps.forEach((p) => server.blobs.delete(p)); return { error: null }; }, download: async (p) => ({ data: server.blobs.get(p), error: null }) }) },
   };
 }
 function device(name, uid) {
@@ -110,7 +110,7 @@ function device(name, uid) {
   vm.createContext(ctx);
   for (const f of ['merge.js', 'sync.js']) vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8').replace(/^const (\w+) =/m, 'globalThis.$1 ='), ctx);
   const save = async (doc) => { const cur = stores.docs.get(doc.id); doc.base = cur?.base; doc.updated_at = Math.max(Date.now(), (cur?.updated_at || 0) + 1); doc.dirty = true; await DB.put('docs', doc); };
-  return { name, ctx, S: ctx.Sync, stores, save, sync: () => ctx.Sync.run(), get: (id) => structuredClone(stores.docs.get(id)) };
+  return { name, ctx, S: ctx.Sync, stores, save, sync: async () => { while (ctx.Sync.state.status === 'busy') await new Promise((r) => setImmediate(r)); return ctx.Sync.run(); }, get: (id) => structuredClone(stores.docs.get(id)) };
 }
 const assert = (c, m) => { if (!c) { console.error('FAIL:', m); process.exitCode = 1; } else console.log('ok  -', m); };
 const edit = async (dev, id, fn) => { const d = dev.get(id); fn(d.data); await dev.save(d); };
@@ -181,6 +181,9 @@ const edit = async (dev, id, fn) => { const d = dev.get(id); fn(d.data); await d
   server.failUploads = 1; await A.sync();
   assert(server.docs.get('f9') && !server.blobs.has('t1/f9'), 'file row synced but its upload failed');
   await A.sync();
+  assert(!server.blobs.has('t1/f9'), 'a failed upload waits before it is sent again (no resending every sync)');
+  A.stores.blobs.get('f9').retryAt = 0;   // … the wait is over
+  await A.sync();
   assert(await server.blobs.get('t1/f9')?.text() === 'BYTES' && A.stores.blobs.get('f9').uploaded, 'the failed upload is retried on the next sync with nothing else to sync');
   // A picture whose bytes were lost on the device (iPhone) is not sent empty: it is flagged and the person is told
   await A.save({ id: 'f10', kind: 'file', deleted: false, visibility: 'private', data: { tripId: 't1', name: 'IMG_5986.jpg', type: 'image/jpeg', size: 5, docType: 'passport' } });
@@ -193,4 +196,25 @@ const edit = async (dev, id, fn) => { const d = dev.get(id); fn(d.data); await d
   const ad = A.get('t1'); ad.deleted = true; await A.save(ad); await A.sync(); await A2.sync();
   assert(A2.get('t1').deleted === true, 'trip deleted by the owner is deleted on the other device');
   assert(![A, A2].some((d) => [...d.stores.docs.values()].some((x) => x.dirty)), 'nothing left unsynced');
+
+  // A deleted file leaves the cloud storage; a removal that fails is tried again later
+  server.blobs.set('t1/f9', new Blob(['BYTES'])); 
+  const f9 = A.get('f9'); f9.deleted = true; await A.save(f9);
+  server.failRemoves = 1; await A.sync();
+  assert(server.blobs.has('t1/f9') && server.docs.get('f9').deleted, 'deletion synced but removing the file from storage failed');
+  await A.sync();
+  assert(!server.blobs.has('t1/f9'), 'the removal is tried again and the file leaves cloud storage');
+
+  // Deleted on one device while another edits its details: the edit wins, and the picture survives
+  await A.save({ id: 'f8', kind: 'file', deleted: false, visibility: 'trip', data: { tripId: 't1', name: 'ticket.jpg', type: 'image/jpeg', size: 6, docType: 'ticket' } });
+  await A.ctx.DB.put('blobs', { id: 'f8', blob: new Blob(['TICKET'], { type: 'image/jpeg' }), uploaded: false });
+  await A.sync(); await A2.sync();
+  assert(A2.stores.blobs.get('f8')?.blob?.size === 6, 'the other device has the picture');
+  const del = A.get('f8'); del.deleted = true; await A.save(del); await A.sync();
+  assert(!server.blobs.has('t1/f8'), 'deleted on the first device');
+  await new Promise((r) => setTimeout(r, 5));
+  const ed = A2.get('f8'); ed.data.title = 'Return ticket'; await A2.save(ed);   // edited later, before it heard of the deletion
+  await A2.sync(); await A2.sync();
+  assert(!A2.get('f8').deleted && A2.stores.blobs.get('f8')?.blob?.size === 6, 'the later edit wins and keeps its picture');
+  assert(server.blobs.get('t1/f8')?.size === 6, 'and the picture is sent to the cloud again');
 })();
