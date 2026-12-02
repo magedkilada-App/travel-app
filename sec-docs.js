@@ -245,7 +245,7 @@ const Docs = (() => {
     return `${checklistHTML(t)}
       <h2 class="section">Files</h2>
       <div class="toolbar"><button class="btn primary" data-act="doc-upload" data-id="${t.id}">＋ Add photo or PDF</button></div>
-      ${groups.length ? groups.map(([k, i, l, fs]) => `<div class="sub" style="margin:12px 4px 6px">${i} ${esc(l)}</div><div class="files">${fs.map((f) => `<button class="file-tile" data-act="open-file" data-file="${f.id}"><div class="th" data-thumb="${f.id}">${/pdf/.test(f.data.type) ? '📄' : /image/.test(f.data.type) ? '' : '📎'}</div><div class="fn">${isPrivate(f) ? '🔒 ' : ''}${esc(f.data.title || f.data.name)}${f.data.traveller ? ' · ' + esc(f.data.traveller) : ''}</div></button>`).join('')}</div>`).join('')
+      ${groups.length ? groups.map(([k, i, l, fs]) => `<div class="sub" style="margin:12px 4px 6px">${i} ${esc(l)}</div><div class="files">${fs.map((f) => `<button class="file-tile" data-act="open-file" data-file="${f.id}"><div class="th" data-thumb="${f.id}"${urlCache.has(f.id) ? ` style="background-image:url(${urlCache.get(f.id)})"` : ''}>${/pdf/.test(f.data.type) ? '📄' : /image/.test(f.data.type) ? '' : '📎'}</div><div class="fn">${isPrivate(f) ? '🔒 ' : ''}${esc(f.data.title || f.data.name)}${f.data.traveller ? ' · ' + esc(f.data.traveller) : ''}</div></button>`).join('')}</div>`).join('')
         : '<div class="empty small">Tickets, boarding passes, bookings, visas, passport scans — snap a photo or add a PDF. They are kept on each device for offline use.</div>'}
       <div class="preview-box" style="margin-top:16px;font-size:14px"><b>What is protected</b><ul>
         <li>🔒 Private documents (passport, ID, visa and health by default) can only be opened by the person who added them — the database and the private file bucket check this on every request. There are no public links.</li>
@@ -253,11 +253,13 @@ const Docs = (() => {
         <li>Files are kept unencrypted on each device that has them and in your Supabase project, protected by your sign-in. Anyone who can unlock a device with the app — or who has your Supabase dashboard login — can see what is on it.</li>
         <li>“Share” in the viewer sends a copy outside the app; the app cannot take that copy back.</li></ul></div>`;
   };
+  // A picture already shown is drawn straight into the page (above), so a redraw — after every sync —
+  // does not blank the thumbnails while they are read back from the device. Only new ones are read here.
   AFTER.documents = AFTER.health = (t) => {
-    tripFiles(t.id).filter((f) => /image/.test(f.data.type)).forEach(async (f) => {
-      const el = $(`[data-thumb="${f.id}"]`); if (!el) return;
+    tripFiles(t.id).filter((f) => /image/.test(f.data.type) && !urlCache.has(f.id)).forEach(async (f) => {
       const b = await DB.get('blobs', f.id);
-      if (b) el.style.backgroundImage = `url(${blobURL(f.id, b.blob)})`; else el.textContent = '☁️';
+      const el = $(`[data-thumb="${f.id}"]`); if (!el) return;
+      if (b?.blob?.size) el.style.backgroundImage = `url(${blobURL(f.id, b.blob)})`; else el.textContent = '☁️';
     });
   };
 
