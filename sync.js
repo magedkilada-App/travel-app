@@ -237,7 +237,7 @@ const Sync = (() => {
     }
   }
   async function pullTrip(c, tripId) {
-    const { data, error } = await c.from(TABLE).select('id,kind,data,updated_at,deleted,synced_at,visibility,user_id').eq('trip_id', tripId);
+    const { data, error } = await c.from(TABLE).select('id,kind,data,updated_at,deleted,synced_at,visibility,user_id,for_user').eq('trip_id', tripId);
     if (error) throw error;
     let changed = false;
     for (const r of data) changed = await mergeRow(r) || changed;
@@ -258,7 +258,7 @@ const Sync = (() => {
     let next;
     if (!l) next = { ...r, dirty: false, base: r.data };
     else if (!l.dirty) {
-      if (Merge.eq(l.data, r.data) && !!l.deleted === !!r.deleted) next = null;
+      if (Merge.eq(l.data, r.data) && !!l.deleted === !!r.deleted && (l.for_user || null) === (r.for_user || null)) next = null;
       else next = { ...r, dirty: false, base: r.data };
     } else if (l.deleted || r.deleted) {
       next = l.updated_at >= r.updated_at ? { ...l, base: r.data } : { ...r, dirty: false, base: r.data };
@@ -281,7 +281,7 @@ const Sync = (() => {
     let changed = false, cursor = since, from = 0;
     const PAGE = 500;
     for (;;) {
-      let q = c.from(TABLE).select('id,kind,data,updated_at,deleted,synced_at,visibility,user_id').order('synced_at', { ascending: true }).range(from, from + PAGE - 1);
+      let q = c.from(TABLE).select('id,kind,data,updated_at,deleted,synced_at,visibility,user_id,for_user').order('synced_at', { ascending: true }).range(from, from + PAGE - 1);
       // 10 s overlap so a row committed a moment late is never skipped; re-reading is harmless.
       if (since) q = q.gte('synced_at', new Date(Date.parse(since) - 10000).toISOString());
       const { data, error } = await q;
@@ -304,7 +304,7 @@ const Sync = (() => {
   }
   async function upsertRows(c, docs) {
     if (!docs.length) return [];
-    const rows = docs.map((d) => ({ id: d.id, kind: d.kind, trip_id: tripOf(d), data: d.data, updated_at: d.updated_at, deleted: !!d.deleted, visibility: d.visibility === 'private' ? 'private' : 'trip' }));
+    const rows = docs.map((d) => ({ id: d.id, kind: d.kind, trip_id: tripOf(d), data: d.data, updated_at: d.updated_at, deleted: !!d.deleted, visibility: d.visibility === 'private' ? 'private' : 'trip', for_user: d.visibility === 'private' ? (d.for_user || null) : null }));
     const { error } = await c.from(TABLE).upsert(rows, { onConflict: 'id' });
     if (!error) return docs;
     // One bad row must not block the rest: retry one by one.

@@ -1180,3 +1180,11 @@ Object.assign(window.TH, {
   "Cancel = keep it in Documents.": "ยกเลิก = เก็บไว้ในเอกสาร",
   "Cancel = keep them in Documents.": "ยกเลิก = เก็บไว้ในเอกสาร",
 });
+Object.assign(window.TH, {
+  "🔒 You and {0}": "🔒 คุณและ {0}",
+  "🔒 Yours · added by {0}": "🔒 ของคุณ · เพิ่มโดย {0}",
+  "🔒 Private: only you and {0} can open it — it is filed under their name. Only you can change or delete it.": "🔒 ส่วนตัว: เปิดได้เฉพาะคุณและ {0} เพราะเป็นเอกสารของเขา มีแค่คุณที่แก้ไขหรือลบได้",
+  "🔒 Private: only you can open it. If it belongs to someone on the trip, put their name under Traveller and they can open it too.": "🔒 ส่วนตัว: เปิดได้เฉพาะคุณ ถ้าเป็นเอกสารของคนในทริป ใส่ชื่อเขาในช่องผู้เดินทาง แล้วเขาจะเปิดได้ด้วย",
+  "Only {0} can change this": "มีแค่ {0} ที่แก้ไขได้",
+  "🔒 Private documents (passport, ID, visa and health by default) can only be opened by the person who added them — and, when one is filed under another trip member's name (Traveller, or their name in the title), by that person too. The database and the private file bucket check this on every request. There are no public links. Only the person who added it can change or delete it.": "🔒 เอกสารส่วนตัว (พาสปอร์ต บัตรประชาชน วีซ่า และข้อมูลสุขภาพ) เปิดได้เฉพาะคนที่เพิ่ม — และถ้าเป็นเอกสารของสมาชิกคนอื่นในทริป (ชื่ออยู่ในช่องผู้เดินทางหรือในชื่อเอกสาร) คนนั้นก็เปิดได้ด้วย ฐานข้อมูลและที่เก็บไฟล์ส่วนตัวตรวจสอบทุกครั้ง ไม่มีลิงก์สาธารณะ มีแค่คนที่เพิ่มที่แก้ไขหรือลบได้",
+});

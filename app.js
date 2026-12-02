@@ -130,6 +130,32 @@ const tripItems = (tripId, section) => [...store.docs.values()].filter((d) => d.
 const getTrip = (id) => { const d = store.docs.get(id); return d && d.kind === 'trip' && !d.deleted ? d : null; };
 const isMineDoc = (d) => !d.user_id || d.user_id === Sync.state.userId;
 const isPrivate = (d) => d.visibility === 'private';
+// A private document can belong to someone else on the trip ("Zara's passport", added by Maged): that
+// person may open it too — the database enforces it (supabase/add-for-person.sql). Who it is for comes
+// from its Traveller field, or failing that from a member's name standing alone in its title.
+// Only documents and health & insurance entries; only whoever added it can change or delete it.
+const forKind = (d) => d.kind === 'file' || (d.kind === 'item' && d.data?.section === 'health');
+function forUserOf(d) {
+  if (!Sync.state.userId || !forKind(d) || !isPrivate(d) || !isMineDoc(d) || !d.data?.tripId) return null;
+  const others = tripMembers(d.data.tripId).filter((m) => m.user_id !== Sync.state.userId);
+  if (!others.length) return null;
+  const same = (a, b) => { const x = String(a || '').trim().toLowerCase(), y = String(b || '').trim().toLowerCase(); if (!x || !y) return false;
+    if (x === y) return true; const tx = travellerOf(d.data.tripId, x), ty = travellerOf(d.data.tripId, y); return !!tx && tx === ty; };
+  const names = (m) => { const t = travellerOf(d.data.tripId, memberName(m)); return [memberName(m), t?.name, t?.full].filter(Boolean); };
+  if (d.data.traveller) return others.find((m) => names(m).some((n) => same(n, d.data.traveller)))?.user_id || null;
+  const title = ` ${String(d.data.title || d.data.name || d.data.insurer || '').toLowerCase()} `;
+  const hit = others.filter((m) => names(m).some((n) => new RegExp(`[^\\p{L}\\p{M}]${n.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:'s|’s)?[^\\p{L}\\p{M}]`, 'u').test(title)));
+  return hit.length === 1 ? hit[0].user_id : null;
+}
+const forMe = (d) => !!d.for_user && d.for_user === Sync.state.userId;
+// Keep every private document of mine pointed at the right person (members join later, names get fixed)
+async function linkForPeople() {
+  for (const d of [...store.docs.values()]) {
+    if (d.deleted || !forKind(d) || !isPrivate(d) || !isMineDoc(d)) continue;
+    const want = forUserOf(d);
+    if ((d.for_user || null) !== want) await saveDoc({ ...d, for_user: want }, true);
+  }
+}
 
 // One-way upgrades of a trip's data; every old item ends up somewhere, ids kept.
 function migrateTrip(d, tripId) {
@@ -245,6 +271,7 @@ async function saveDoc(doc, quiet) {
   if (doc.kind === 'trip' && Sync.state.userId && doc.data?.lastBy !== Sync.state.userId) doc.data = { ...doc.data, lastBy: Sync.state.userId };
   const cur = await DB.get('docs', doc.id);   // the sync base lives in IndexedDB; never overwrite it with a stale copy
   if (cur) { doc.base = cur.base; if (cur.user_id && !doc.user_id) doc.user_id = cur.user_id; }
+  if (forKind(doc) && isMineDoc(doc)) doc.for_user = forUserOf(doc);
   store.docs.set(doc.id, doc);
   await DB.put('docs', doc);
   Sync.schedule();
@@ -1963,6 +1990,7 @@ document.addEventListener('change', (e) => {
 window.addEventListener('hashchange', render);
 window.addEventListener('docs-changed', async () => {
   await loadAll();
+  await linkForPeople().catch((e) => console.warn('link', e));
   const busy = $('.sheet-bg') || $('.viewer') || document.activeElement?.closest?.('[data-form]') || document.activeElement?.closest?.('.conv');
   if (!busy) render();
 });

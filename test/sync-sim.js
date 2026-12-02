@@ -7,7 +7,7 @@ const server = { docs: new Map(), members: [], invites: new Map(), clock: 0, blo
 const now = () => new Date(Date.UTC(2030, 0, 1) + ++server.clock * 20000).toISOString();
 const isMember = (uid, t) => server.members.some((m) => m.trip_id === t && m.user_id === uid);
 const isOwner = (uid, t) => server.members.some((m) => m.trip_id === t && m.user_id === uid && m.role === 'owner');
-const canSee = (uid, r) => (r.trip_id == null && r.user_id === uid) || (isMember(uid, r.trip_id) && (r.visibility !== 'private' || r.user_id === uid));
+const canSee = (uid, r) => (r.trip_id == null && r.user_id === uid) || (isMember(uid, r.trip_id) && (r.visibility !== 'private' || r.user_id === uid || r.for_user === uid));
 
 function fakeClient(uid) {
   const table = (name) => {
@@ -27,7 +27,8 @@ function fakeClient(uid) {
             if (!canSee(uid, old)) return { error: { message: 'RLS' } };
             if (old.kind === 'trip' && r.deleted && !old.deleted && !isOwner(uid, old.id)) return { error: { message: 'Only the trip owner can delete a trip' } };
             if (r.visibility !== old.visibility && old.user_id !== uid) return { error: { message: 'Only the person who added this can change who sees it' } };
-            server.docs.set(r.id, { ...old, data: r.data, updated_at: r.updated_at, deleted: r.deleted, visibility: r.visibility, synced_at: now() });
+            if (old.visibility === 'private' && old.user_id !== uid) return { error: { message: 'RLS: private rows are written only by their creator' } };
+            server.docs.set(r.id, { ...old, data: r.data, updated_at: r.updated_at, deleted: r.deleted, visibility: r.visibility, for_user: r.visibility === 'private' ? (r.for_user ?? null) : null, synced_at: now() });
           } else {
             const row = { ...r, user_id: uid, trip_id: r.kind === 'trip' ? r.id : r.trip_id, synced_at: now() };
             const ok = (row.kind === 'template' && row.trip_id == null) || isMember(uid, row.trip_id) || (row.kind === 'trip' && !server.members.some((m) => m.trip_id === row.id));
@@ -217,4 +218,15 @@ const edit = async (dev, id, fn) => { const d = dev.get(id); fn(d.data); await d
   await A2.sync(); await A2.sync();
   assert(!A2.get('f8').deleted && A2.stores.blobs.get('f8')?.blob?.size === 6, 'the later edit wins and keeps its picture');
   assert(server.blobs.get('t1/f8')?.size === 6, 'and the picture is sent to the cloud again');
+
+  // A private document filed under another member: that member can open it, nobody else can
+  if (!server.members.some((m) => m.trip_id === 't1' && m.user_id === 'guest')) server.members.push({ trip_id: 't1', user_id: 'guest', role: 'editor', name: 'Zara', email: null, added_at: new Date().toISOString() });
+  await G.sync();
+  await A.save({ id: 'zp1', kind: 'file', deleted: false, visibility: 'private', for_user: 'guest', data: { tripId: 't1', name: 'zara-passport.jpg', type: 'image/jpeg', size: 4, docType: 'passport', traveller: 'Zara' } });
+  await A.ctx.DB.put('blobs', { id: 'zp1', blob: new Blob(['ZARA'], { type: 'image/jpeg' }), uploaded: false });
+  await A.sync(); await G.sync(); await X.sync();
+  assert(G.get('zp1')?.data.traveller === 'Zara' && G.stores.blobs.get('zp1')?.blob?.size === 4, 'the member it is for gets the private document and its picture');
+  assert(!X.get('zp1'), 'a stranger does not');
+  const gz = G.get('zp1'); gz.data.title = 'changed by Zara'; await G.save(gz); await G.sync();
+  assert(server.docs.get('zp1').data.title === undefined, 'the member it is for cannot change it');
 })();

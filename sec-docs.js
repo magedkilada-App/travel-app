@@ -10,7 +10,13 @@ const Docs = (() => {
   const typeOf = (k) => TYPES.find((x) => x[0] === k) || TYPES[TYPES.length - 1];
   const urlCache = new Map();
   const blobURL = (id, blob) => { if (!urlCache.has(id)) urlCache.set(id, URL.createObjectURL(blob)); return urlCache.get(id); };
-  const lockNote = (d) => isPrivate(d) ? (isMineDoc(d) ? '🔒 Only you' : '🔒 Private') : isShared(d.data.tripId) ? '👥 Trip members' : '';
+  const nameOf = (tripId, id) => memberName(Sync.membersOf(tripId).find((m) => m.user_id === id));
+  const lockNote = (d) => isPrivate(d)
+    ? (isMineDoc(d) ? (d.for_user ? `🔒 You and ${nameOf(d.data.tripId, d.for_user)}` : '🔒 Only you')
+      : forMe(d) ? `🔒 Yours · added by ${nameOf(d.data.tripId, d.user_id) || 'someone on the trip'}` : '🔒 Private')
+    : isShared(d.data.tripId) ? '👥 Trip members' : '';
+  const privateHint = (d) => d.for_user ? `🔒 Private: only you and ${nameOf(d.data.tripId, d.for_user)} can open it — it is filed under their name. Only you can change or delete it.`
+    : '🔒 Private: only you can open it. If it belongs to someone on the trip, put their name under Traveller and they can open it too.';
 
   // ------------------------------------------------------------ saving files
   // Phone photos are 3–6 MB; the free Supabase plan has 1 GB. Big photos are scaled down to a size that
@@ -159,7 +165,7 @@ const Docs = (() => {
       body: `<div class="chips" id="ff-types">${TYPES.map(([k, i, l]) => `<button type="button" class="chip ${k === (f.data.docType || 'other') ? 'on' : ''}" data-type="${k}">${i} ${l}</button>`).join('')}</div><input type="hidden" name="docType" value="${esc(f.data.docType || 'other')}">
         <div class="group">${fld('Title', inp('title', f.data.title || '', `placeholder="${esc(f.data.name)}"`))}${travellerField(f.data.tripId, f.data.traveller)}${fld('Expires', inp('expires', f.data.expires || '', 'type="date"'))}</div>
         ${expiredOn(f) ? '<p class="hint" style="color:var(--red)">⚠️ Expired — delete it if you no longer need it.</p>' : ''}
-        ${mine ? shareSwitch(!isPrivate(f), 'Share with trip members', isPrivate(f) ? '🔒 Private: only you can open it.' : 'Everyone on this trip can open it. Switching this off removes it from their devices at their next sync.') : `<p class="hint">${isPrivate(f) ? '🔒 Private to whoever added it.' : 'Shared with the trip by whoever added it; only they can make it private.'}</p>`}`,
+        ${mine ? shareSwitch(!isPrivate(f), 'Share with trip members', isPrivate(f) ? privateHint(f) : 'Everyone on this trip can open it. Switching this off removes it from their devices at their next sync.') : `<p class="hint">${isPrivate(f) ? '🔒 Private to whoever added it.' : 'Shared with the trip by whoever added it; only they can make it private.'}</p>`}`,
       onOpen(form) {
         $('#ff-types', form).addEventListener('click', (e) => { const c = e.target.closest('[data-type]'); if (!c) return; form.elements.docType.value = c.dataset.type; $$('#ff-types .chip', form).forEach((x) => x.classList.toggle('on', x === c)); });
       },
@@ -280,7 +286,7 @@ const Docs = (() => {
       ${groups.length ? groups.map(([k, i, l, fs]) => `<div class="sub" style="margin:12px 4px 6px">${i} ${esc(l)}</div><div class="files">${fs.map((f) => `<button class="file-tile${picking?.trip === t.id ? (picking.ids.has(f.id) ? ' picked' : canDelete(f) ? ' pickable' : ' unpickable') : ''}" data-act="${picking?.trip === t.id ? 'file-pick-toggle' : 'open-file'}" data-file="${f.id}"${picking?.trip === t.id ? ` aria-pressed="${picking.ids.has(f.id)}"` : ''}><div class="th" data-thumb="${f.id}"${urlCache.has(f.id) ? ` style="background-image:url(${urlCache.get(f.id)})"` : ''}>${/pdf/.test(f.data.type) ? '📄' : /image/.test(f.data.type) ? '' : '📎'}</div><div class="fn">${expiredOn(f) ? '<span style="color:var(--red)">⚠️ Expired · </span>' : ''}${isPrivate(f) ? '🔒 ' : ''}${esc(f.data.title || f.data.name)}${f.data.traveller ? ' · ' + esc(f.data.traveller) : ''}</div></button>`).join('')}</div>`).join('')
         : '<div class="empty small">Tickets, boarding passes, bookings, visas, passport scans — snap a photo or add a PDF. They are kept on each device for offline use.</div>'}
       <div class="preview-box" style="margin-top:16px;font-size:14px"><b>What is protected</b><ul>
-        <li>🔒 Private documents (passport, ID, visa and health by default) can only be opened by the person who added them — the database and the private file bucket check this on every request. There are no public links.</li>
+        <li>🔒 Private documents (passport, ID, visa and health by default) can only be opened by the person who added them — and, when one is filed under another trip member's name (Traveller, or their name in the title), by that person too. The database and the private file bucket check this on every request. There are no public links. Only the person who added it can change or delete it.</li>
         <li>Shared documents can be opened by everyone on this trip, and are saved on their devices for offline use.</li>
         <li>Files are kept unencrypted on each device that has them and in your Supabase project, protected by your sign-in. Anyone who can unlock a device with the app — or who has your Supabase dashboard login — can see what is on it.</li>
         <li>“Share” in the viewer sends a copy outside the app; the app cannot take that copy back.</li></ul></div>`;
@@ -307,7 +313,7 @@ const Docs = (() => {
   VIEWS.health = (t) => {
     const all = tripItems(t.id, 'health');
     const ins = all.filter((x) => x.data.htype === 'travel'), hi = all.filter((x) => x.data.htype === 'health'), hc = all.filter((x) => x.data.htype === 'check');
-    const vis = (c) => isPrivate(c) ? '🔒 only you' : isShared(t.id) ? '👥 shared' : '';
+    const vis = (c) => isPrivate(c) ? lockNote(c).replace('🔒 Only you', '🔒 only you') : isShared(t.id) ? '👥 shared' : '';
     const file = (id) => { const f = id && store.docs.get(id); return f && !f.deleted ? `<button class="chip small" data-act="open-file" data-file="${f.id}">${isPrivate(f) ? '🔒' : '📎'} ${esc(f.data.title || f.data.name)}</button>` : ''; };
     const insCard = (c) => { const x = c.data; return `<div class="row" data-act="health-edit" data-item="${c.id}" role="button" tabindex="0"><span class="lead">🛡</span><div class="grow">
         <div class="title"><b>${esc(x.insurer || 'Travel insurance')}</b></div>
@@ -366,6 +372,7 @@ const Docs = (() => {
         }));
       },
       async onSave(v, form) {
+        if (c && !mine && isPrivate(c)) { toast(`Only ${nameOf(tripId, c.user_id) || 'the person who added it'} can change this`); return false; }
         const data = { htype };
         for (const [k, val] of Object.entries(v)) if (k !== 'shared') data[k] = String(val).trim();
         if (!(data.insurer || data.name || data.policy)) { toast(htype === 'check' ? 'Give it a name' : 'Add the insurer'); return false; }
