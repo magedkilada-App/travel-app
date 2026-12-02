@@ -52,12 +52,46 @@ const Clean = (() => {
   const stripInline = (s) => s.replace(/<[^>]*>/g, '').replace(/&(amp|lt|gt|quot|apos|nbsp|#39);/g, (_, k) => ENT[k]);
   const toText = (s) => looksRTF(s) ? rtfToText(s) : looksHTML(s) ? (inlineOnly(s) ? stripInline(s) : htmlToText(s)) : s;
 
+  // Photos pasted from Apple Notes can arrive as TEXT: each picture's bytes URL-encoded (%C3%BF%C3%98…),
+  // next to a ￼ placeholder. A single "word" of 250+ characters that is mostly %XX is such data, never writing.
+  const PIC_RUN = /[^\s]{250,}/g;
+  const encodedShare = (r) => ((r.match(/%[0-9A-F]{2}/gi) || []).length * 3) / r.length;
+  function pictureFile(run, n) {
+    let s; try { s = decodeURIComponent(run); } catch { return null; }
+    const b = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); if (c > 255) return null; b[i] = c; }
+    const jpg = b[0] === 0xFF && b[1] === 0xD8, png = b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47, heic = s.slice(4, 8) === 'ftyp';
+    if (!(jpg || png || heic)) return null;
+    const ext = jpg ? 'jpg' : png ? 'png' : 'heic';
+    return new File([b], `pasted-photo-${n}.${ext}`, { type: jpg ? 'image/jpeg' : png ? 'image/png' : 'image/heic' });
+  }
+  // → null, or { text: the writing with the picture data taken out, pictures: [File], runs: [the encoded data] }
+  function pastedPictures(text) {
+    if (typeof text !== 'string' || text.length < 250) return null;
+    const t = text.replace(/\uFFFC/g, '\n');   // the ￼ placeholder sits right against the picture data
+    const runs = [...new Set(t.match(PIC_RUN) || [])].filter((r) => encodedShare(r) > 0.3);
+    if (!runs.length) return null;
+    let clean = t;
+    for (const r of runs) clean = clean.split(r).join('');
+    clean = clean.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n');
+    return { text: clean, pictures: runs.map((r, i) => pictureFile(r, i + 1)).filter(Boolean), runs };
+  }
+
   // Paste: plain text unless the plain text itself is markup, or there is only HTML / RTF
   document.addEventListener('paste', (e) => {
     const el = e.target;
     if (!el || !(el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|url|email|tel|)$/.test(el.type)) || el.isContentEditable)) return;
     const cd = e.clipboardData; if (!cd) return;
     const plain = cd.getData('text/plain'), html = cd.getData('text/html'), rtf = cd.getData('text/rtf');
+    // pictures pasted as text: the Import box turns them back into pictures itself; anywhere else they are left out
+    const pp = !el.matches('[data-imp-text]') && pastedPictures(plain);
+    if (pp) {
+      e.preventDefault();
+      if (el.isContentEditable) document.execCommand('insertText', false, pp.text);
+      else { el.setRangeText(el.tagName === 'INPUT' ? pp.text.replace(/\s*\n\s*/g, ' ').trim() : pp.text, el.selectionStart, el.selectionEnd, 'end'); el.dispatchEvent(new Event('input', { bubbles: true })); }
+      if (typeof toast === 'function') toast(`${pp.runs.length === 1 ? 'A picture' : pp.runs.length + ' pictures'} in what you pasted came as text and ${pp.runs.length === 1 ? 'was' : 'were'} left out — add photos with 📷 in Documents or Import.`, 6000);
+      return;
+    }
     if (plain && !looksMarkup(plain) && !el.isContentEditable) return;   // the browser pastes plain text: fine
     let text = plain && !looksMarkup(plain) ? plain : plain ? toText(plain) : html ? htmlToText(html) : rtf ? rtfToText(rtf) : '';
     e.preventDefault();
@@ -67,5 +101,5 @@ const Clean = (() => {
     el.dispatchEvent(new Event('input', { bubbles: true }));
   }, true);
 
-  return { looksMarkup, toText, htmlToText, rtfToText };
+  return { looksMarkup, toText, htmlToText, rtfToText, pastedPictures };
 })();

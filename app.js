@@ -191,6 +191,39 @@ function migrateTrip(d, tripId) {
   return JSON.stringify(d) !== before;
 }
 
+// One-time repair: photos pasted from Apple Notes by older versions were saved as text (encoded picture bytes in
+// a title or note — megabytes each). Turn them back into pictures in the trip's Documents and take the text out.
+// The picture ids come from the data itself, so two devices repairing the same trip make the same files.
+const picId = (tripId, run) => { let h = 2166136261; for (let i = 0; i < run.length; i += 7) { h ^= run.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return `pic-${tripId.slice(0, 8)}-${h.toString(36)}-${run.length.toString(36)}`; };
+async function repairPastedPictures() {
+  for (const t of trips()) {
+    if (!canEditTrip(t.id)) continue;
+    const found = [];   // { run, file }
+    const fix = (o, k) => {
+      const pp = Clean.pastedPictures(o?.[k]); if (!pp) return false;
+      pp.runs.forEach((run) => { const file = Clean.pastedPictures(run + ' ')?.pictures[0]; if (file) found.push({ run, file }); });
+      o[k] = k === 'body' ? pp.text.trim() : pp.text.replace(/\s+/g, ' ').trim();
+      return true;
+    };
+    const d = structuredClone(t.data);
+    let changed = false;
+    const empty = (x) => !Object.entries(x).some(([k, v]) => !['id', 'time', 'date', 'type', 'endDate', 'endTime'].includes(k) && v && (typeof v !== 'object' || (Array.isArray(v) ? v.length : Object.keys(v).length)));
+    for (const k of SEC_KEYS) {
+      const before = d[k].length;
+      d[k] = d[k].filter((x) => { const hit = ['title', 'details', 'place', 'conf'].map((f) => fix(x, f)).some(Boolean); changed ||= hit; return !(hit && empty(x)); });
+      changed ||= d[k].length !== before;
+    }
+    for (const n of d.notebook) changed = ['title', 'body'].map((f) => fix(n, f)).some(Boolean) || changed;
+    for (const k of ['todo', 'packing', 'shopping', 'itinerary', 'tips']) d[k].forEach((x) => { changed = fix(x, 'text') || changed; });
+    if (!changed) continue;
+    const seen = new Set(), files = [], ids = [];
+    for (const { run, file } of found) { const id = picId(t.id, run); if (seen.has(id)) continue; seen.add(id); files.push(file); ids.push(id); }
+    if (files.length) await Docs.saveFiles(t.id, files, { docType: 'other', shared: true, title: '', ids });
+    await updateTrip(t.id, (x) => { Object.assign(x, d); });
+    toast(files.length ? `${files.length} photo${files.length === 1 ? '' : 's'} pasted into “${t.data.name}” were saved as text — they are now pictures in its Documents.` : `Removed picture data that was pasted as text into “${t.data.name}”.`, 7000);
+  }
+}
+
 async function loadAll() {
   const all = await DB.all('docs');
   store.docs = new Map(all.map((d) => [d.id, d]));
@@ -1123,7 +1156,7 @@ function importNote(initialImages) {
     title: 'Import from Notes',
     saveLabel: 'Import',
     body: `<div data-imp-drop><p class="hint" style="margin:0 4px 8px">Paste a trip note or booking confirmations (e-tickets, hotel or restaurant emails, insurance) — or a <b>screenshot</b> of one. Pictures can be <b>kept</b> (tickets, boarding passes, passports — they open full-screen, even offline) or <b>read</b> into text on this device. You can untick or fix anything before it is saved.</p>
-      <textarea class="qa-input" name="text" style="min-height:160px" placeholder="Paste text or a screenshot here…" autofocus></textarea>
+      <textarea class="qa-input" name="text" data-imp-text style="min-height:160px" placeholder="Paste text or a screenshot here…" autofocus></textarea>
       <div class="toolbar" style="margin-top:6px"><label class="btn" role="button" tabindex="0">📷 Add a photo or screenshot<input type="file" accept="image/*" multiple hidden data-ocr></label></div>
       <div id="img-choice"></div>
       <p class="small" id="ocr-msg" style="margin:4px"></p></div>
@@ -1197,6 +1230,13 @@ function importNote(initialImages) {
       zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('drop-on'); askImages(e.dataTransfer.files); });
       if (initialImages?.length) askImages(initialImages);
       form.elements.text.addEventListener('input', () => {
+        // a note pasted with photos: the photos arrive as encoded text — take them out and offer them as pictures
+        const pp = Clean.pastedPictures(ta.value);
+        if (pp) {
+          ta.value = pp.text.trim();
+          msg.textContent = pp.pictures.length ? '' : `⚠️ ${pp.runs.length === 1 ? 'A picture' : pp.runs.length + ' pictures'} in the paste came as text and could not be read back — add them with 📷.`;
+          if (pp.pictures.length) askImages(pp.pictures);
+        }
         clearTimeout(timer);
         timer = setTimeout(() => { const txt = form.elements.text.value; res = txt.trim() ? Extract.run(txt) : null; paint(form); }, 250);
       });

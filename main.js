@@ -31,6 +31,7 @@
   registerSW();
   await Sync.init();
   await ensureStarterTemplates();   // after sign-in is known, so starter templates get per-user ids
+  await repairPastedPictures().catch((e) => console.warn('repair', e));
   render();
   Countdown.badge();
   if (recovery) passwordSheet(recovery);

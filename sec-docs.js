@@ -32,12 +32,13 @@ const Docs = (() => {
       return new File([blob], (f.name || 'photo').replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
     } catch { return f; }   // a format this browser cannot draw: keep the original
   }
-  async function saveFiles(tripId, files, { docType = 'other', shared = false, title = '', traveller = '' } = {}) {
+  async function saveFiles(tripId, files, { docType = 'other', shared = false, title = '', traveller = '', ids: fixedIds = null } = {}) {
     const ids = [];
-    for (const orig of files) {
+    for (const [n, orig] of files.entries()) {
       if (orig.size > 50 * 1024 * 1024) { toast(`${orig.name} is over 50 MB — skipped`); continue; }
+      const id = fixedIds?.[n] || uid();
+      if (store.docs.get(id) && !store.docs.get(id).deleted) { ids.push(id); continue; }   // already saved (a fixed id seen before)
       const f = await compress(orig, docType);
-      const id = uid();
       await DB.put('blobs', { id, blob: f, uploaded: false });
       await saveDoc({ id, kind: 'file', deleted: false, visibility: shared ? 'trip' : 'private',
         data: { tripId, name: f.name || 'photo.jpg', type: f.type || 'application/octet-stream', size: f.size, added: Date.now(), docType, title: files.length === 1 ? title : '', traveller } });
