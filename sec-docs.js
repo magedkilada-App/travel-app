@@ -39,7 +39,7 @@ const Docs = (() => {
       const id = fixedIds?.[n] || uid();
       if (store.docs.get(id) && !store.docs.get(id).deleted) { ids.push(id); continue; }   // already saved (a fixed id seen before)
       const f = await compress(orig, docType);
-      await DB.put('blobs', { id, blob: f, uploaded: false });
+      await DB.put('blobs', { id, blob: await DB.ownBytes(f), uploaded: false });
       await saveDoc({ id, kind: 'file', deleted: false, visibility: shared ? 'trip' : 'private',
         data: { tripId, name: f.name || 'photo.jpg', type: f.type || 'application/octet-stream', size: f.size, added: Date.now(), docType, title: files.length === 1 ? title : '', traveller } });
       ids.push(id);

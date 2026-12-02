@@ -343,8 +343,16 @@ const Sync = (() => {
       const path = `${d.data.tripId}/${d.id}`;
       if (d.deleted) { await c.storage.from(BUCKET).remove([path]); continue; }
       const b = await DB.get('blobs', d.id);
+      if (b?.unreadable) { state.pushProblem = `The picture “${d.data.title || d.data.name}” was lost on this device before it could be uploaded — please delete it and add it again.`; continue; }
       if (b && !b.uploaded) {
-        const { error } = await c.storage.from(BUCKET).upload(path, b.blob, { upsert: true, contentType: d.data.type || 'application/octet-stream' });
+        // the stored picture must still have its bytes (see DB.ownBytes); one that lost them cannot be sent
+        let body = null; try { body = b.blob && b.blob.size ? await DB.ownBytes(b.blob) : null; } catch {}
+        if (!body || !body.size) {
+          await DB.put('blobs', { ...b, unreadable: true });
+          state.pushProblem = `The picture “${d.data.title || d.data.name}” was lost on this device before it could be uploaded — please delete it and add it again.`;
+          continue;
+        }
+        const { error } = await c.storage.from(BUCKET).upload(path, body, { upsert: true, contentType: d.data.type || 'application/octet-stream' });
         if (error) { state.pushProblem = 'A file could not be uploaded: ' + error.message; uploadFailed = true; continue; }
         await DB.put('blobs', { ...b, uploaded: true });
       }

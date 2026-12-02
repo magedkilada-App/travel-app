@@ -100,7 +100,8 @@ function device(name, uid) {
     del: async (s, k) => { stores[s].delete(k); },
     async meta(k, v) { if (v === undefined) return stores.meta.get(k)?.v; stores.meta.set(k, { k, v }); },
   };
-  const ctx = { DB, console: { ...console, warn() {} }, structuredClone, setTimeout, clearTimeout, setInterval: () => 0, Date, JSON, Math, Map, Set, Number, String, Object, Array, Promise,
+  DB.ownBytes = async (f) => new Blob([await f.arrayBuffer()], { type: f.type || 'application/octet-stream' });
+  const ctx = { DB, Blob, console: { ...console, warn() {} }, structuredClone, setTimeout, clearTimeout, setInterval: () => 0, Date, JSON, Math, Map, Set, Number, String, Object, Array, Promise,
     CustomEvent: class { constructor(t) { this.type = t; } },
     localStorage: { getItem: () => JSON.stringify({ url: 'x', key: 'y' }), setItem() {}, removeItem() {} },
     location: { origin: 'https://example', pathname: '/' },
@@ -176,11 +177,17 @@ const edit = async (dev, id, fn) => { const d = dev.get(id); fn(d.data); await d
 
   // A photo whose upload was cut off (app sent to the background) is uploaded on the next sync, even with nothing else to sync
   await A.save({ id: 'f9', kind: 'file', deleted: false, visibility: 'private', data: { tripId: 't1', name: 'passport.jpg', type: 'image/jpeg', size: 5, docType: 'passport' } });
-  await A.ctx.DB.put('blobs', { id: 'f9', blob: 'BYTES', uploaded: false });
+  await A.ctx.DB.put('blobs', { id: 'f9', blob: new Blob(['BYTES'], { type: 'image/jpeg' }), uploaded: false });
   server.failUploads = 1; await A.sync();
   assert(server.docs.get('f9') && !server.blobs.has('t1/f9'), 'file row synced but its upload failed');
   await A.sync();
-  assert(server.blobs.get('t1/f9') === 'BYTES' && A.stores.blobs.get('f9').uploaded, 'the failed upload is retried on the next sync with nothing else to sync');
+  assert(await server.blobs.get('t1/f9')?.text() === 'BYTES' && A.stores.blobs.get('f9').uploaded, 'the failed upload is retried on the next sync with nothing else to sync');
+  // A picture whose bytes were lost on the device (iPhone) is not sent empty: it is flagged and the person is told
+  await A.save({ id: 'f10', kind: 'file', deleted: false, visibility: 'private', data: { tripId: 't1', name: 'IMG_5986.jpg', type: 'image/jpeg', size: 5, docType: 'passport' } });
+  await A.ctx.DB.put('blobs', { id: 'f10', blob: new Blob([]), uploaded: false });
+  await A.sync();
+  assert(!server.blobs.has('t1/f10') && A.stores.blobs.get('f10').unreadable && /IMG_5986.*add it again/.test(A.S.state.pushProblem), 'an emptied picture is not uploaded and the person is asked to add it again');
+  { const f = A.get('f10'); f.deleted = true; await A.save(f); await A.sync(); }
 
   // Owner deletes the trip
   const ad = A.get('t1'); ad.deleted = true; await A.save(ad); await A.sync(); await A2.sync();

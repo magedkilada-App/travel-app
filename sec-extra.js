@@ -240,7 +240,7 @@ const Cover = (() => {
         $('[data-own]', form).addEventListener('change', async (e) => {
           const f = e.target.files[0]; if (!f) return;
           const id = uid();
-          await DB.put('blobs', { id, blob: f, uploaded: false });
+          await DB.put('blobs', { id, blob: await DB.ownBytes(f), uploaded: false });
           await saveDoc({ id, kind: 'file', deleted: false, visibility: 'trip', data: { tripId, name: f.name || 'cover.jpg', type: f.type || 'image/jpeg', size: f.size, added: Date.now(), docType: 'cover', title: 'Trip photo' } });
           set({ kind: 'upload', fileId: id });
         });
