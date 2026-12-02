@@ -1252,3 +1252,9 @@ Object.assign(window.TH, {
   "Everything is synced": "ซิงค์ครบแล้ว",
   "Sync problem: {0}": "ซิงค์มีปัญหา: {0}"
 });
+Object.assign(window.TH, {
+  "Checklist — tick each one when it is ready": "เช็กลิสต์ — ติ๊กเมื่อพร้อมแล้ว",
+  "checklist {0} of {1}": "เช็กลิสต์ {0} จาก {1}",
+  "{0} · checklist {1} of {2}": "{0} · เช็กลิสต์ {1} จาก {2}",
+  "{0} · {1} of {2} ticked": "{0} · ติ๊กแล้ว {1} จาก {2}"
+});

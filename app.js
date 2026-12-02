@@ -544,7 +544,7 @@ function tileStatus(t, k) {
     case 'shopping': return ofDone(d.shopping, 'bought');
     case 'notes': return d.notebook.length ? plural(d.notebook.length, 'note') : '';
     case 'tips': return [d.tips.length && plural(d.tips.length, 'tip'), d.phrases.length && plural(d.phrases.length, 'phrase')].filter(Boolean).join(', ');
-    case 'documents': { const f = tripFiles(t.id).length, c = tripItems(t.id, 'doccheck'); return [f && plural(f, 'file'), c.length && `${c.filter((x) => x.data.packed).length}/${c.length} packed`].filter(Boolean).join(' · '); }
+    case 'documents': { const f = tripFiles(t.id).length, c = tripItems(t.id, 'doccheck'); return [f && plural(f, 'file'), c.length && `checklist ${c.filter((x) => x.data.packed).length} of ${c.length}`].filter(Boolean).join(' · '); }
     case 'health': { const h = tripItems(t.id, 'health'); const gap = h.some((x) => x.data.htype === 'travel' && x.data.from && x.data.to && d.start && (x.data.from > d.start || x.data.to < (d.end || d.start))); return h.length ? (gap ? '⚠️ Cover gap' : plural(h.length, 'item')) : ''; }
     case 'expenses': return Money.totalLine(t);
     case 'currency': return Money.rateLine(t);

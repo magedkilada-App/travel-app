@@ -254,8 +254,8 @@ const Docs = (() => {
         <div class="meta">${f && !f.deleted ? `<button class="chip small" data-act="open-file" data-file="${f.id}">${isPrivate(f) ? '🔒' : '📎'} ${esc(f.data.title || f.data.name)}</button> ` : ''}${isPrivate(c) ? '🔒 only you' : isShared(t.id) ? '👥 shared' : ''}</div></div>
         <button class="edit-mini" data-act="dc-edit" data-item="${c.id}" aria-label="Edit">⋯</button></div>`;
     };
-    return `<h2 class="section">Checklist — documents to bring</h2>
-      ${list.length ? Object.entries(byWho).map(([who, l]) => `${Object.keys(byWho).length > 1 || isShared(t.id) ? `<div class="sub" style="margin:10px 4px 6px">${esc(who)} · ${l.filter((c) => c.data.packed).length}/${l.length} packed</div>` : ''}<div class="group">${l.map(row).join('')}</div>`).join('')
+    return `<h2 class="section">Checklist — tick each one when it is ready</h2>
+      ${list.length ? Object.entries(byWho).map(([who, l]) => `${Object.keys(byWho).length > 1 || isShared(t.id) ? `<div class="sub" style="margin:10px 4px 6px">${esc(who)} · ${l.filter((c) => c.data.packed).length} of ${l.length} ticked</div>` : ''}<div class="group">${l.map(row).join('')}</div>`).join('')
         : '<div class="group"><div class="row muted small" style="cursor:default">No checklist yet — start from the template below.</div></div>'}
       <div class="toolbar"><button class="btn primary" data-act="dc-template" data-id="${t.id}">＋ Checklist from template</button><button class="btn" data-act="dc-add" data-id="${t.id}">＋ Item</button>
         ${list.length ? `<button class="btn" data-act="dc-save-template" data-id="${t.id}">Save as template</button>` : ''}</div>
