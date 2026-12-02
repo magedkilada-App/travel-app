@@ -40,3 +40,6 @@
   else resumePendingJoin();
   Money.loadRates();
 })();
+// A setup or invite link pasted into a tab where Trips is already open changes only the part after #,
+// which does not reload the page: reload so the link above is read.
+window.addEventListener('hashchange', () => { if (/#(setup|join)=/.test(location.hash)) location.reload(); });
