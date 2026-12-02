@@ -55,6 +55,7 @@ const Sync = (() => {
 
   async function init() {
     state.last = await DB.meta('lastSyncAt') || null;
+    await DB.meta('uploadsPending', true);   // once per app start: finish any upload an earlier session did not
     members = await DB.meta('members') || []; known = await DB.meta('known') || [];
     const c = getClient();
     if (!c) { setUser(null); set('off'); return; }
@@ -66,6 +67,13 @@ const Sync = (() => {
   function need() { const c = getClient(); if (!c) throw new Error('Sync is not set up on this device.'); return c; }
 
   async function afterSignIn() {
+    // Signing in may be to another Supabase project (a move): upload this person's own files there too
+    for (const d of await DB.all('docs')) {
+      if (d.kind !== 'file' || d.deleted || (d.user_id && d.user_id !== state.userId)) continue;
+      const b = await DB.get('blobs', d.id);
+      if (b?.uploaded) await DB.put('blobs', { ...b, uploaded: false });
+    }
+    await DB.meta('uploadsPending', true);
     await DB.meta('lastPull', null);
     await DB.meta('memberTrips', null);
     set('idle'); subscribe(); await run();
@@ -318,7 +326,9 @@ const Sync = (() => {
   async function push(c) {
     state.pushProblem = '';
     const docs = (await DB.all('docs')).filter((d) => d.dirty);
-    if (!docs.length) return false;
+    // file contents still to upload (an upload that failed, or was cut off when the app went to the background)
+    const retryUploads = await DB.meta('uploadsPending');
+    if (!docs.length && !retryUploads) return false;
     const done = [];
     // Trips first (a new trip creates its membership), then other rows, then file
     // contents: storage access is checked against the file's row, so the row goes first.
@@ -327,16 +337,19 @@ const Sync = (() => {
     // Also retries uploads that failed on an earlier run.
     const synced = new Set(docs.filter((x) => !done.includes(x)).map((x) => x.id)); // still unsynced rows: skip
     const fileDocs = (await DB.all('docs')).filter((x) => x.kind === 'file' && !synced.has(x.id) && (x.deleted ? done.some((y) => y.id === x.id) : true));
+    await DB.meta('uploadsPending', true);   // cleared only once every upload below has gone through
+    let uploadFailed = false;
     for (const d of fileDocs) {
       const path = `${d.data.tripId}/${d.id}`;
       if (d.deleted) { await c.storage.from(BUCKET).remove([path]); continue; }
       const b = await DB.get('blobs', d.id);
       if (b && !b.uploaded) {
         const { error } = await c.storage.from(BUCKET).upload(path, b.blob, { upsert: true, contentType: d.data.type || 'application/octet-stream' });
-        if (error) { state.pushProblem = 'A file could not be uploaded: ' + error.message; continue; }
+        if (error) { state.pushProblem = 'A file could not be uploaded: ' + error.message; uploadFailed = true; continue; }
         await DB.put('blobs', { ...b, uploaded: true });
       }
     }
+    await DB.meta('uploadsPending', uploadFailed);
     for (const d of done) {
       const cur = await DB.get('docs', d.id);
       if (cur && cur.updated_at === d.updated_at) await DB.put('docs', { ...cur, dirty: false, base: cur.data });

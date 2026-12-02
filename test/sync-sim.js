@@ -88,7 +88,7 @@ function fakeClient(uid) {
       return { data: inv.trip_id, error: null };
     },
     channel: () => ({ on() { return this; }, subscribe() { return this; } }), removeChannel() {},
-    storage: { from: () => ({ upload: async (p, b) => { server.blobs.set(p, b); return { error: null }; }, remove: async () => ({}), download: async (p) => ({ data: server.blobs.get(p), error: null }) }) },
+    storage: { from: () => ({ upload: async (p, b) => { if (server.failUploads) { server.failUploads--; return { error: { message: 'network connection was lost' } }; } server.blobs.set(p, b); return { error: null }; }, remove: async () => ({}), download: async (p) => ({ data: server.blobs.get(p), error: null }) }) },
   };
 }
 function device(name, uid) {
@@ -173,6 +173,14 @@ const edit = async (dev, id, fn) => { const d = dev.get(id); fn(d.data); await d
   await A.S.cancelInvites('t1');
   let err = null; try { await G.S.acceptInvite(token, 'Mona'); } catch (e) { err = e; }
   assert(err && /expired|cancelled/.test(err.message), 'cancelled invite links stop working');
+
+  // A photo whose upload was cut off (app sent to the background) is uploaded on the next sync, even with nothing else to sync
+  await A.save({ id: 'f9', kind: 'file', deleted: false, visibility: 'private', data: { tripId: 't1', name: 'passport.jpg', type: 'image/jpeg', size: 5, docType: 'passport' } });
+  await A.ctx.DB.put('blobs', { id: 'f9', blob: 'BYTES', uploaded: false });
+  server.failUploads = 1; await A.sync();
+  assert(server.docs.get('f9') && !server.blobs.has('t1/f9'), 'file row synced but its upload failed');
+  await A.sync();
+  assert(server.blobs.get('t1/f9') === 'BYTES' && A.stores.blobs.get('f9').uploaded, 'the failed upload is retried on the next sync with nothing else to sync');
 
   // Owner deletes the trip
   const ad = A.get('t1'); ad.deleted = true; await A.save(ad); await A.sync(); await A2.sync();
