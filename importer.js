@@ -173,6 +173,9 @@ const Parse = (() => {
   const HEADING_RE = /^\s*(?:#+\s*([A-Za-z][A-Za-z &/]{1,30})|([A-Za-z][A-Za-z &/]{1,30}):|([A-Z][A-Z &/]{2,30}))\s*$/;
 
   // Apple Notes → trip draft
+  // "Tue 29 Dec 2026: Dragon's Back hike" → "Dragon's Back hike"
+  const LEAD_DATE = new RegExp(`^(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\\.?,?\\s+)?(?:20\\d\\d-\\d{1,2}-\\d{1,2}|\\d{1,2}[/.]\\d{1,2}[/.]\\d{2,4}|\\d{1,2}(?:st|nd|rd|th)?(?:\\s*(?:-|–|—|to)\\s*\\d{1,2}(?:st|nd|rd|th)?)?\\s+(?:of\\s+)?${MON_RE}\\.?,?(?:\\s+\\d{4}\\b)?|${MON_RE}\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?\\b,?(?:\\s+\\d{4}\\b)?)[\\s:,.()–—-]*`, 'i');
+  const afterDate = (l) => { const x = l.replace(LEAD_DATE, '').trim(); return x !== l && /\p{L}{3}/u.test(x) && !/^\(?(mon|tues?|wednes|thurs?|fri|satur|sun)(day)?\)?$/i.test(x) && !dates(x).length ? x : ''; };
   function note(text) {
     const y = /\b(20\d\d)\b/.exec(text);
     ctxYear = y ? +y[1] : null;
@@ -189,7 +192,7 @@ const Parse = (() => {
     let section = '', dayCtx = '';
     for (let i = 0; i < lines.length; i++) {
       const raw = lines[i];
-      if (raw === first && i === lines.indexOf(first)) continue;
+      if (raw === first && i === lines.indexOf(first) && !afterDate(raw.trim())) continue;
       const line = raw.trim();
       if (!line) { if (section === 'packing') section = ''; continue; }
       const h = HEADING_RE.exec(line) || /^(flights?|hotels?|bookings?|reservations?|itinerary|plan|schedule|packing(?: list)?|to ?buy|budget|expenses|costs|notes|to ?do)$/i.exec(line) && [line, line];
@@ -213,6 +216,8 @@ const Parse = (() => {
           const n = /day\s*(\d+)/i.exec(clean);
           if (n && start) { const d = new Date(start + 'T00:00'); d.setDate(d.getDate() + +n[1] - 1); dayCtx = iso(d.getFullYear(), d.getMonth() + 1, d.getDate()); }
         }
+        const what = afterDate(clean);
+        if (what) { out.plan.push({ date: dayCtx, time: time(what), text: what }); section = 'plan'; continue; }
         const rest = clean.replace(/^(day\s*\d+|[a-z]+day)\s*[:\-–,]?\s*/i, '');
         if (rest && rest !== clean && rest.length > 3 && !dates(rest).length) out.plan.push({ date: dayCtx, time: time(rest), text: rest });
         section = 'plan';
