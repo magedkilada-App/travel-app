@@ -1247,3 +1247,8 @@ Object.assign(window.TH, {
   "Trips you have already made keep the name they have.": "ทริปที่สร้างไว้แล้วจะยังใช้ชื่อเดิม",
   "Travellers and lists": "ผู้เดินทางและรายการ"
 });
+Object.assign(window.TH, {
+  "Sync": "ซิงค์",
+  "Everything is synced": "ซิงค์ครบแล้ว",
+  "Sync problem: {0}": "ซิงค์มีปัญหา: {0}"
+});

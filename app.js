@@ -509,7 +509,10 @@ function syncBadge() {
   if (s.status === 'off') return '';
   const cls = { ok: 'ok', idle: 'ok', busy: 'busy', err: 'err', offline: '', signedout: 'err' }[s.status] || '';
   const txt = { ok: 'Synced', idle: 'Synced', busy: 'Syncing…', err: 'Sync problem', offline: 'Offline', signedout: 'Signed out' }[s.status] || '';
-  return `<a href="#/settings" class="small muted"><span class="sync-dot ${cls}"></span>${txt}</a>`;
+  if (s.status === 'signedout') return `<a href="#/settings" class="sync-btn"><b>Sign in</b><small><span class="sync-dot err"></span><span>${txt}</span></small></a>`;
+  const at = cls === 'ok' && s.last ? new Date(s.last) : null, today = at && at.toDateString() === new Date().toDateString();
+  const when = at ? ' ' + (today ? at.toLocaleTimeString(I18N.locale, { hour: '2-digit', minute: '2-digit' }) : at.toLocaleDateString(I18N.locale, { day: 'numeric', month: 'short' })) : '';
+  return `<button class="sync-btn" data-act="sync-now" aria-label="Sync now"><b>↻ <span>Sync</span></b><small><span class="sync-dot ${cls}"></span><span>${txt}</span>${when}</small></button>`;
 }
 
 // ---------------------------------------------------------------- trip home + section pages
@@ -1672,7 +1675,7 @@ function viewSettings() {
   <div class="group">
     ${c.url ? `<div class="row" style="cursor:default"><div class="grow"><div class="title"><span class="sync-dot ${dot}"></span>${signedIn ? esc(s.name || s.email || 'Guest') : 'Not signed in'}</div>
       <div class="meta">${signedIn ? (s.anon ? 'Joined by invite link (this device only)' : esc(s.email || '')) + ' · ' : ''}${s.status === 'err' ? 'Problem: ' + esc(s.message) : s.status === 'offline' ? 'Offline — will sync when back online' : 'Last synced: ' + esc(last)} · project ${esc((/^https:\/\/([a-z0-9]{4})/.exec(c.url) || [])[1] || '?')}…</div></div></div>` : ''}
-    ${signedIn ? `<button class="row center" data-act="set-name">Change my name</button><button class="row center" data-act="sync-now">Sync now</button>
+    ${signedIn ? `<button class="row center" data-act="set-name">Change my name</button>
         ${s.anon ? '' : '<button class="row center" data-act="setup-link">Set up my other devices…</button><button class="row center" data-act="change-password">Change password</button>'}
         <button class="row danger" data-act="sign-out">Sign out on this device</button>`
       : `<button class="row center" data-act="sync-setup">${c.url ? 'Sign in…' : 'Turn on sync…'}</button>`}
@@ -2074,7 +2077,11 @@ Object.assign(ACTIONS, {
   'sync-setup': () => signInSheet(),
   'set-name': () => nameSheet(),
   'change-password': () => passwordSheet(null),
-  'sync-now': () => { Sync.run(); toast('Syncing…'); },
+  'sync-now': async () => {
+    toast('Syncing…'); await Sync.run();
+    const s = Sync.state;
+    if (s.status === 'ok') toast('Everything is synced'); else if (s.status === 'err') toast('Sync problem: ' + s.message, 6000); else if (s.status === 'offline') toast(s.message, 4000);
+  },
   'sign-out': async () => { if (confirm('Sign out on this device? Your trips stay in the cloud; shared trips stay shared.')) { await Sync.signOut(); render(); } },
   'setup-link': () => setupLink(),
   export: () => exportBackup(),
