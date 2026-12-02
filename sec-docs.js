@@ -331,6 +331,7 @@ const Docs = (() => {
         <li>🔒 Private documents (passport, ID, visa and health by default) can only be opened by the person who added them — and, when one is filed under another trip member's name (Traveller, or their name in the title), by that person too. The database and the private file bucket check this on every request. There are no public links. Only the person who added it can change or delete it.</li>
         <li>Shared documents can be opened by everyone on this trip, and are saved on their devices for offline use.</li>
         <li>Files are kept unencrypted on each device that has them and in your Supabase project, protected by your sign-in. Anyone who can unlock a device with the app — or who has your Supabase dashboard login — can see what is on it.</li>
+        <li>When you attach a policy to an insurance entry, that document is sent to Claude (Anthropic) to fill in the form. Passports, IDs and visas are never sent.</li>
         <li>“Share” in the viewer sends a copy outside the app; the app cannot take that copy back.</li></ul></div>`;
   };
   // A picture already shown is drawn straight into the page (above), so a redraw — after every sync —
@@ -385,6 +386,86 @@ const Docs = (() => {
       <p class="hint">This app gives no medical advice and does not say which vaccines or medicines you need. For destination advice see <a href="${CDC}" target="_blank" rel="noopener">CDC Travelers’ Health</a> and <a href="${WHO}" target="_blank" rel="noopener">WHO travel and health</a>, and ask your doctor or a travel clinic.</p>
       <p class="hint">Travel insurance is shared with the trip by default; health insurance and the health checklist are private to you unless you switch on sharing for an item.</p>`;
   };
+  // Fills an insurance form from its policy (PDF or photo). Claude reads it through the trips-read-doc
+  // Supabase function; the person checks the boxes and saves. Passports, IDs and visas are never sent.
+  async function policyPayload(f) {
+    let b = await DB.get('blobs', f.id);
+    if (!b?.blob?.size) b = await Sync.download(f.id).catch(() => null);
+    if (!b?.blob?.size) throw new Error('This document is not on this device');
+    let blob = b.blob, type = f.data.type || '';
+    if (/image/.test(type)) {                         // a JPEG of readable size (iPhone HEIC included)
+      const bmp = await createImageBitmap(blob).catch(() => { throw new Error('This picture could not be opened'); });
+      const k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height)), cv = document.createElement('canvas');
+      cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+      const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(bmp, 0, 0, cv.width, cv.height);
+      blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.88)); type = 'image/jpeg';
+      if (!blob) throw new Error('This picture could not be opened');
+    } else if (/pdf/.test(type) || /\.pdf$/i.test(f.data.name || '')) type = 'application/pdf';
+    else throw new Error('Only a PDF or a picture can be read');
+    if (blob.size > 7 * 1024 * 1024) throw new Error('This file is over 7 MB — too big to read');
+    const url = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error('This document could not be opened')); r.readAsDataURL(blob); });
+    return { type, data: url.slice(url.indexOf(',') + 1) };
+  }
+  async function readPolicy(f, kind) {
+    if (!navigator.onLine) throw new Error('You are offline');
+    const c = Sync.cfg(), token = await Sync.token?.();
+    if (!c?.url || !token) throw new Error('Sign in under Settings first');
+    const body = JSON.stringify({ kind, ...(await policyPayload(f)) });
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 120000);
+    try {
+      const r = await fetch(`${c.url.replace(/\/$/, '')}/functions/v1/trips-read-doc`, { method: 'POST', signal: ctl.signal,
+        headers: { 'Content-Type': 'application/json', apikey: c.key, Authorization: `Bearer ${token}` }, body });
+      if (r.status === 422) throw new Error('The document could not be opened — it may be locked with a password');
+      if (!r.ok) throw new Error('Reading is not available right now');
+      return await r.json();
+    } catch (e) { throw e.name === 'AbortError' ? new Error('It took too long') : e instanceof TypeError ? new Error('No connection') : e; }
+    finally { clearTimeout(timer); }
+  }
+  // Attaching a policy fills in the boxes that are empty or still hold the app's own suggestion
+  function wirePolicyFill(form, tripId, c, htype) {
+    const btn = $('[data-fill]', form), msg = $('#fill-msg', form); if (!btn) return;
+    const typed = new Set(); let turn = 0;
+    form.addEventListener('input', (e) => { if (e.target.name) typed.add(e.target.name); });
+    const doc = () => { const f = store.docs.get(form.elements.fileId.value); return f && !f.deleted && !['passport', 'id', 'visa'].includes(f.data.docType) ? f : null; };
+    const suggested = c ? [] : ['from', 'to', 'traveller'];
+    const LABEL = { insurer: 'Insurer', policy: 'Policy no.', from: 'Cover from', to: 'Cover to', people: 'People', phone: htype === 'travel' ? '24/7 phone' : 'Int’l phone',
+      medical: 'Medical', cancel: 'Cancellation', baggage: 'Baggage', claim: 'How to claim', traveller: 'Traveller', member: 'Member no.', abroad: 'Care abroad' };
+    const about = '<p class="hint">Attach the policy and the boxes are filled in for you. The document is sent to Claude (Anthropic) to be read.</p>';
+    const day = (v) => /^\d{4}-\d\d-\d\d$/.test(v) && !isNaN(Date.parse(v));
+    // "MS POTCHANEE PANPHET" on the policy is Zara (Potchanee) on the trip
+    const person = (v) => { const w = v.toLowerCase().split(/[\s,.]+/); return tripTravellers(tripId).find((x) => [x.name, x.full].some((n) => n && n.toLowerCase().split(/\s+/).every((p) => w.includes(p))))?.name || v; };
+    const fill = async () => {
+      const f = doc(); if (!f) return;
+      const me = ++turn; btn.disabled = true;
+      msg.innerHTML = '<p class="hint">⏳ Reading the policy… this can take a minute.</p>';
+      try {
+        const out = await readPolicy(f, htype);
+        if (me !== turn || !form.isConnected) return;
+        if (!out.is_policy) { msg.innerHTML = '<p class="hint">This does not look like an insurance policy, so nothing was filled in.</p>'; return; }
+        const done = [], differs = [], kept = [];
+        for (let [k, v] of Object.entries(out.fields || {})) {
+          const el = form.elements[k]; if (!v || !el || !LABEL[k]) continue;
+          if ((k === 'from' || k === 'to') && !day(v)) continue;
+          if (k === 'abroad' && !/^(yes|no)$/.test(v)) continue;
+          if (k === 'traveller') v = person(v);
+          const cur = el.value.trim(); if (cur === v) continue;
+          if (!typed.has(k) && (!cur || suggested.includes(k))) { el.value = v; el.classList.add('filled'); done.push(k); }
+          else if (cur) differs.push([LABEL[k], v]);
+        }
+        // dates the app suggested from the trip, which the policy did not confirm
+        if (!c && htype === 'travel') for (const k of ['from', 'to']) if (!day(out.fields?.[k] || '') && !typed.has(k)) { form.elements[k].value = ''; kept.push(k); }
+        const missing = ['insurer', htype === 'travel' ? 'policy' : 'member', 'phone', ...kept].filter((k) => !form.elements[k].value.trim()).map((k) => LABEL[k]);
+        msg.innerHTML = `<div class="preview-box" style="margin:8px 0;font-size:14px">${done.length ? '<b>✨ Filled in from the policy</b><div class="small">Check the policy number, dates and phone number against the document before you save.</div>' : '<b>Nothing new to fill in.</b>'}
+          ${differs.length ? `<div class="small" style="margin-top:6px"><b>The policy says something different — your entry was kept:</b>${differs.map(([l, v]) => `<div><span>${esc(l)}</span>: <span data-no-tr>${esc(v)}</span></div>`).join('')}</div>` : ''}
+          ${missing.length ? `<div class="small" style="margin-top:6px"><b>Not found in the policy:</b> ${missing.map((l) => `<span>${esc(l)}</span>`).join(', ')}</div>` : ''}</div>`;
+      } catch (e) {
+        if (me === turn && form.isConnected) msg.innerHTML = `<p class="hint" style="color:var(--red)"><span>${esc(e.message)}</span>. <span>Fill in the boxes by hand, or tap “Fill in from the policy” to try again.</span></p>`;
+      } finally { if (me === turn) btn.disabled = false; }
+    };
+    form.elements.fileId.addEventListener('change', () => { turn++; btn.disabled = false; btn.hidden = !doc(); msg.innerHTML = about; fill(); });
+    btn.hidden = !doc(); btn.addEventListener('click', fill); msg.innerHTML = about;
+  }
+
   function healthForm(tripId, c, htype) {
     htype = c ? c.data.htype : htype;
     const x = c ? c.data : { traveller: myName(), kind: 'vaccination' };
@@ -405,13 +486,15 @@ const Docs = (() => {
     };
     sheet({
       title: { travel: 'Travel insurance', health: 'Health insurance', check: 'Health checklist item' }[htype],
-      body: bodies[htype] + `<div class="toolbar"><button type="button" class="btn" data-scan>＋ Add a document</button></div>` + (mine ? shareSwitch(c ? !isPrivate(c) : defShared, 'Share with trip members', htype === 'travel' ? 'On by default so everyone travelling can find the policy and the emergency number.' : 'Off by default: only you see it.') : ''),
+      body: bodies[htype] + `<div class="toolbar"><button type="button" class="btn" data-scan>＋ Add a document</button>${htype !== 'check' && mine ? '<button type="button" class="btn" data-fill hidden>✨ Fill in from the policy</button>' : ''}</div>${htype !== 'check' ? '<div id="fill-msg" role="status"></div>' : ''}` + (mine ? shareSwitch(c ? !isPrivate(c) : defShared, 'Share with trip members', htype === 'travel' ? 'On by default so everyone travelling can find the policy and the emergency number.' : 'Off by default: only you see it.') : ''),
       onOpen(form) {
         $('#hc-kinds', form)?.addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; form.elements.kind.value = b.dataset.k; $$('#hc-kinds .chip', form).forEach((y) => y.classList.toggle('on', y === b)); });
         $('[data-scan]', form).addEventListener('click', () => uploadSheet(tripId, { docType: htype === 'travel' ? 'insurance' : 'health', title: form.elements.insurer?.value || form.elements.name?.value || '' }, (ids) => {
           const s = form.elements.fileId, f = store.docs.get(ids[0]);
           s.insertAdjacentHTML('beforeend', `<option value="${f.id}">${isPrivate(f) ? '🔒 ' : ''}${esc(f.data.title || f.data.name)}</option>`); s.value = f.id;
+          s.dispatchEvent(new Event('change', { bubbles: true }));
         }));
+        wirePolicyFill(form, tripId, c, htype);
       },
       async onSave(v, form) {
         if (c && !mine && isPrivate(c)) { toast(`Only ${nameOf(tripId, c.user_id) || 'the person who added it'} can change this`); return false; }
@@ -422,6 +505,9 @@ const Docs = (() => {
         const vis = form.elements.shared ? (form.elements.shared.checked ? 'trip' : 'private') : null;
         if (!c) await newItem(tripId, 'health', { ...data, done: false }, vis || (defShared ? 'trip' : 'private'));
         else { await updateItem(c.id, (d) => Object.assign(d, data)); if (vis && mine) await setVisibility(store.docs.get(c.id), vis); }
+        // the card or policy belongs to the same person as the entry, so they can open it too
+        const lf = htype === 'health' && data.traveller && store.docs.get(data.fileId);
+        if (lf && !lf.deleted && isMineDoc(lf) && isPrivate(lf) && !lf.data.traveller) await saveDoc({ ...lf, data: { ...lf.data, traveller: data.traveller } });
         render();
       },
       onDelete: c && mine ? async () => { await saveDoc({ ...store.docs.get(c.id), deleted: true }); render(); } : null,

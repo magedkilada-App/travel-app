@@ -8,7 +8,7 @@
 import Anthropic from "npm:@anthropic-ai/sdk";
 
 const ORIGINS = ["https://magedkilada-app.github.io", "http://localhost:8790", "http://127.0.0.1:8790"];
-const MAX_TEXTS = 40, MAX_ONE = 1000, MAX_ALL = 8000;
+const MAX_TEXTS = 40, MAX_ONE = 4000, MAX_ALL = 12000;   // the same as in thai-en.js
 
 const cors = (req: Request) => {
   const o = req.headers.get("origin") || "";
@@ -58,11 +58,9 @@ Deno.serve(async (req) => {
       || (texts as string[]).join("").length > MAX_ALL) return reply(req, 400, { error: "Too much text in one request" });
 
   try {
-    const res = await client.beta.messages.create({
+    const res = await client.messages.create({
       model: "claude-haiku-5-5",
-      max_tokens: 8000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
+      max_tokens: 16000,
       output_config: {
         effort: "low",
         format: {

@@ -1206,3 +1206,20 @@ Object.assign(window.TH, {
   "Could not save: {0}": "บันทึกไม่ได้: {0}",
   "Could not read “{0}”. If it is in iCloud Drive, open it once in the Files app so it downloads to the iPhone, then add it again — or save it to “On My iPhone” first.": "อ่าน “{0}” ไม่ได้ ถ้าอยู่ใน iCloud Drive ให้เปิดในแอปไฟล์หนึ่งครั้งเพื่อดาวน์โหลดลง iPhone แล้วเพิ่มใหม่ — หรือบันทึกไว้ใน “ใน iPhone ของฉัน” ก่อน",
 });
+Object.assign(window.TH, {
+  "✨ Fill in from the policy": "✨ กรอกจากกรมธรรม์",
+  "Attach the policy and the boxes are filled in for you. The document is sent to Claude (Anthropic) to be read.": "แนบกรมธรรม์แล้วแอปจะกรอกข้อมูลให้ เอกสารจะถูกส่งให้ Claude (Anthropic) อ่าน",
+  "⏳ Reading the policy… this can take a minute.": "⏳ กำลังอ่านกรมธรรม์… อาจใช้เวลาสักครู่",
+  "This does not look like an insurance policy, so nothing was filled in.": "เอกสารนี้ไม่น่าจะเป็นกรมธรรม์ จึงไม่ได้กรอกข้อมูล",
+  "✨ Filled in from the policy": "✨ กรอกจากกรมธรรม์แล้ว",
+  "Check the policy number, dates and phone number against the document before you save.": "ตรวจเลขกรมธรรม์ วันที่ และเบอร์โทรกับเอกสารก่อนบันทึก",
+  "Nothing new to fill in.": "ไม่มีข้อมูลใหม่ให้กรอก",
+  "The policy says something different — your entry was kept:": "ข้อมูลในกรมธรรม์ต่างออกไป — เก็บข้อมูลที่คุณกรอกไว้:",
+  "Not found in the policy:": "ไม่พบในกรมธรรม์:",
+  "Fill in the boxes by hand, or tap “Fill in from the policy” to try again.": "กรอกเอง หรือกด “กรอกจากกรมธรรม์” เพื่อลองใหม่",
+  "The document could not be opened — it may be locked with a password": "เปิดเอกสารไม่ได้ — อาจล็อกด้วยรหัสผ่าน",
+  "Reading is not available right now": "ตอนนี้อ่านเอกสารไม่ได้",
+  "You are offline": "คุณออฟไลน์อยู่",
+  "This file is over 7 MB — too big to read": "ไฟล์ใหญ่เกิน 7 MB อ่านไม่ได้",
+  "When you attach a policy to an insurance entry, that document is sent to Claude (Anthropic) to fill in the form. Passports, IDs and visas are never sent.": "เมื่อแนบกรมธรรม์กับรายการประกัน เอกสารนั้นจะถูกส่งให้ Claude (Anthropic) เพื่อกรอกแบบฟอร์ม พาสปอร์ต บัตรประชาชน และวีซ่าจะไม่ถูกส่ง"
+});
