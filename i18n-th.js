@@ -1196,3 +1196,8 @@ Object.assign(window.TH, {
   "Pasted": "วางแล้ว",
   "{0} pasted": "วางแล้ว {0} รายการ",
 });
+Object.assign(window.TH, {
+  "📷 Add a photo, screenshot or PDF": "📷 เพิ่มรูป ภาพหน้าจอ หรือ PDF",
+  "PDF added — it will be kept in Documents": "เพิ่ม PDF แล้ว — จะเก็บไว้ในเอกสาร",
+  "{0} PDFs added — they will be kept in Documents": "เพิ่ม PDF {0} ไฟล์แล้ว — จะเก็บไว้ในเอกสาร",
+});

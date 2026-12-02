@@ -1201,7 +1201,7 @@ function importNote(initialImages) {
     saveLabel: 'Import',
     body: `<div data-imp-drop><p class="hint" style="margin:0 4px 8px">Paste a trip note or booking confirmations (e-tickets, hotel or restaurant emails, insurance) — or a <b>screenshot</b> of one. Pictures can be <b>kept</b> (tickets, boarding passes, passports — they open full-screen, even offline) or <b>read</b> into text on this device. You can untick or fix anything before it is saved.</p>
       <textarea class="qa-input" name="text" data-imp-text style="min-height:160px" placeholder="Paste text or a screenshot here…" autofocus></textarea>
-      <div class="toolbar" style="margin-top:6px"><label class="btn" role="button" tabindex="0">📷 Add a photo or screenshot<input type="file" accept="image/*" multiple hidden data-ocr></label></div>
+      <div class="toolbar" style="margin-top:6px"><label class="btn" role="button" tabindex="0">📷 Add a photo, screenshot or PDF<input type="file" accept="image/*,application/pdf,.pdf" multiple hidden data-ocr></label></div>
       <div id="img-choice"></div>
       <p class="small" id="ocr-msg" style="margin:4px"></p></div>
       <div id="imp-kept"></div>
@@ -1228,7 +1228,7 @@ function importNote(initialImages) {
         const priv = Docs.PRIVATE_TYPES.includes(keepType);
         const shared = keepTouched ? keepShared : !priv;
         box.innerHTML = `<h2 class="section">Pictures to keep</h2>
-          <div class="kept-thumbs">${kept.map((f, i) => `<div class="kept-th" style="background-image:url('${keptURLs[i]}')"><button type="button" data-unkeep="${i}" aria-label="Don’t keep this picture">×</button></div>`).join('')}</div>
+          <div class="kept-thumbs">${kept.map((f, i) => `<div class="kept-th" ${/pdf/.test(f.type) ? 'style="display:grid;place-items:center;font-size:34px">📄' : `style="background-image:url('${keptURLs[i]}')">`}<button type="button" data-unkeep="${i}" aria-label="Don’t keep this picture">×</button></div>`).join('')}</div>
           <div class="chips" id="kept-types">${Docs.TYPES.map(([k, i, l]) => `<button type="button" class="chip ${k === keepType ? 'on' : ''}" data-ktype="${k}">${i} ${l}</button>`).join('')}</div>
           <div class="group">${fld('Title', inp('keepTitle', keepTitle, 'placeholder="e.g. MS777 boarding pass"'))}</div>
           <div class="group" style="margin-top:10px"><label class="field"><span class="grow" style="text-align:left">Share with trip members</span><input type="checkbox" class="switch" id="keep-shared" ${shared ? 'checked' : ''}></label></div>
@@ -1276,13 +1276,20 @@ function importNote(initialImages) {
         }
         return all;
       };
-      $('[data-ocr]', form).addEventListener('change', (e) => { askImages(e.target.files); e.target.value = ''; });
+      // PDFs (an insurance policy, an e-ticket) are kept as they are; pictures get the keep / read choice
+      const isPdf = (f) => /pdf/.test(f.type) || /\.pdf$/i.test(f.name || '');
+      const addFiles = (list) => {
+        const pdfs = [...(list || [])].filter(isPdf);
+        if (pdfs.length) { kept.push(...pdfs); paintKept(); toast(pdfs.length === 1 ? 'PDF added — it will be kept in Documents' : `${pdfs.length} PDFs added — they will be kept in Documents`, 3500); }
+        askImages(list);
+      };
+      $('[data-ocr]', form).addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
       $('[data-ocr]', form).parentElement.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('[data-ocr]', form).click(); } });
-      ta.addEventListener('paste', (e) => { const imgs = imageFiles(e.clipboardData?.files); if (imgs.length) { e.preventDefault(); askImages(imgs); } });
+      ta.addEventListener('paste', (e) => { const fs = [...(e.clipboardData?.files || [])].filter((f) => isPdf(f) || /^image\//.test(f.type)); if (fs.length) { e.preventDefault(); addFiles(fs); } });
       const zone = $('[data-imp-drop]', form);
       zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('drop-on'); });
       zone.addEventListener('dragleave', () => zone.classList.remove('drop-on'));
-      zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('drop-on'); askImages(e.dataTransfer.files); });
+      zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('drop-on'); addFiles(e.dataTransfer.files); });
       if (initialImages?.length) askImages(initialImages);
       form.elements.text.addEventListener('input', () => {
         // a note pasted with photos: the photos arrive as encoded text — take them out and offer them as pictures
