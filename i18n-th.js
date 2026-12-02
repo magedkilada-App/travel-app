@@ -1230,3 +1230,20 @@ Object.assign(window.TH, {
   "Paste from Apple Notes or an email, or add a photo or PDF": "วางจาก Apple Notes หรืออีเมล หรือเพิ่มรูปหรือ PDF",
   "Already saved on this device.": "บันทึกในเครื่องนี้แล้ว"
 });
+Object.assign(window.TH, {
+  "My travellers": "ผู้เดินทางของฉัน",
+  "The people you travel with, to tick on any trip": "คนที่คุณเดินทางด้วย เลือกเพิ่มได้ในทุกทริป",
+  "Who is going?": "ใครไปบ้าง",
+  "New person": "คนใหม่",
+  "Full first name": "ชื่อจริง",
+  "Name you use, e.g. Zara": "ชื่อที่ใช้เรียก เช่น Zara",
+  "Only if different, e.g. Potchanee": "เฉพาะถ้าต่างกัน เช่น Potchanee",
+  "＋ Add to the list": "＋ เพิ่มในรายชื่อ",
+  "No one yet. Add the first person below.": "ยังไม่มีใคร เพิ่มคนแรกด้านล่าง",
+  "Type a name first": "พิมพ์ชื่อก่อน",
+  "{0} is already in the list": "{0} อยู่ในรายชื่อแล้ว",
+  "Tick who is going. The list is yours and is the same for every trip. Ticking someone does not send them the trip — use Share for that.": "เลือกว่าใครไปบ้าง รายชื่อนี้เป็นของคุณและใช้ได้กับทุกทริป การเลือกชื่อไม่ได้ส่งทริปให้คนนั้น — ใช้ปุ่มแชร์แทน",
+  "The people you travel with, ready to tick on any trip. Only you see this list. People already named on your trips are added by themselves.": "คนที่คุณเดินทางด้วย พร้อมให้เลือกในทุกทริป มีแค่คุณที่เห็นรายชื่อนี้ คนที่มีชื่ออยู่ในทริปของคุณแล้วจะถูกเพิ่มให้เอง",
+  "Trips you have already made keep the name they have.": "ทริปที่สร้างไว้แล้วจะยังใช้ชื่อเดิม",
+  "Travellers and lists": "ผู้เดินทางและรายการ"
+});

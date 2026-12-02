@@ -578,7 +578,8 @@ function viewTripHome(t) {
 function listsStrip(t) {
   const d = t.data, left = (l) => l.filter((x) => !x.done).length;
   const chips = [['shopping', '🛍', 'Shopping', left(d.shopping), d.shopping.length], ['todo', '✅', 'To-do', left(d.todo), d.todo.length], ['packing', '🧳', 'Packing', left(d.packing), d.packing.length]].filter((c) => c[4]);
-  return chips.length ? `<div class="passes" role="group" aria-label="Lists">${chips.map(([k, i, l, n]) => `<a class="pass-chip" href="#/trip/${t.id}/${k}">${i} <span>${l}</span> <b>${n || '✓'}</b></a>`).join('')}</div>` : '';
+  const who = Travellers.chip(t);
+  return chips.length || who ? `<div class="passes" role="group" aria-label="Travellers and lists">${who}${chips.map(([k, i, l, n]) => `<a class="pass-chip" href="#/trip/${t.id}/${k}">${i} <span>${l}</span> <b>${n || '✓'}</b></a>`).join('')}</div>` : '';
 }
 // "Next up": the next dated thing from now, so the trip home is useful at a glance
 function nextUp(t) {
@@ -703,11 +704,107 @@ function travellerOf(tripId, v) {
 }
 const whoName = (tripId, v) => travellerOf(tripId, v)?.name || v;                       // short name for lists
 const whoFull = (tripId, v) => { const x = travellerOf(tripId, v); return x ? (x.full ? `${x.name} (${x.full})` : x.name) : v; };
-const parseTravellers = (text, old = []) => text.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
-  const m = /^(.+?)\s*\((.+)\)$/.exec(l), name = (m ? m[1] : l).trim(), full = m ? m[2].trim() : '';
-  const prev = old.find((x) => x.name.toLowerCase() === name.toLowerCase());
-  return { id: prev?.id || uid(), name, full };
-});
+// My travellers: one personal list of the people I travel with, to pick from on every trip. It is kept in
+// my preferences (so it follows me to my devices and nobody else sees it), and anyone named on one of my
+// trips is in it without being typed again. Removed ones stay as hidden entries so a trip does not bring them back.
+const Travellers = (() => {
+  const low = (v) => String(v || '').trim().toLowerCase();
+  const names = (x) => [x.name, x.full, ...(x.aka || [])].map(low).filter(Boolean);
+  const same = (a, b) => low(a.name) === low(b.name) || names(a).includes(low(b.name)) || names(b).includes(low(a.name));
+  const find = (list, x) => list.find((y) => low(y.name) === low(x.name)) || list.find((y) => same(y, x));
+  const label = (x) => `<div class="title">${esc(x.name)}</div>${x.full ? `<div class="meta">${esc(x.full)}</div>` : ''}`;
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  function everyone() {
+    const list = structuredClone(getPrefs().travellers || []);
+    const add = (x) => { const y = find(list, x); if (!y) list.push({ id: x.id || uid(), name: x.name, full: x.full || '' }); else if (!y.full && x.full && low(x.full) !== low(y.name)) y.full = x.full; };
+    for (const d of store.docs.values()) if (d.kind === 'trip' && !d.deleted) (d.data.travellers || []).forEach(add);
+    if (myName() !== 'Me') add({ id: 'me', name: myName() });
+    return list;
+  }
+  const all = () => everyone().filter((x) => !x.hidden).sort(byName);
+  // keep people in the list even if the trip they were typed on is deleted later
+  async function remember(people) {
+    const list = structuredClone(getPrefs().travellers || []); let n = 0;
+    for (const p of people) {
+      const y = find(list, p);
+      if (!y) { list.push({ id: uid(), name: p.name, full: p.full || '' }); n++; }
+      else if (y.hidden || (!y.full && p.full)) { delete y.hidden; y.full = y.full || p.full || ''; n++; }
+    }
+    if (n) await setPrefs((q) => { q.travellers = list; });
+  }
+  const newHTML = `<div class="group" style="margin-top:14px">${fld('New person', inp('tvName', '', 'placeholder="Name you use, e.g. Zara" autocapitalize="words"'))}${fld('Full first name', inp('tvFull', '', 'placeholder="Only if different, e.g. Potchanee" autocapitalize="words"'))}
+    <button type="button" class="row center" data-tv-add>＋ Add to the list</button></div>`;
+  const pickerHTML = () => `<div class="group" data-tv-list></div>${newHTML}
+    <p class="hint">Tick who is going. The list is yours and is the same for every trip. Ticking someone does not send them the trip — use Share for that.</p>`;
+  // Draws the list inside a form; value() gives who is ticked, as travellers of the trip
+  function wire(form, current) {
+    let list = all(), on = [...current];
+    for (const x of current) if (!find(list, x)) list.push({ ...x });   // on this trip, though removed from my list
+    const box = $('[data-tv-list]', form), { tvName, tvFull } = form.elements;
+    const draw = () => { box.innerHTML = list.map((x) => `<label class="row"><div class="grow">${label(x)}</div><input type="checkbox" class="switch" data-tv="${esc(x.id)}" aria-label="${esc(x.name)}" ${find(on, x) ? 'checked' : ''}></label>`).join('') || '<div class="row muted small" style="cursor:default">No one yet. Add the first person below.</div>'; };
+    const tick = (x) => { if (!find(on, x)) on.push({ id: uid(), name: x.name, full: x.full || '' }); };
+    const addNew = () => {
+      const p = { id: uid(), name: tvName.value.trim(), full: tvFull.value.trim() }; if (!p.name) return false;
+      let x = find(list, p); if (!x) { x = p; list.push(x); } else if (!x.full && p.full) x.full = p.full;
+      tick(x); tvName.value = ''; tvFull.value = ''; draw(); return true;
+    };
+    box.addEventListener('change', (e) => {
+      const x = list.find((y) => y.id === e.target.dataset.tv); if (!x) return;
+      if (e.target.checked) tick(x); else { const y = find(on, x); on = on.filter((z) => z !== y); }
+    });
+    $('[data-tv-add]', form).addEventListener('click', () => { if (!addNew()) { toast('Type a name first'); tvName.focus(); } });
+    for (const el of [tvName, tvFull]) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addNew(); } });
+    draw();
+    return { value() { addNew(); return on; } };   // a name typed but not yet added counts too
+  }
+  // Only what I changed, so someone another person added meanwhile stays
+  const apply = (d, before, after) => {
+    const gone = before.filter((x) => !after.includes(x)).map((x) => x.id);
+    d.travellers = d.travellers.filter((x) => !gone.includes(x.id));
+    after.forEach((x) => { if (!before.includes(x) && !find(d.travellers, x)) d.travellers.push(x); });
+  };
+  // From the trip page: who is going
+  function tripSheet(tripId) {
+    const t = getTrip(tripId); if (!t) return;
+    const before = t.data.travellers; let pick;
+    if (!canEditTrip(tripId)) return sheet({ title: 'Travellers', body: `<div class="group">${before.map((x) => `<div class="row">${`<div class="grow">${label(x)}</div>`}</div>`).join('')}</div>` });
+    sheet({ title: 'Travellers', body: pickerHTML(), onOpen(form) { pick = wire(form, before); },
+      async onSave() { const after = pick.value(); await remember(after); await updateTrip(tripId, (d) => apply(d, before, after)); render(); } });
+  }
+  // Settings: the list itself
+  function manage() {
+    const list = all();
+    sheet({ title: 'My travellers',
+      body: `<div class="group">${list.map((x) => `<button type="button" class="row" data-tv-edit="${esc(x.id)}"><span class="lead">👤</span><div class="grow">${label(x)}</div><span class="chev"></span></button>`).join('') || '<div class="row muted small" style="cursor:default">No one yet. Add the first person below.</div>'}</div>${newHTML}
+        <p class="hint">The people you travel with, ready to tick on any trip. Only you see this list. People already named on your trips are added by themselves.</p>`,
+      onOpen(form, close) {
+        const { tvName, tvFull } = form.elements;
+        const add = async () => {
+          const p = { name: tvName.value.trim(), full: tvFull.value.trim() }; if (!p.name) { toast('Type a name first'); tvName.focus(); return; }
+          if (find(all(), p)) { toast(`${p.name} is already in the list`); return; }
+          await remember([p]); close(); manage();
+        };
+        $('[data-tv-add]', form).addEventListener('click', add);
+        for (const el of [tvName, tvFull]) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+        form.addEventListener('click', (e) => { const b = e.target.closest('[data-tv-edit]'); if (b) { close(); edit(list.find((x) => x.id === b.dataset.tvEdit)); } });
+      } });
+  }
+  function edit(x) {
+    const put = (fn) => setPrefs((q) => { q.travellers = q.travellers || []; let y = find(q.travellers, x); if (!y) { y = { id: x.id === 'me' ? uid() : x.id, name: x.name, full: x.full || '' }; q.travellers.push(y); } fn(y); });
+    sheet({ title: x.name,
+      body: `<div class="group">${fld('Name', inp('name', x.name, 'autofocus autocapitalize="words"'))}${fld('Full first name', inp('full', x.full, 'placeholder="Only if different, e.g. Potchanee" autocapitalize="words"'))}</div><p class="hint">Trips you have already made keep the name they have.</p>`,
+      async onSave(v) {
+        const name = v.name.trim(); if (!name) { toast('Type a name first'); return false; }
+        const other = all().find((y) => y.id !== x.id && low(y.name) === low(name)); if (other) { toast(`${name} is already in the list`); return false; }
+        await put((y) => { if (low(y.name) !== low(name)) y.aka = [...new Set([...(y.aka || []), y.name])]; y.name = name; y.full = v.full.trim(); });
+        manage();
+      },
+      onDelete: async () => { await put((y) => { y.hidden = true; }); manage(); },
+      deleteLabel: 'Remove from my list' });
+  }
+  const chip = (t) => !t.data.travellers.length && !canEditTrip(t.id) ? '' : `<button class="pass-chip" data-act="trip-travellers" data-id="${t.id}">👥 ${t.data.travellers.length ? `<span data-no-tr>${esc(t.data.travellers.map((x) => x.name).join(', '))}</span>` : '<span>Who is going?</span>'}</button>`;
+  return { all, remember, pickerHTML, wire, apply, tripSheet, manage, chip };
+})();
 function travellerField(tripId, val) {
   const names = [...new Set([...tripTravellers(tripId).map((x) => x.name), myName(), ...tripMembers(tripId).map(memberName)])].filter(Boolean);
   val = whoName(tripId, val);
@@ -717,6 +814,8 @@ function travellerField(tripId, val) {
 function tripForm(t) {
   const d = t ? t.data : { name: '', destination: '', start: '', end: '', emoji: '✈️' };
   const owner = !t || canManage(t.id);
+  const going = t ? t.data.travellers : Travellers.all().filter((x) => x.name === myName()).map((x) => ({ id: uid(), name: x.name, full: x.full || '' }));   // a new trip starts with me on it
+  let pick;
   sheet({
     title: t ? 'Edit trip' : 'New trip',
     saveLabel: t ? 'Save' : 'Create',
@@ -724,10 +823,10 @@ function tripForm(t) {
       ${fld('From', inp('start', d.start, 'type="date"'))}${fld('To', inp('end', d.end, 'type="date"'))}</div>
       <p class="hint">Visiting several places? Add each one with its dates under Weather.</p>
       <h2 class="section">Travellers</h2>
-      <div class="group">${fld('', `<textarea name="travellers" rows="3" placeholder="One per line, e.g.\nMaged\nZara (Potchanee)">${esc((d.travellers || []).map((x) => x.full ? `${x.name} (${x.full})` : x.name).join('\n'))}</textarea>`, 'stack')}</div>
-      <p class="hint">Write the name you use, with the full first name in brackets if it differs — e.g. <i>Zara (Potchanee)</i>. Documents, insurance and shopping filed under either name show under one person.</p>
+      ${Travellers.pickerHTML()}
       <h2 class="section">Icon</h2><div class="chips" id="emoji-chips">${EMOJIS.map((e) => `<button type="button" class="chip ${e === d.emoji ? 'on' : ''}" data-emoji="${e}">${e}</button>`).join('')}</div><input type="hidden" name="emoji" value="${esc(d.emoji)}">`,
     onOpen(form) {
+      pick = Travellers.wire(form, going);
       $('#emoji-chips', form).addEventListener('click', (e) => {
         const b = e.target.closest('[data-emoji]'); if (!b) return;
         $$('.chip', form).forEach((c) => c.classList.toggle('on', c === b)); form.elements.emoji.value = b.dataset.emoji;
@@ -737,14 +836,16 @@ function tripForm(t) {
     async onSave(v) {
       if (!v.name.trim()) { toast('Give the trip a name'); return false; }
       if (v.end && v.start && v.end < v.start) { toast('“To” is before “From”'); return false; }
-      const f = { name: v.name.trim(), destination: v.destination.trim(), start: v.start, end: v.end || v.start, emoji: v.emoji, travellers: parseTravellers(v.travellers || '', t ? t.data.travellers : []) };
+      const f = { name: v.name.trim(), destination: v.destination.trim(), start: v.start, end: v.end || v.start, emoji: v.emoji }, who = pick.value();
+      await Travellers.remember(who);
       if (t) await updateTrip(t.id, (x) => {
         // a trip with one destination keeps it in step with the trip's own place and dates
         const single = x.destinations.length <= 1 && (!x.destinations[0] || x.destinations[0].name === x.destination);
         Object.assign(x, f);
+        Travellers.apply(x, going, who);
         if (single && f.destination) x.destinations = [{ ...(x.destinations[0] || { id: t.id + '-dest' }), name: f.destination, start: f.start, end: f.end }];
       });
-      else { const n = newTrip(f); await saveDoc(n); location.hash = `#/trip/${n.id}`; }
+      else { const n = newTrip({ ...f, travellers: who }); await saveDoc(n); location.hash = `#/trip/${n.id}`; }
       render();
     },
     onDelete: !t ? null : owner
@@ -1590,6 +1691,7 @@ function viewSettings() {
     <button class="row" data-act="export"><span class="lead">⬆️</span><div class="grow">Export backup<div class="meta">All trips, templates and files in one file</div></div><span class="chev"></span></button>
     <button class="row" data-act="export-claude"><span class="lead">🤖</span><div class="grow">Export a trip for Claude to review<div class="meta">The plan only — no private items, passport numbers or files. Restore Claude’s refined file below.</div></div><span class="chev"></span></button>
     <label class="row"><span class="lead">⬇️</span><div class="grow">Restore backup / import a trip file<div class="meta">Merges with what is here — nothing is deleted</div></div><span class="chev"></span><input type="file" id="restore-in" accept=".json,application/json" hidden></label>
+    <button class="row" data-act="my-travellers"><span class="lead">👥</span><div class="grow">My travellers<div class="meta">The people you travel with, to tick on any trip</div></div><span class="chev"></span></button>
     <button class="row" data-act="templates"><span class="lead">🧳</span><div class="grow">Templates<div class="meta">${templates('packing').length} packing · ${templates('documents').length} document checklists</div></div><span class="chev"></span></button>
   </div>
 
@@ -1931,6 +2033,8 @@ Object.assign(ACTIONS, {
     render();
   },
   'new-trip': () => tripForm(null),
+  'trip-travellers': (el) => Travellers.tripSheet(el.dataset.id),
+  'my-travellers': () => Travellers.manage(),
   'edit-trip': (el) => tripForm(getTrip(el.dataset.id)),
   people: (el) => peopleSheet(el.dataset.id),
   'import-note': () => importNote(),
