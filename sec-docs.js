@@ -347,9 +347,28 @@ const Docs = (() => {
   // ------------------------------------------------------------ Health & insurance
   const CDC = 'https://wwwnc.cdc.gov/travel', WHO = 'https://www.who.int/health-topics/travel-and-health';
   const tel = (n) => n ? `<a href="tel:${esc(n.replace(/[^\d+]/g, ''))}" onclick="event.stopPropagation()">📞 ${esc(n)}</a>` : '';
+  // The dates a policy has to span: those of the people it names, when their own journeys (named in the
+  // title or details, e.g. "Zara · Thai Airways") show when they leave and return; otherwise the whole trip.
+  function coverSpan(t, x) {
+    const d = t.data, trip = { start: d.start, end: d.end || d.start, who: '' };
+    const has = (text, p) => [p.name, p.full].some((n) => n && new RegExp(`(^|[^\\p{L}\\p{M}])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{M}])`, 'iu').test(text || ''));
+    const who = (d.travellers || []).filter((p) => has(x.people, p));
+    if (!who.length || who.length === d.travellers.length) return trip;
+    const days = [];
+    for (const p of who) {
+      const own = d.transport.filter((y) => y.date && has(`${y.title} ${y.details}`, p)).flatMap((y) => [y.date, y.endDate || y.date]).sort();
+      if (!own.length || own[0] === own[own.length - 1]) return trip;   // the way there and back are not both known
+      days.push(own[0], own[own.length - 1]);
+    }
+    days.sort();
+    return { start: days[0], end: days[days.length - 1], who: who.map((p) => p.name).join(', ') };
+  }
+  const coverGap = (t, x) => { const s = coverSpan(t, x); return !!(s.start && x.from && x.to && (x.from > s.start || x.to < s.end)); };
   function coverWarning(t, x) {
-    const { start, end } = t.data;
+    const { start, end, who } = coverSpan(t, x);
     if (!start || !x.from || !x.to) return '';
+    if (who) return coverGap(t, x) ? `<div class="meta" style="color:var(--red)">⚠️ Cover (${esc(fmtDay(x.from))} – ${esc(fmtDay(x.to))}) does not span ${esc(who)}’s travel dates (${esc(fmtRange(start, end))}).</div>`
+      : `<div class="meta" style="color:var(--green)">✓ Covers ${esc(who)}’s travel dates (${esc(fmtRange(start, end))})</div>`;
     if (x.from > start || x.to < (end || start)) return `<div class="meta" style="color:var(--red)">⚠️ Cover (${esc(fmtDay(x.from))} – ${esc(fmtDay(x.to))}) does not span the whole trip (${esc(fmtRange(start, end))}).</div>`;
     return `<div class="meta" style="color:var(--green)">✓ Covers the whole trip</div>`;
   }
@@ -549,5 +568,5 @@ const Docs = (() => {
     return `<div class="passes" role="group" aria-label="Tickets and boarding passes">${fs.map((f) => `<button class="pass-chip" data-act="open-file" data-file="${f.id}">${typeOf(f.data.docType)[1]} ${esc(f.data.title || f.data.traveller || typeOf(f.data.docType)[2])}${f.data.title && f.data.traveller ? ' · ' + esc(f.data.traveller) : ''}</button>`).join('')}</div>`;
   }
 
-  return { uploadSheet, openFile, saveFiles, ownCopy, readProblem, deleteFiles, deleteWarning, passesStrip, TYPES, PRIVATE_TYPES };
+  return { uploadSheet, openFile, saveFiles, ownCopy, readProblem, deleteFiles, deleteWarning, coverSpan, coverGap, passesStrip, TYPES, PRIVATE_TYPES };
 })();

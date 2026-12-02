@@ -1258,3 +1258,7 @@ Object.assign(window.TH, {
   "{0} · checklist {1} of {2}": "{0} · เช็กลิสต์ {1} จาก {2}",
   "{0} · {1} of {2} ticked": "{0} · ติ๊กแล้ว {1} จาก {2}"
 });
+Object.assign(window.TH, {
+  "⚠️ Cover ({0} – {1}) does not span {2}’s travel dates ({3}).": "⚠️ ความคุ้มครอง ({0} – {1}) ไม่ครอบคลุมวันเดินทางของ {2} ({3})",
+  "✓ Covers {0}’s travel dates ({1})": "✓ ครอบคลุมวันเดินทางของ {0} ({1})"
+});
