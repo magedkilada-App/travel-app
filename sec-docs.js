@@ -92,10 +92,12 @@ const Docs = (() => {
   async function openFile(id) {
     const f = store.docs.get(id); if (!f || f.deleted) return;
     let b = await DB.get('blobs', id);
+    if (b && !(b.blob?.size > 0)) b = null;   // a picture that lost its bytes on this device (see DB.ownBytes)
     if (!b) {
       toast('Downloading…');
       try { b = await Sync.download(id); } catch { b = null; }
-      if (!b) { toast('Not on this device yet — connect to the internet and sync.'); return; }
+      // still open its details, so it can be renamed or deleted even when the picture itself never arrived
+      if (!b?.blob?.size) { toast('This picture is not on this device — it may not have uploaded from the device that added it.', 5000); fileForm(id); return; }
     }
     const url = blobURL(id, b.blob);
     const isImg = /image/.test(f.data.type), isPdf = /pdf/.test(f.data.type);
