@@ -793,7 +793,15 @@ function itemForm(tripId, sec, item, prefill, draft) {
       render();
       if (!item) offerTodoTicks(tripId, [{ sec, ...it }]);
     },
-    onDelete: item ? async () => { await updateTrip(tripId, (d) => { d[sec] = d[sec].filter((y) => y.id !== item.id); }); render(); } : null,
+    onDelete: item ? async () => {
+      await updateTrip(tripId, (d) => { d[sec] = d[sec].filter((y) => y.id !== item.id); });
+      // a booking that is cancelled usually takes its ticket / voucher with it — but a file may also be
+      // attached to another booking, so only the ones nothing else uses are offered
+      const others = new Set((getTrip(tripId)?.data ? SEC_KEYS.flatMap((k) => getTrip(tripId).data[k].flatMap((y) => y.fileIds || [])) : []));
+      const files = (item.fileIds || []).map((id) => store.docs.get(id)).filter((f) => f && !f.deleted && !others.has(f.id) && (isMineDoc(f) || !isPrivate(f)));
+      if (files.length && confirm(`Also delete the ${files.length === 1 ? 'document' : files.length + ' documents'} attached to it?\n\n${files.map((f) => '• ' + (f.data.title || f.data.name)).join('\n')}\n\nCancel = keep ${files.length === 1 ? 'it' : 'them'} in Documents.`)) await Docs.deleteFiles(files.map((f) => f.id));
+      render();
+    } : null,
   });
 }
 // "I parked here": the location is read only when the button is tapped (the browser asks permission then)

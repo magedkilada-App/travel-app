@@ -88,6 +88,28 @@ const Docs = (() => {
     });
   }
 
+  // ------------------------------------------------------------ deleting
+  // Plans change and documents expire. Deleting removes the file on every device at their next sync
+  // and from the cloud storage, and unlinks it from bookings and the checklist that pointed at it.
+  const canDelete = (f) => isMineDoc(f) || (!isPrivate(f) && canEditTrip(f.data.tripId));
+  async function deleteFiles(ids) {
+    const fs = ids.map((id) => store.docs.get(id)).filter((f) => f && !f.deleted && canDelete(f));
+    for (const f of fs) { await saveDoc({ ...f, deleted: true }); await DB.del('blobs', f.id); }
+    const gone = new Set(fs.map((f) => f.id));
+    for (const tripId of new Set(fs.map((f) => f.data.tripId))) {
+      if (canEditTrip(tripId)) await updateTrip(tripId, (d) => { for (const s of SEC_KEYS) d[s].forEach((x) => { if (x.fileIds) x.fileIds = x.fileIds.filter((y) => !gone.has(y)); }); });
+      for (const c of checks(tripId)) if (gone.has(c.data.fileId) && isMineDoc(c)) await updateItem(c.id, (d) => { d.fileId = ''; });
+    }
+    return fs.length;
+  }
+  const deleteWarning = (fs) => {
+    const shared = fs.filter((f) => !isPrivate(f) && isShared(f.data.tripId)).length;
+    return (fs.length === 1 ? `Delete “${fs[0].data.title || fs[0].data.name}”?` : `Delete ${fs.length} documents?`)
+      + (shared ? `\n\nThey are removed for everyone on the trip.` : '') + `\n\nThis cannot be undone. A copy you shared outside the app (WhatsApp, Photos…) is not affected.`;
+  };
+  // Expiry date (optional): passports, visas, insurance, tickets for a plan that changed
+  const expiredOn = (f) => f.data.expires && f.data.expires < todayISO();
+
   // ------------------------------------------------------------ viewer
   async function openFile(id) {
     const f = store.docs.get(id); if (!f || f.deleted) return;
@@ -105,7 +127,7 @@ const Docs = (() => {
     const v = document.createElement('div');
     const pass = isImg && PASS_TYPES.includes(f.data.docType);
     v.className = 'viewer' + (isImg ? ' v-img' : '') + (pass ? ' v-pass' : '');
-    v.innerHTML = `<div class="vbar"><button data-v="close">Done</button><span class="nm">${esc(f.data.title || f.data.name)}<br><small style="opacity:.7">${esc(lockNote(f))}</small></span>${mine || !isPrivate(f) ? '<button data-v="info">Details</button>' : ''}<button data-v="share">Share</button></div>
+    v.innerHTML = `<div class="vbar"><button data-v="close">Done</button><span class="nm">${esc(f.data.title || f.data.name)}<br><small style="opacity:.7">${esc(lockNote(f))}</small></span>${mine || !isPrivate(f) ? '<button data-v="info">Details</button>' : ''}<button data-v="share">Share</button>${canDelete(f) ? '<button data-v="del" aria-label="Delete">🗑</button>' : ''}</div>
       <div class="vbody">${isImg ? `<img src="${url}" alt="${esc(f.data.title || f.data.name)}" data-v="zoom">` : isPdf ? `<iframe src="${url}" title="${esc(f.data.name)}"></iframe>` : `<div style="color:#fff;text-align:center;padding:30px">📎 ${esc(f.data.name)}<br><br><a href="${url}" download="${esc(f.data.name)}" style="color:#64D2FF">Open / save file</a></div>`}</div>`;
     if (isImg) v.insertAdjacentHTML('beforeend', `<div class="vtip">${pass ? 'Turn your screen brightness up for the scanner · ' : ''}Tap the picture to zoom</div>`);
     document.body.appendChild(v); document.body.classList.add('sheet-open');
@@ -117,6 +139,7 @@ const Docs = (() => {
       if (a === 'close') close();
       if (a === 'zoom') v.classList.toggle('zoomed');
       if (a === 'info') { close(); fileForm(id); }
+      if (a === 'del') { if (!confirm(deleteWarning([f]))) return; close(); await deleteFiles([id]); render(); toast('Deleted'); }
       if (a === 'share') {
         if (isPrivate(f) && !confirm('This is a private document. Share a copy outside the app?')) return;
         const file = new File([b.blob], f.data.name, { type: f.data.type });
@@ -131,13 +154,14 @@ const Docs = (() => {
     sheet({
       title: 'Document details',
       body: `<div class="chips" id="ff-types">${TYPES.map(([k, i, l]) => `<button type="button" class="chip ${k === (f.data.docType || 'other') ? 'on' : ''}" data-type="${k}">${i} ${l}</button>`).join('')}</div><input type="hidden" name="docType" value="${esc(f.data.docType || 'other')}">
-        <div class="group">${fld('Title', inp('title', f.data.title || '', `placeholder="${esc(f.data.name)}"`))}${travellerField(f.data.tripId, f.data.traveller)}</div>
+        <div class="group">${fld('Title', inp('title', f.data.title || '', `placeholder="${esc(f.data.name)}"`))}${travellerField(f.data.tripId, f.data.traveller)}${fld('Expires', inp('expires', f.data.expires || '', 'type="date"'))}</div>
+        ${expiredOn(f) ? '<p class="hint" style="color:var(--red)">⚠️ Expired — delete it if you no longer need it.</p>' : ''}
         ${mine ? shareSwitch(!isPrivate(f), 'Share with trip members', isPrivate(f) ? '🔒 Private: only you can open it.' : 'Everyone on this trip can open it. Switching this off removes it from their devices at their next sync.') : `<p class="hint">${isPrivate(f) ? '🔒 Private to whoever added it.' : 'Shared with the trip by whoever added it; only they can make it private.'}</p>`}`,
       onOpen(form) {
         $('#ff-types', form).addEventListener('click', (e) => { const c = e.target.closest('[data-type]'); if (!c) return; form.elements.docType.value = c.dataset.type; $$('#ff-types .chip', form).forEach((x) => x.classList.toggle('on', x === c)); });
       },
       async onSave(v, form) {
-        let doc = { ...f, data: { ...f.data, docType: v.docType, title: v.title.trim(), traveller: v.traveller.trim() } };
+        let doc = { ...f, data: { ...f.data, docType: v.docType, title: v.title.trim(), traveller: v.traveller.trim(), expires: v.expires || '' } };
         await saveDoc(doc);
         if (mine) {
           const want = form.elements.shared.checked ? 'trip' : 'private';
@@ -149,11 +173,7 @@ const Docs = (() => {
         }
         render();
       },
-      onDelete: mine || !isPrivate(f) ? async () => {
-        await saveDoc({ ...f, deleted: true }); await DB.del('blobs', id);
-        if (canEditTrip(f.data.tripId)) await updateTrip(f.data.tripId, (d) => { for (const s of SEC_KEYS) d[s].forEach((x) => { if (x.fileIds) x.fileIds = x.fileIds.filter((y) => y !== id); }); });
-        render(); toast('Deleted');
-      } : null,
+      onDelete: canDelete(f) ? async () => { await deleteFiles([id]); render(); toast('Deleted'); } : null,
       deleteLabel: isShared(f.data.tripId) && !isPrivate(f) ? 'Delete for everyone' : 'Delete document',
     });
   }
@@ -239,13 +259,20 @@ const Docs = (() => {
     });
   }
 
+  // Select mode: tap several documents, then delete them together
+  let picking = null;   // { trip, ids: Set }
   VIEWS.documents = (t) => {
     const files = tripFiles(t.id);
+    const expired = files.filter((f) => expiredOn(f) && canDelete(f));
+    if (picking && (picking.trip !== t.id || picking.hash !== location.hash)) picking = null;
     const groups = TYPES.map(([k, i, l]) => [k, i, l, files.filter((f) => (f.data.docType || 'other') === k)]).filter((g) => g[3].length);
     return `${checklistHTML(t)}
       <h2 class="section">Files</h2>
-      <div class="toolbar"><button class="btn primary" data-act="doc-upload" data-id="${t.id}">＋ Add photo or PDF</button></div>
-      ${groups.length ? groups.map(([k, i, l, fs]) => `<div class="sub" style="margin:12px 4px 6px">${i} ${esc(l)}</div><div class="files">${fs.map((f) => `<button class="file-tile" data-act="open-file" data-file="${f.id}"><div class="th" data-thumb="${f.id}"${urlCache.has(f.id) ? ` style="background-image:url(${urlCache.get(f.id)})"` : ''}>${/pdf/.test(f.data.type) ? '📄' : /image/.test(f.data.type) ? '' : '📎'}</div><div class="fn">${isPrivate(f) ? '🔒 ' : ''}${esc(f.data.title || f.data.name)}${f.data.traveller ? ' · ' + esc(f.data.traveller) : ''}</div></button>`).join('')}</div>`).join('')
+      ${picking?.trip === t.id
+        ? `<div class="toolbar pick-bar"><span class="grow small">${picking.ids.size ? `${picking.ids.size} selected` : 'Tap the documents to delete'}</span>${expired.length ? `<button class="btn" data-act="file-pick-expired" data-id="${t.id}">Select expired</button>` : ''}<button class="btn danger" data-act="file-pick-delete" ${picking.ids.size ? '' : 'disabled'}>🗑 Delete${picking.ids.size ? ' ' + picking.ids.size : ''}</button><button class="btn" data-act="file-pick-cancel">Cancel</button></div>`
+        : `<div class="toolbar"><button class="btn primary" data-act="doc-upload" data-id="${t.id}">＋ Add photo or PDF</button>${files.some(canDelete) ? `<button class="btn" data-act="file-pick" data-id="${t.id}">Select…</button>` : ''}</div>
+          ${expired.length ? `<div class="preview-box" style="margin:8px 0;color:var(--red)">⚠️ ${expired.length} document${expired.length === 1 ? ' has' : 's have'} expired. <button class="btn" style="margin-left:6px" data-act="file-pick-expired" data-id="${t.id}">Review and delete</button></div>` : ''}`}
+      ${groups.length ? groups.map(([k, i, l, fs]) => `<div class="sub" style="margin:12px 4px 6px">${i} ${esc(l)}</div><div class="files">${fs.map((f) => `<button class="file-tile${picking?.trip === t.id ? (picking.ids.has(f.id) ? ' picked' : canDelete(f) ? ' pickable' : ' unpickable') : ''}" data-act="${picking?.trip === t.id ? 'file-pick-toggle' : 'open-file'}" data-file="${f.id}"${picking?.trip === t.id ? ` aria-pressed="${picking.ids.has(f.id)}"` : ''}><div class="th" data-thumb="${f.id}"${urlCache.has(f.id) ? ` style="background-image:url(${urlCache.get(f.id)})"` : ''}>${/pdf/.test(f.data.type) ? '📄' : /image/.test(f.data.type) ? '' : '📎'}</div><div class="fn">${expiredOn(f) ? '<span style="color:var(--red)">⚠️ Expired · </span>' : ''}${isPrivate(f) ? '🔒 ' : ''}${esc(f.data.title || f.data.name)}${f.data.traveller ? ' · ' + esc(f.data.traveller) : ''}</div></button>`).join('')}</div>`).join('')
         : '<div class="empty small">Tickets, boarding passes, bookings, visas, passport scans — snap a photo or add a PDF. They are kept on each device for offline use.</div>'}
       <div class="preview-box" style="margin-top:16px;font-size:14px"><b>What is protected</b><ul>
         <li>🔒 Private documents (passport, ID, visa and health by default) can only be opened by the person who added them — the database and the private file bucket check this on every request. There are no public links.</li>
@@ -350,6 +377,19 @@ const Docs = (() => {
   const tripOfItem = (el) => el.dataset.id || store.docs.get(el.dataset.item)?.data.tripId;
   Object.assign(ACTIONS, {
     'open-file': (el) => openFile(el.dataset.file),
+    'file-pick': (el) => { picking = { trip: el.dataset.id, hash: location.hash, ids: new Set() }; render(); },
+    'file-pick-expired': (el) => { picking = { trip: el.dataset.id, hash: location.hash, ids: new Set(tripFiles(el.dataset.id).filter((f) => expiredOn(f) && canDelete(f)).map((f) => f.id)) }; render(); },
+    'file-pick-cancel': () => { picking = null; render(); },
+    'file-pick-toggle': (el) => {
+      const f = store.docs.get(el.dataset.file); if (!picking || !f) return;
+      if (!canDelete(f)) { toast(isPrivate(f) ? 'Only the person who added it can delete it' : 'View only — you cannot delete it'); return; }
+      picking.ids.has(f.id) ? picking.ids.delete(f.id) : picking.ids.add(f.id); render();
+    },
+    'file-pick-delete': async () => {
+      const fs = [...(picking?.ids || [])].map((id) => store.docs.get(id)).filter(Boolean);
+      if (!fs.length || !confirm(deleteWarning(fs))) return;
+      const n = await deleteFiles(fs.map((f) => f.id)); picking = null; render(); toast(`Deleted ${n}`);
+    },
     'doc-upload': (el) => uploadSheet(el.dataset.id),
     'dc-template': (el) => applyTemplate(el.dataset.id),
     'dc-add': (el) => checkForm(el.dataset.id),
@@ -369,5 +409,5 @@ const Docs = (() => {
     return `<div class="passes" role="group" aria-label="Tickets and boarding passes">${fs.map((f) => `<button class="pass-chip" data-act="open-file" data-file="${f.id}">${typeOf(f.data.docType)[1]} ${esc(f.data.title || f.data.traveller || typeOf(f.data.docType)[2])}${f.data.title && f.data.traveller ? ' · ' + esc(f.data.traveller) : ''}</button>`).join('')}</div>`;
   }
 
-  return { uploadSheet, openFile, saveFiles, passesStrip, TYPES, PRIVATE_TYPES };
+  return { uploadSheet, openFile, saveFiles, deleteFiles, deleteWarning, passesStrip, TYPES, PRIVATE_TYPES };
 })();
