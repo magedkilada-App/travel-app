@@ -58,10 +58,13 @@ const Docs = (() => {
     let type = pre.docType || 'ticket';
     let shared = !PRIVATE_TYPES.includes(type);
     let touched = false;
+    const pasted = [];
     sheet({
       title: 'Add document',
       saveLabel: 'Add',
-      body: `<div class="group"><label class="row add" style="justify-content:center">📷 Choose photo or PDF…<input type="file" name="files" accept="image/*,application/pdf,.pdf,.pkpass" multiple hidden></label></div>
+      body: `<div class="group"><label class="row add" style="justify-content:center">📷 Choose photo or PDF…<input type="file" name="files" accept="image/*,application/pdf,.pdf,.pkpass" multiple hidden></label>
+          <button type="button" class="row add" style="justify-content:center" data-paste-btn>📋 Paste a copied PDF or picture</button></div>
+        <textarea class="paste-box" data-paste rows="2" aria-label="Paste a PDF or picture here" placeholder="…or touch and hold here, then tap Paste"></textarea>
         <p class="hint" id="up-names">No file chosen.</p>
         <h2 class="section">What is it</h2>
         <div class="chips" id="up-types">${TYPES.map(([k, i, l]) => `<button type="button" class="chip ${k === type ? 'on' : ''}" data-type="${k}">${i} ${l}</button>`).join('')}</div>
@@ -74,7 +77,34 @@ const Docs = (() => {
             ? 'Everyone on this trip can open it on their devices.'
             : '🔒 Private: only you can open it, on your own signed-in devices. The file is kept in a private storage bucket — no public links.';
         };
-        form.elements.files.addEventListener('change', () => { const f = [...form.elements.files.files]; $('#up-names', form).textContent = f.length ? f.map((x) => x.name).join(', ') : 'No file chosen.'; });
+        // Files can be chosen, or copied elsewhere (Files, Mail, Photos: Share → Copy) and pasted here
+        const names = () => { const f = [...form.elements.files.files, ...pasted]; $('#up-names', form).textContent = f.length ? f.map((x) => x.name).join(', ') : 'No file chosen.'; };
+        form.elements.files.addEventListener('change', names);
+        const keepable = (f) => f && f.size !== 0 && (/^image\/|pdf|pkpass/.test(f.type) || /\.(pdf|pkpass)$/i.test(f.name || ''));
+        const named = (f) => f.name && !/^(image|blob)(\.\w+)?$/i.test(f.name) ? f
+          : new File([f], `Pasted ${/pdf/.test(f.type) ? 'document' : 'picture'} ${todayISO()}.${/pdf/.test(f.type) ? 'pdf' : (f.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg')}`, { type: f.type });
+        const got = (fs) => {
+          fs = fs.filter(keepable);
+          if (!fs.length) { toast('Nothing to paste — first copy the PDF or picture (in Files, Mail or Photos: Share → Copy)', 5000); return; }
+          pasted.push(...fs.map(named)); names(); toast(fs.length === 1 ? 'Pasted' : `${fs.length} pasted`);
+        };
+        $('[data-paste]', form).addEventListener('paste', (e) => {
+          e.preventDefault(); e.stopPropagation();
+          let fs = [...(e.clipboardData?.files || [])];
+          if (!fs.filter(keepable).length) fs = Clean.pastedPictures(e.clipboardData?.getData('text/plain') || '')?.pictures || [];   // Apple Notes pictures arrive as text
+          got(fs); e.target.value = '';
+        });
+        $('[data-paste-btn]', form).addEventListener('click', async () => {
+          if (!navigator.clipboard?.read) { $('[data-paste]', form).focus(); toast('Touch and hold the box below, then tap Paste'); return; }
+          try {
+            const fs = [];
+            for (const item of await navigator.clipboard.read()) {
+              const t = item.types.find((x) => /^image\/|application\/pdf/.test(x));
+              if (t) { const b = await item.getType(t); fs.push(new File([b], '', { type: t })); }
+            }
+            if (fs.length) got(fs); else { $('[data-paste]', form).focus(); toast('Touch and hold the box below, then tap Paste', 4000); }
+          } catch { $('[data-paste]', form).focus(); toast('Touch and hold the box below, then tap Paste', 4000); }
+        });
         $('#up-types', form).addEventListener('click', (e) => {
           const c = e.target.closest('[data-type]'); if (!c) return;
           type = c.dataset.type; $$('#up-types .chip', form).forEach((x) => x.classList.toggle('on', x === c));
@@ -82,10 +112,9 @@ const Docs = (() => {
         });
         form.elements.shared.addEventListener('change', () => { touched = true; paintHint(); });
         paintHint();
-        setTimeout(() => form.elements.files.click(), 80);
       },
       async onSave(v, form) {
-        const files = [...form.elements.files.files];
+        const files = [...form.elements.files.files, ...pasted];
         if (!files.length) { toast('Choose a photo or PDF first'); return false; }
         const ids = await saveFiles(tripId, files, { docType: type, shared: form.elements.shared.checked, title: v.title.trim(), traveller: v.traveller.trim() });
         toast(ids.length === 1 ? 'Document added' : `${ids.length} documents added`);

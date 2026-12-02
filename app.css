@@ -435,3 +435,4 @@ body.view-only [data-act="use-template"], body.view-only [data-act="day-move"] {
 .file-tile.picked::after { content: '✓'; background: var(--red); color: #fff; font: 700 14px/22px system-ui; text-align: center; }
 .file-tile.picked { outline: 3px solid var(--red); }
 .file-tile.unpickable { opacity: .4; }
+.paste-box { width: 100%; box-sizing: border-box; margin: 8px 0 0; padding: 10px 12px; border: 1.5px dashed var(--sep, #ccc); border-radius: 12px; background: var(--card); color: var(--label); font: inherit; resize: none; caret-color: transparent; }

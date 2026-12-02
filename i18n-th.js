@@ -1188,3 +1188,11 @@ Object.assign(window.TH, {
   "Only {0} can change this": "มีแค่ {0} ที่แก้ไขได้",
   "🔒 Private documents (passport, ID, visa and health by default) can only be opened by the person who added them — and, when one is filed under another trip member's name (Traveller, or their name in the title), by that person too. The database and the private file bucket check this on every request. There are no public links. Only the person who added it can change or delete it.": "🔒 เอกสารส่วนตัว (พาสปอร์ต บัตรประชาชน วีซ่า และข้อมูลสุขภาพ) เปิดได้เฉพาะคนที่เพิ่ม — และถ้าเป็นเอกสารของสมาชิกคนอื่นในทริป (ชื่ออยู่ในช่องผู้เดินทางหรือในชื่อเอกสาร) คนนั้นก็เปิดได้ด้วย ฐานข้อมูลและที่เก็บไฟล์ส่วนตัวตรวจสอบทุกครั้ง ไม่มีลิงก์สาธารณะ มีแค่คนที่เพิ่มที่แก้ไขหรือลบได้",
 });
+Object.assign(window.TH, {
+  "📋 Paste a copied PDF or picture": "📋 วาง PDF หรือรูปที่คัดลอกไว้",
+  "…or touch and hold here, then tap Paste": "…หรือแตะค้างที่นี่ แล้วกด วาง",
+  "Nothing to paste — first copy the PDF or picture (in Files, Mail or Photos: Share → Copy)": "ไม่มีอะไรให้วาง — คัดลอก PDF หรือรูปก่อน (ในแอปไฟล์ เมล หรือรูปภาพ: แชร์ → คัดลอก)",
+  "Touch and hold the box below, then tap Paste": "แตะค้างที่ช่องด้านล่าง แล้วกด วาง",
+  "Pasted": "วางแล้ว",
+  "{0} pasted": "วางแล้ว {0} รายการ",
+});
