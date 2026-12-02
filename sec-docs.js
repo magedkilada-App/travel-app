@@ -389,8 +389,10 @@ const Docs = (() => {
     const hiCard = (c) => { const x = c.data; return `<div class="row" data-act="health-edit" data-item="${c.id}" role="button" tabindex="0"><span class="lead">🏥</span><div class="grow">
         <div class="title"><b>${esc(x.insurer || 'Health insurance')}</b>${x.traveller ? ` <span class="muted small">· ${esc(whoFull(t.id, x.traveller))}</span>` : ''}</div>
         ${x.member ? `<div class="conf"><code>${esc(x.member)}</code><button class="copy-btn" data-act="copy" data-text="${esc(x.member)}">Copy</button></div>` : ''}
+        ${x.from || x.to ? `<div class="meta">Cover ${esc(fmtRange(x.from, x.to))}</div>` : ''}${x.abroad === 'yes' || coverGap(t, { ...x, people: x.traveller }) ? coverWarning(t, { ...x, people: x.traveller }) : ''}
         ${x.phone ? `<div class="meta">International: ${tel(x.phone)}</div>` : ''}
         <div class="meta">Care abroad: ${x.abroad === 'yes' ? '✅ covered' : x.abroad === 'no' ? '❌ not covered' : 'not sure — check with the insurer'}</div>
+        ${x.notes ? `<div class="meta" style="white-space:pre-line">${linkify(x.notes)}</div>` : ''}
         <div class="meta">${file(x.fileId)} ${vis(c)}</div></div></div>`; };
     const byWho = {};
     hc.forEach((c) => { const k = whoFull(t.id, c.data.traveller || myName()); (byWho[k] = byWho[k] || []).push(c); });
@@ -499,7 +501,8 @@ const Docs = (() => {
         <h2 class="section">Cover limits</h2><div class="group">${fld('Medical', inp('medical', x.medical, 'placeholder="e.g. €1,000,000"'))}${fld('Cancellation', inp('cancel', x.cancel))}${fld('Baggage', inp('baggage', x.baggage))}</div>
         <div class="group" style="margin-top:12px">${fld('How to claim', `<textarea name="claim" rows="3" placeholder="Steps, website, email">${esc(x.claim || '')}</textarea>`, 'stack')}${fileSel}</div>`,
       health: `<div class="group">${fld('Insurer', inp('insurer', x.insurer, 'autofocus'))}${travellerField(tripId, x.traveller)}${fld('Member no.', inp('member', x.member))}
-        ${fld('Int’l phone', inp('phone', x.phone, 'type="tel"'))}${fld('Care abroad', sel('abroad', [['', 'Not sure'], ['yes', 'Yes, covered'], ['no', 'No']], x.abroad || ''))}${fileSel}</div>`,
+        ${fld('Cover from', inp('from', x.from, 'type="date"'))}${fld('Cover to', inp('to', x.to, 'type="date"'))}
+        ${fld('Int’l phone', inp('phone', x.phone, 'type="tel"'))}${fld('Care abroad', sel('abroad', [['', 'Not sure'], ['yes', 'Yes, covered'], ['no', 'No']], x.abroad || ''))}${fld('Notes', `<textarea name="notes" rows="3">${esc(x.notes || '')}</textarea>`, 'stack')}${fileSel}</div>`,
       check: `<div class="chips" id="hc-kinds">${[['vaccination', '💉 Vaccination'], ['medicine', '💊 Medicine'], ['prescription', '📄 Prescription / letter'], ['other', '• Other']].map(([k, l]) => `<button type="button" class="chip ${k === x.kind ? 'on' : ''}" data-k="${k}">${l}</button>`).join('')}</div><input type="hidden" name="kind" value="${esc(x.kind || 'other')}">
         <div class="group">${fld('Name', inp('name', x.name, 'autofocus placeholder="As written by your doctor"'))}${travellerField(tripId, x.traveller)}${fld('Notes', `<textarea name="notes" rows="2" placeholder="Date given, dose as prescribed, where it is packed…">${esc(x.notes || '')}</textarea>`, 'stack')}${fileSel}</div>`,
     };
@@ -520,7 +523,7 @@ const Docs = (() => {
         const data = { htype };
         for (const [k, val] of Object.entries(v)) if (k !== 'shared') data[k] = String(val).trim();
         if (!(data.insurer || data.name || data.policy)) { toast(htype === 'check' ? 'Give it a name' : 'Add the insurer'); return false; }
-        if (htype === 'travel' && data.from && data.to && data.to < data.from) { toast('Cover end is before cover start'); return false; }
+        if (data.from && data.to && data.to < data.from) { toast('Cover end is before cover start'); return false; }
         const vis = form.elements.shared ? (form.elements.shared.checked ? 'trip' : 'private') : null;
         if (!c) await newItem(tripId, 'health', { ...data, done: false }, vis || (defShared ? 'trip' : 'private'));
         else { await updateItem(c.id, (d) => Object.assign(d, data)); if (vis && mine) await setVisibility(store.docs.get(c.id), vis); }
