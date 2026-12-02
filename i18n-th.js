@@ -1223,3 +1223,10 @@ Object.assign(window.TH, {
   "This file is over 7 MB — too big to read": "ไฟล์ใหญ่เกิน 7 MB อ่านไม่ได้",
   "When you attach a policy to an insurance entry, that document is sent to Claude (Anthropic) to fill in the form. Passports, IDs and visas are never sent.": "เมื่อแนบกรมธรรม์กับรายการประกัน เอกสารนั้นจะถูกส่งให้ Claude (Anthropic) เพื่อกรอกแบบฟอร์ม พาสปอร์ต บัตรประชาชน และวีซ่าจะไม่ถูกส่ง"
 });
+Object.assign(window.TH, {
+  "Add to this trip": "เพิ่มในทริปนี้",
+  "Goes into": "เพิ่มใน",
+  "Add a note or booking": "เพิ่มโน้ตหรือการจอง",
+  "Paste from Apple Notes or an email, or add a photo or PDF": "วางจาก Apple Notes หรืออีเมล หรือเพิ่มรูปหรือ PDF",
+  "Already saved on this device.": "บันทึกในเครื่องนี้แล้ว"
+});

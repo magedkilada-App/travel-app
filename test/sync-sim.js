@@ -229,4 +229,13 @@ const edit = async (dev, id, fn) => { const d = dev.get(id); fn(d.data); await d
   assert(!X.get('zp1'), 'a stranger does not');
   const gz = G.get('zp1'); gz.data.title = 'changed by Zara'; await G.save(gz); await G.sync();
   assert(server.docs.get('zp1').data.title === undefined, 'the member it is for cannot change it');
+
+  // The cloud returns fields in its own order: that is not a change, and must not undo a deletion
+  const M = A.ctx.Merge;
+  assert(M.eq({ id: '1', text: 'x', done: false, due: undefined }, { done: false, id: '1', text: 'x' }) && !M.eq({ id: '1', text: 'x' }, { id: '1', text: 'y' }) && !M.eq([1, 2], [2, 1]) && !M.eq({ a: null }, {}), 'same content in another field order is equal; real differences are not');
+  const base = { name: 'T', todo: [{ id: 'a', text: 'A', done: false }, { id: 'b', text: 'B', done: false }] };
+  const cloud = { name: 'T', todo: [{ done: false, id: 'a', text: 'A' }, { done: true, id: 'b', text: 'B' }] };
+  const mine = { name: 'T', todo: [{ id: 'b', text: 'B', done: false }] };
+  const mg = M.merge3(base, mine, cloud, true);
+  assert(mg.todo.length === 1 && mg.todo[0].id === 'b' && mg.todo[0].done === true, 'an item I deleted stays deleted while the other person\'s tick is kept');
 })();

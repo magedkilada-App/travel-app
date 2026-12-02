@@ -143,7 +143,7 @@ function forUserOf(d) {
     if (x === y) return true; const tx = travellerOf(d.data.tripId, x), ty = travellerOf(d.data.tripId, y); return !!tx && tx === ty; };
   const names = (m) => { const t = travellerOf(d.data.tripId, memberName(m)); return [memberName(m), t?.name, t?.full].filter(Boolean); };
   if (d.data.traveller) return others.find((m) => names(m).some((n) => same(n, d.data.traveller)))?.user_id || null;
-  const title = ` ${String(d.data.title || d.data.name || d.data.insurer || '').toLowerCase()} `;
+  const title = ` ${[d.data.title || d.data.name || d.data.insurer, d.data.people].filter(Boolean).join(' · ').toLowerCase()} `;   // travel insurance names its People
   const hit = others.filter((m) => names(m).some((n) => new RegExp(`[^\\p{L}\\p{M}]${n.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:'s|’s)?[^\\p{L}\\p{M}]`, 'u').test(title)));
   return hit.length === 1 ? hit[0].user_id : null;
 }
@@ -569,6 +569,7 @@ function viewTripHome(t) {
     ${claudeBanner(t)}
     ${nextUp(t)}
     ${Docs.passesStrip(t)}
+    ${canEditTrip(t.id) ? '<div class="group" style="margin-bottom:12px"><button class="row" data-act="import-note"><span class="lead">📝</span><div class="grow"><div class="title"><b>Add a note or booking</b></div><div class="meta">Paste from Apple Notes or an email, or add a photo or PDF</div></div><span class="chev"></span></button></div>' : ''}
     ${groups}
     <p class="hint">Tap – on a tile to tuck away a section you don’t use. It only changes your own view; nothing is deleted.</p>`;
 }
@@ -1177,6 +1178,8 @@ function moveImp(x, sec) {
 }
 function importNote(initialImages) {
   const all = trips().filter((t) => canEditTrip(t.id));
+  // opened inside a trip: everything goes into that trip, nothing to choose
+  const here = route().view === 'trip' && all.find((t) => t.id === route().id);
   let res = null, timer = null;
   let kept = [], keptURLs = [], keepType = 'ticket', keepTitle = '', keepShared = true, keepTouched = false;
   const saveKept = (tripId) => Docs.saveFiles(tripId, kept, { docType: keepType, title: keepTitle.trim(),
@@ -1202,15 +1205,16 @@ function importNote(initialImages) {
       <label class="row" style="margin-top:8px;border-radius:10px;background:var(--card)"><input type="checkbox" class="switch" name="keepFull" ${keep ? 'checked' : ''}><div class="grow small">Also keep the full pasted text as a note${priv ? '<div class="meta">Off because it holds ticket / loyalty numbers — notes are visible to everyone on the trip</div>' : ''}</div></label>`;
   };
   sheet({
-    title: 'Import from Notes',
-    saveLabel: 'Import',
+    title: here ? 'Add to this trip' : 'Import from Notes',
+    saveLabel: here ? 'Add' : 'Import',
     body: `<div data-imp-drop><p class="hint" style="margin:0 4px 8px">Paste a trip note or booking confirmations (e-tickets, hotel or restaurant emails, insurance) — or a <b>screenshot</b> of one. Pictures can be <b>kept</b> (tickets, boarding passes, passports — they open full-screen, even offline) or <b>read</b> into text on this device. You can untick or fix anything before it is saved.</p>
       <textarea class="qa-input" name="text" data-imp-text style="min-height:160px" placeholder="Paste text or a screenshot here…" autofocus></textarea>
       <div class="toolbar" style="margin-top:6px"><label class="btn" role="button" tabindex="0">📷 Add a photo, screenshot or PDF<input type="file" accept="image/*,application/pdf,.pdf" multiple hidden data-ocr></label></div>
       <div id="img-choice"></div>
       <p class="small" id="ocr-msg" style="margin:4px"></p></div>
       <div id="imp-kept"></div>
-      <div class="group" style="margin-top:12px">${fld('Into', sel('target', [['new', 'A new trip'], ...all.map((t) => [t.id, t.data.name])], route().view === 'trip' && route().id ? route().id : 'new'))}</div>
+      ${here ? `<input type="hidden" name="target" value="${here.id}"><p class="hint">Goes into <b data-no-tr>${esc(here.data.name)}</b></p>`
+        : `<div class="group" style="margin-top:12px">${fld('Into', sel('target', [['new', 'A new trip'], ...all.map((t) => [t.id, t.data.name])], 'new'))}</div>`}
       <h2 class="section">What I found</h2><div id="imp-prev"></div>`,
     onOpen(form) {
       paint(form);
@@ -2035,7 +2039,12 @@ function describeTripChanges(before, after) {
   if (['name', 'start', 'end', 'destination'].some((k) => !Merge.eq(before?.[k], after?.[k]))) out.push('changed the trip name or dates');
   return out;
 }
+// While a form or document is open the notice waits, so it never covers what is being filled in
+let heldChanges = [], heldTimer = null;
 function showRemoteChanges(list) {
+  heldChanges.push(...list); clearTimeout(heldTimer);
+  if ($('.sheet-bg') || $('.viewer')) { heldTimer = setTimeout(() => showRemoteChanges([]), 1000); return; }
+  list = heldChanges; heldChanges = [];
   const groups = new Map();
   for (const c of list) {
     if (!c.tripId || !getTrip(c.tripId)) continue;
@@ -2053,6 +2062,7 @@ function showRemoteChanges(list) {
     const shown = lines.slice(0, 4), more = lines.length - shown.length;
     box.innerHTML = `<div class="rn-head">👤 <b>${esc(who)}</b> updated <b>${esc(t.data.name)}</b></div>
       <ul>${shown.map((l) => `<li>${esc(l[0].toUpperCase() + l.slice(1))}</li>`).join('')}${more > 0 ? `<li class="muted">and ${more} more</li>` : ''}</ul>
+      <div class="small muted">Already saved on this device.</div>
       <div class="rn-btns"><button type="button" data-rn="ok">OK</button><button type="button" class="primary" data-rn="open">Open trip</button></div>`;
     box.hidden = false;
     box.onclick = (e) => {

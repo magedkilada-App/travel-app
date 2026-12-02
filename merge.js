@@ -4,7 +4,15 @@
 // iPhone and a packing tick on the iPad both survive. Free-text notes edited
 // on both sides keep both texts.
 const Merge = (() => {
-  const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  // Same content, whatever order the fields are in: the cloud (Postgres jsonb) hands fields back in its
+  // own order, so comparing text made every item look changed — and could bring back a deleted one.
+  const eq = (a, b) => {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+    if (Array.isArray(a)) return a.length === b.length && a.every((x, i) => eq(x, b[i]));
+    const ka = Object.keys(a).filter((k) => a[k] !== undefined), kb = Object.keys(b).filter((k) => b[k] !== undefined);
+    return ka.length === kb.length && ka.every((k) => b[k] !== undefined && eq(a[k], b[k]));
+  };
   const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
   const isIdArr = (a) => Array.isArray(a) && a.every((x) => isObj(x) && typeof x.id === 'string');
 
