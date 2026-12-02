@@ -1131,3 +1131,22 @@ window.TH = {
 "🧳 Pack": "🧳 เตรียม",
 "🪪 Add driving licence / permit to the documents checklist": "🪪 เพิ่มใบขับขี่ / ใบอนุญาตขับขี่ลงในเช็กลิสต์เอกสาร"
 };
+// Keep / read pictures (added by hand, after the generated list)
+Object.assign(window.TH, {
+  "📷 Add a photo or screenshot": "📷 เพิ่มรูปหรือภาพหน้าจอ",
+  "— what should I do?": "— ต้องการทำอะไรกับรูปนี้?",
+  "📷 A picture": "📷 รูปหนึ่งรูป",
+  "📷 {0} pictures": "📷 {0} รูป",
+  "🖼 Keep the picture": "🖼 เก็บรูปไว้",
+  "📝 Read the text": "📝 อ่านข้อความ",
+  "Both": "ทั้งสองอย่าง",
+  "Keep it for e-tickets, boarding passes and passports: the barcode stays scannable and it opens offline. Read it to fill in a booking’s details.": "เก็บรูปไว้สำหรับตั๋วอิเล็กทรอนิกส์ บอร์ดดิ้งพาส และหนังสือเดินทาง: บาร์โค้ดยังสแกนได้ และเปิดดูได้แม้ไม่มีอินเทอร์เน็ต หรือเลือกอ่านข้อความเพื่อกรอกรายละเอียดการจอง",
+  "Pictures to keep": "รูปที่จะเก็บไว้",
+  "Everyone on the trip can open it, and it is saved on their devices for offline use.": "ทุกคนในทริปเปิดดูได้ และจะบันทึกไว้ในเครื่องของแต่ละคนเพื่อดูแบบออฟไลน์",
+  "🔒 Only you can open it, on your own signed-in devices. It is kept in your private storage — no public links.": "🔒 มีแค่คุณที่เปิดได้ บนเครื่องที่คุณลงชื่อเข้าใช้ เก็บไว้ในพื้นที่ส่วนตัว — ไม่มีลิงก์สาธารณะ",
+  "Paste some text or add a picture first": "วางข้อความหรือเพิ่มรูปก่อน",
+  "Picture kept in Documents": "เก็บรูปไว้ในเอกสารแล้ว",
+  "{0} pictures kept in Documents": "เก็บ {0} รูปไว้ในเอกสารแล้ว",
+  "Tap the picture to zoom": "แตะรูปเพื่อซูม",
+  "Turn your screen brightness up for the scanner · Tap the picture to zoom": "เพิ่มความสว่างหน้าจอเพื่อให้สแกนได้ · แตะรูปเพื่อซูม",
+});

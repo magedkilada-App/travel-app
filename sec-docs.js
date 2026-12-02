@@ -12,6 +12,40 @@ const Docs = (() => {
   const blobURL = (id, blob) => { if (!urlCache.has(id)) urlCache.set(id, URL.createObjectURL(blob)); return urlCache.get(id); };
   const lockNote = (d) => isPrivate(d) ? (isMineDoc(d) ? '🔒 Only you' : '🔒 Private') : isShared(d.data.tripId) ? '👥 Trip members' : '';
 
+  // ------------------------------------------------------------ saving files
+  // Phone photos are 3–6 MB; the free Supabase plan has 1 GB. Big photos are scaled down to a size that
+  // still reads sharply full-screen. Tickets and boarding passes keep more pixels and a higher JPEG quality
+  // so their barcode / QR stays scannable. Small files, PDFs and wallet passes are kept exactly as they are.
+  const PASS_TYPES = ['boarding', 'ticket'];
+  async function compress(f, docType) {
+    if (!/^image\/(jpeg|jpg|png|heic|heif|webp)$/i.test(f.type || '') || f.size < 1.2 * 1024 * 1024) return f;
+    const pass = PASS_TYPES.includes(docType);
+    try {
+      const bmp = await createImageBitmap(f);
+      const s = Math.min(1, (pass ? 3000 : 2400) / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+      const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', pass ? 0.92 : 0.85));
+      if (!blob || blob.size >= f.size) return f;
+      return new File([blob], (f.name || 'photo').replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+    } catch { return f; }   // a format this browser cannot draw: keep the original
+  }
+  async function saveFiles(tripId, files, { docType = 'other', shared = false, title = '', traveller = '' } = {}) {
+    const ids = [];
+    for (const orig of files) {
+      if (orig.size > 50 * 1024 * 1024) { toast(`${orig.name} is over 50 MB — skipped`); continue; }
+      const f = await compress(orig, docType);
+      const id = uid();
+      await DB.put('blobs', { id, blob: f, uploaded: false });
+      await saveDoc({ id, kind: 'file', deleted: false, visibility: shared ? 'trip' : 'private',
+        data: { tripId, name: f.name || 'photo.jpg', type: f.type || 'application/octet-stream', size: f.size, added: Date.now(), docType, title: files.length === 1 ? title : '', traveller } });
+      ids.push(id);
+    }
+    return ids;
+  }
+
   // ------------------------------------------------------------ upload
   function uploadSheet(tripId, pre = {}, done) {
     let type = pre.docType || 'ticket';
@@ -46,15 +80,7 @@ const Docs = (() => {
       async onSave(v, form) {
         const files = [...form.elements.files.files];
         if (!files.length) { toast('Choose a photo or PDF first'); return false; }
-        const ids = [];
-        for (const f of files) {
-          if (f.size > 50 * 1024 * 1024) { toast(`${f.name} is over 50 MB — skipped`); continue; }
-          const id = uid();
-          await DB.put('blobs', { id, blob: f, uploaded: false });
-          await saveDoc({ id, kind: 'file', deleted: false, visibility: form.elements.shared.checked ? 'trip' : 'private',
-            data: { tripId, name: f.name || 'photo.jpg', type: f.type || 'application/octet-stream', size: f.size, added: Date.now(), docType: type, title: files.length === 1 ? v.title.trim() : '', traveller: v.traveller.trim() } });
-          ids.push(id);
-        }
+        const ids = await saveFiles(tripId, files, { docType: type, shared: form.elements.shared.checked, title: v.title.trim(), traveller: v.traveller.trim() });
         toast(ids.length === 1 ? 'Document added' : `${ids.length} documents added`);
         if (done) done(ids); else render();
       },
@@ -74,14 +100,19 @@ const Docs = (() => {
     const isImg = /image/.test(f.data.type), isPdf = /pdf/.test(f.data.type);
     const mine = isMineDoc(f);
     const v = document.createElement('div');
-    v.className = 'viewer';
+    const pass = isImg && PASS_TYPES.includes(f.data.docType);
+    v.className = 'viewer' + (isImg ? ' v-img' : '') + (pass ? ' v-pass' : '');
     v.innerHTML = `<div class="vbar"><button data-v="close">Done</button><span class="nm">${esc(f.data.title || f.data.name)}<br><small style="opacity:.7">${esc(lockNote(f))}</small></span>${mine || !isPrivate(f) ? '<button data-v="info">Details</button>' : ''}<button data-v="share">Share</button></div>
-      <div class="vbody">${isImg ? `<img src="${url}" alt="">` : isPdf ? `<iframe src="${url}" title="${esc(f.data.name)}"></iframe>` : `<div style="color:#fff;text-align:center;padding:30px">📎 ${esc(f.data.name)}<br><br><a href="${url}" download="${esc(f.data.name)}" style="color:#64D2FF">Open / save file</a></div>`}</div>`;
+      <div class="vbody">${isImg ? `<img src="${url}" alt="${esc(f.data.title || f.data.name)}" data-v="zoom">` : isPdf ? `<iframe src="${url}" title="${esc(f.data.name)}"></iframe>` : `<div style="color:#fff;text-align:center;padding:30px">📎 ${esc(f.data.name)}<br><br><a href="${url}" download="${esc(f.data.name)}" style="color:#64D2FF">Open / save file</a></div>`}</div>`;
+    if (isImg) v.insertAdjacentHTML('beforeend', `<div class="vtip">${pass ? 'Turn your screen brightness up for the scanner · ' : ''}Tap the picture to zoom</div>`);
     document.body.appendChild(v); document.body.classList.add('sheet-open');
-    const close = () => { v.remove(); if (!$('#sheet-root').children.length) document.body.classList.remove('sheet-open'); };
+    // keep the screen on while a pass is shown (where the browser allows it)
+    let lock = null; if (pass && navigator.wakeLock) navigator.wakeLock.request('screen').then((l) => { lock = l; }).catch(() => {});
+    const close = () => { lock?.release().catch(() => {}); v.remove(); if (!$('#sheet-root').children.length) document.body.classList.remove('sheet-open'); };
     v.addEventListener('click', async (e) => {
       const a = e.target.closest('[data-v]')?.dataset.v;
       if (a === 'close') close();
+      if (a === 'zoom') v.classList.toggle('zoomed');
       if (a === 'info') { close(); fileForm(id); }
       if (a === 'share') {
         if (isPrivate(f) && !confirm('This is a private document. Share a copy outside the app?')) return;
@@ -326,5 +357,12 @@ const Docs = (() => {
   });
   STOP.push('dc-edit', 'health-edit');
 
-  return { uploadSheet, openFile, TYPES };
+  // Tickets and boarding passes, one tap from the trip's front page (they open offline)
+  function passesStrip(t) {
+    const fs = tripFiles(t.id).filter((f) => PASS_TYPES.includes(f.data.docType));
+    if (!fs.length) return '';
+    return `<div class="passes" role="group" aria-label="Tickets and boarding passes">${fs.map((f) => `<button class="pass-chip" data-act="open-file" data-file="${f.id}">${typeOf(f.data.docType)[1]} ${esc(f.data.title || f.data.traveller || typeOf(f.data.docType)[2])}${f.data.title && f.data.traveller ? ' · ' + esc(f.data.traveller) : ''}</button>`).join('')}</div>`;
+  }
+
+  return { uploadSheet, openFile, saveFiles, passesStrip, TYPES, PRIVATE_TYPES };
 })();

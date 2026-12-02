@@ -508,6 +508,7 @@ function viewTripHome(t) {
     ${Cover.hero(t, s)}
     ${claudeBanner(t)}
     ${nextUp(t)}
+    ${Docs.passesStrip(t)}
     ${groups}
     <p class="hint">Tap – on a tile to tuck away a section you don’t use. It only changes your own view; nothing is deleted.</p>`;
 }
@@ -1098,6 +1099,9 @@ function moveImp(x, sec) {
 function importNote(initialImages) {
   const all = trips().filter((t) => canEditTrip(t.id));
   let res = null, timer = null;
+  let kept = [], keptURLs = [], keepType = 'ticket', keepTitle = '', keepShared = true, keepTouched = false;
+  const saveKept = (tripId) => Docs.saveFiles(tripId, kept, { docType: keepType, title: keepTitle.trim(),
+    shared: keepTouched ? keepShared : !Docs.PRIVATE_TYPES.includes(keepType) });
   const paint = (form) => {
     const p = $('#imp-prev', form);
     if (!res) { p.innerHTML = '<div class="preview-box"><span class="muted">Paste a note or booking emails to see what I find.</span></div>'; return; }
@@ -1118,37 +1122,80 @@ function importNote(initialImages) {
   sheet({
     title: 'Import from Notes',
     saveLabel: 'Import',
-    body: `<div data-imp-drop><p class="hint" style="margin:0 4px 8px">Paste a trip note or booking confirmations (e-tickets, hotel or restaurant emails, insurance) — or a <b>screenshot</b> of one. Pictures are read on this device; nothing you paste leaves it. You can untick or fix anything before it is saved.</p>
+    body: `<div data-imp-drop><p class="hint" style="margin:0 4px 8px">Paste a trip note or booking confirmations (e-tickets, hotel or restaurant emails, insurance) — or a <b>screenshot</b> of one. Pictures can be <b>kept</b> (tickets, boarding passes, passports — they open full-screen, even offline) or <b>read</b> into text on this device. You can untick or fix anything before it is saved.</p>
       <textarea class="qa-input" name="text" style="min-height:160px" placeholder="Paste text or a screenshot here…" autofocus></textarea>
-      <div class="toolbar" style="margin-top:6px"><label class="btn" role="button" tabindex="0">📷 Read a screenshot or photo<input type="file" accept="image/*" multiple hidden data-ocr></label></div>
+      <div class="toolbar" style="margin-top:6px"><label class="btn" role="button" tabindex="0">📷 Add a photo or screenshot<input type="file" accept="image/*" multiple hidden data-ocr></label></div>
+      <div id="img-choice"></div>
       <p class="small" id="ocr-msg" style="margin:4px"></p></div>
+      <div id="imp-kept"></div>
       <div class="group" style="margin-top:12px">${fld('Into', sel('target', [['new', 'A new trip'], ...all.map((t) => [t.id, t.data.name])], route().view === 'trip' && route().id ? route().id : 'new'))}</div>
       <h2 class="section">What I found</h2><div id="imp-prev"></div>`,
     onOpen(form) {
       paint(form);
       const ta = form.elements.text, msg = $('#ocr-msg', form);
+      // Pictures to keep as they are (saved as Documents of the chosen trip)
+      const paintKept = () => {
+        const box = $('#imp-kept', form);
+        if (!kept.length) { box.innerHTML = ''; return; }
+        keptURLs.forEach((u) => URL.revokeObjectURL(u)); keptURLs = kept.map((f) => URL.createObjectURL(f));
+        const priv = Docs.PRIVATE_TYPES.includes(keepType);
+        const shared = keepTouched ? keepShared : !priv;
+        box.innerHTML = `<h2 class="section">Pictures to keep</h2>
+          <div class="kept-thumbs">${kept.map((f, i) => `<div class="kept-th" style="background-image:url('${keptURLs[i]}')"><button type="button" data-unkeep="${i}" aria-label="Don’t keep this picture">×</button></div>`).join('')}</div>
+          <div class="chips" id="kept-types">${Docs.TYPES.map(([k, i, l]) => `<button type="button" class="chip ${k === keepType ? 'on' : ''}" data-ktype="${k}">${i} ${l}</button>`).join('')}</div>
+          <div class="group">${fld('Title', inp('keepTitle', keepTitle, 'placeholder="e.g. MS777 boarding pass"'))}</div>
+          <div class="group" style="margin-top:10px"><label class="field"><span class="grow" style="text-align:left">Share with trip members</span><input type="checkbox" class="switch" id="keep-shared" ${shared ? 'checked' : ''}></label></div>
+          <p class="hint">${shared ? 'Everyone on the trip can open it, and it is saved on their devices for offline use.' : '🔒 Only you can open it, on your own signed-in devices. It is kept in your private storage — no public links.'}</p>`;
+      };
+      $('#imp-kept', form).addEventListener('click', (e) => {
+        const t = e.target.closest('[data-ktype]'), u = e.target.closest('[data-unkeep]');
+        if (t) { keepType = t.dataset.ktype; paintKept(); }
+        if (u) { kept.splice(+u.dataset.unkeep, 1); paintKept(); }
+      });
+      $('#imp-kept', form).addEventListener('input', (e) => {
+        if (e.target.name === 'keepTitle') keepTitle = e.target.value;
+        if (e.target.id === 'keep-shared') { keepTouched = true; keepShared = e.target.checked; paintKept(); }
+      });
+      const guessType = (txt) => /boarding\s*pass|gate|boarding\s*time|seat\s*\d/i.test(txt) ? 'boarding' : /passport/i.test(txt) ? 'passport' : /\bvisa\b/i.test(txt) ? 'visa' : /e-?ticket|ticket/i.test(txt) ? 'ticket' : /hotel|reservation|booking|check-?in/i.test(txt) ? 'booking' : '';
+      // A picture arrived: ask what to do with it
+      const askImages = (files) => {
+        const imgs = imageFiles(files); if (!imgs.length) return;
+        const box = $('#img-choice', form);
+        box.innerHTML = `<div class="img-choice"><div class="small"><b>📷 ${imgs.length === 1 ? 'A picture' : imgs.length + ' pictures'}</b> — what should I do?</div>
+          <div class="ic-btns"><button type="button" class="btn" data-ic="keep">🖼 Keep the picture</button><button type="button" class="btn" data-ic="read">📝 Read the text</button><button type="button" class="btn" data-ic="both">Both</button></div>
+          <div class="small muted">Keep it for e-tickets, boarding passes and passports: the barcode stays scannable and it opens offline. Read it to fill in a booking’s details.</div></div>`;
+        box.onclick = async (e) => {
+          const c = e.target.closest('[data-ic]')?.dataset.ic; if (!c) return;
+          box.innerHTML = ''; box.onclick = null;
+          if (c !== 'read') { kept.push(...imgs); paintKept(); }
+          if (c !== 'keep') { const txt = await readImages(imgs); const g = guessType(txt || ''); if (g && c === 'both') { keepType = g; paintKept(); } }
+          else msg.textContent = '';
+        };
+      };
       const readImages = async (files) => {
         const imgs = imageFiles(files);
-        if (!imgs.length) return;
+        if (!imgs.length) return '';
+        let all = '';
         for (const [n, f] of imgs.entries()) {
           msg.textContent = `📷 Reading picture ${imgs.length > 1 ? `${n + 1} of ${imgs.length}` : ''}… (the first time takes a little longer)`;
           try {
             const txt = await Ocr.read(f);
             if (!txt) { msg.textContent = '⚠️ No text found in that picture.'; continue; }
-            ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + txt;
+            ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + txt; all += txt + '\n';
             ta.dispatchEvent(new Event('input'));
             msg.textContent = '✅ Text read from the picture — check what I found below. You can fix the text above if a word was misread.';
-          } catch (e) { msg.textContent = '⚠️ ' + (e.message || e); return; }
+          } catch (e) { msg.textContent = '⚠️ ' + (e.message || e); return all; }
         }
+        return all;
       };
-      $('[data-ocr]', form).addEventListener('change', (e) => { readImages(e.target.files); e.target.value = ''; });
+      $('[data-ocr]', form).addEventListener('change', (e) => { askImages(e.target.files); e.target.value = ''; });
       $('[data-ocr]', form).parentElement.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('[data-ocr]', form).click(); } });
-      ta.addEventListener('paste', (e) => { const imgs = imageFiles(e.clipboardData?.files); if (imgs.length) { e.preventDefault(); readImages(imgs); } });
+      ta.addEventListener('paste', (e) => { const imgs = imageFiles(e.clipboardData?.files); if (imgs.length) { e.preventDefault(); askImages(imgs); } });
       const zone = $('[data-imp-drop]', form);
       zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('drop-on'); });
       zone.addEventListener('dragleave', () => zone.classList.remove('drop-on'));
-      zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('drop-on'); readImages(e.dataTransfer.files); });
-      if (initialImages?.length) readImages(initialImages);
+      zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('drop-on'); askImages(e.dataTransfer.files); });
+      if (initialImages?.length) askImages(initialImages);
       form.elements.text.addEventListener('input', () => {
         clearTimeout(timer);
         timer = setTimeout(() => { const txt = form.elements.text.value; res = txt.trim() ? Extract.run(txt) : null; paint(form); }, 250);
@@ -1170,7 +1217,14 @@ function importNote(initialImages) {
       });
     },
     async onSave(v, form) {
-      if (!res) return false;
+      if (!res && !kept.length) { toast('Paste some text or add a picture first'); return false; }
+      if (!res) {   // only pictures to keep
+        let id = v.target;
+        if (id === 'new') { const n = newTrip({ name: 'Imported trip' }); await saveDoc(n); id = n.id; }
+        await saveKept(id);
+        location.hash = `#/trip/${id}/documents`; render(); toast(kept.length === 1 ? 'Picture kept in Documents' : `${kept.length} pictures kept in Documents`);
+        return;
+      }
       const picked = res.items.filter((x) => !x.off);
       const text = v.text.trim();
       const noteBody = form.elements.keepFull?.checked ? text : res.unsorted.join('\n');
@@ -1199,7 +1253,8 @@ function importNote(initialImages) {
         if (x.sec === 'health') await newItem(id, 'health', { ...x.data }, 'private');
         if (x.sec === 'doc') await newItem(id, 'doccheck', { text: x.data.text, traveller: myName(), number: x.data.number, expiry: '', fileId: '', packed: false }, 'private');
       }
-      location.hash = `#/trip/${id}`; render(); toast(`Imported ${picked.length} item${picked.length === 1 ? '' : 's'}`);
+      if (kept.length) await saveKept(id);
+      location.hash = `#/trip/${id}`; render(); toast(`Imported ${picked.length} item${picked.length === 1 ? '' : 's'}${kept.length ? ` · ${kept.length} picture${kept.length === 1 ? '' : 's'} kept` : ''}`);
       offerTodoTicks(id, picked.map((x) => ({ sec: x.sec, ...x.data })));
     },
   });

@@ -410,3 +410,21 @@ body.view-only [data-act="use-template"], body.view-only [data-act="day-move"] {
 .lang-pick button { border: 0; background: transparent; color: inherit; padding: 7px 14px; font-size: 15px; cursor: pointer; }
 .lang-pick button.on { background: var(--blue); color: #fff; font-weight: 600; }
 .sheet .lang-pick { margin: 2px 0 10px; }
+
+/* Import: keep the picture / read the text */
+.img-choice { margin: 8px 4px 0; padding: 10px 12px; border-radius: 12px; background: var(--card); display: grid; gap: 8px; }
+.img-choice .ic-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.img-choice .ic-btns .btn { flex: 1 1 auto; }
+.kept-thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 4px 10px; }
+.kept-th { position: relative; width: 84px; height: 112px; border-radius: 10px; background: #fff center/cover no-repeat; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.kept-th button { position: absolute; top: -6px; right: -6px; width: 26px; height: 26px; border-radius: 50%; border: 0; background: rgba(0,0,0,.7); color: #fff; font-size: 16px; line-height: 1; cursor: pointer; }
+/* Tickets and boarding passes on the trip front page */
+.passes { display: flex; gap: 8px; overflow-x: auto; margin: 0 0 12px; padding: 2px 2px 4px; -webkit-overflow-scrolling: touch; }
+.pass-chip { flex: none; border: 0; border-radius: 12px; padding: 10px 14px; background: var(--card); color: inherit; font-size: 15px; cursor: pointer; white-space: nowrap; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+/* Picture viewer: white page, full width; tap to see it at full size (scroll / pinch) */
+.viewer.v-img .vbody { background: #fff; }
+.viewer.v-img img { width: 100%; height: auto; max-height: 100%; }
+.viewer.v-img.zoomed .vbody { display: block; }
+.viewer.v-img.zoomed img { width: auto; max-width: none; max-height: none; }
+.viewer.v-pass .vbody { padding: 12px 8px; }
+.viewer .vtip { color: #fff; text-align: center; font-size: 13px; opacity: .75; padding: 6px 10px calc(var(--safe-b) + 6px); }
