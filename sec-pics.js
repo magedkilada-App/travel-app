@@ -45,15 +45,21 @@ const Pics = (() => {
   // ------------------------------------------------------------ already on the trip?
   const within = (a, b) => { const [s, l] = a.length <= b.length ? [a, b] : [b, a]; return s.length > 0 && s.every((w) => l.includes(w)); };
   const days = (a, b) => a && b ? Math.abs(daysBetween(a, b)) : 5;
-  function existing(t, sec, data) {
+  // The entry for the same place, whatever its date and time. byAddress: same address under another name.
+  function existing(t, sec, data, used = new Set()) {
     if (!t) return null;
     const w = todoWords(data.title), no = (x) => (/\b([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?0*(\d{1,4})\b/.exec(x || '') || []).slice(1).join('');
-    const list = t.data[sec].filter((x) => {
+    const low = (s) => String(s || '').trim().toLowerCase();
+    const all = t.data[sec].filter((x) => !used.has(x.id) && x.type !== 'parking');
+    const list = all.filter((x) => {
       if (data.conf && x.conf && x.conf.toUpperCase() === data.conf.toUpperCase()) return sec !== 'transport' || no(x.title) === no(data.title);
       if (sec === 'transport') return no(data.title) && no(x.title) === no(data.title) && days(x.date, data.date) <= 5;
-      return within(w, todoWords(x.title)) && !(data.conf && x.conf);          // two different references are two bookings
+      return (within(w, todoWords(x.title)) || (!w.length && low(x.title) && low(x.title) === low(data.title))) && !(data.conf && x.conf);          // two different references are two bookings
     });
-    return list.sort((a, b) => days(a.date, data.date) - days(b.date, data.date))[0] || null;
+    const near = (l) => [...l].sort((a, b) => days(a.date, data.date) - days(b.date, data.date))[0];
+    if (list.length) return near(list);
+    const addr = sec !== 'transport' && sec !== 'car' && near(all.filter((x) => Extract.sameAddress(x.place, data.place) === 'same' && !(data.conf && x.conf)));
+    return addr ? { ...addr, byAddress: true } : null;
   }
   // Lines of the day plan that name the same place ("Dinner at Blue Anchor — not booked")
   const planLines = (t, sec, data) => { const w = todoWords(data.title); return t && w.length && ['food', 'activities'].includes(sec) ? t.data.itinerary.filter((x) => { const l = todoWords(x.text); return w.every((y) => l.includes(y)) || (l.length && l.every((y) => w.includes(y))); }) : []; };
@@ -69,15 +75,55 @@ const Pics = (() => {
         .replace(/\s*[·,;|–—-]?\s*\u0001\s*(?=[·,;|–—.-]|$)/g, '').replace(/\u0001/g, '').replace(/^[\s·,;|–—.-]+/, '').replace(/\s{2,}/g, ' ').trim();
     }).filter((l, i, a) => l || a.length === 1).join('\n');
   }
+  const keepsPlace = (old, data) => !!old?.place && Extract.sameAddress(old.place, data.place) === 'number';
   // The values to save: what the picture says, over what was there. Notes keep what was typed.
   function merged(old, data) {
     if (!old) return { ...data };
     const out = {};
     for (const k of new Set([...Object.keys(old), ...Object.keys(data)])) out[k] = data[k] || (['title', 'details', 'conf', 'place'].includes(k) ? unbook(old[k]) : old[k]);
     const kept = unbook(old.details), add = (data.details || '').split(' · ').filter((x) => x && !kept.toLowerCase().includes(x.toLowerCase()));
+    if (keepsPlace(old, data)) out.place = old.place;                         // a misread house number must not replace a good one
     out.details = [kept, add.join(' · ')].filter(Boolean).join(kept.includes('\n') ? '\n' : ' · ');
     return out;
   }
+  const DATA = [...MAIN, 'link', 'spot', 'phone', 'price', 'car', 'insurance', 'fuel', 'mileage', 'dropPlace', 'gate'];
+  const changes = (old, data) => { const v = merged(old, data); return DATA.filter((k) => (v[k] || '') !== (old[k] || '')); };
+  // Writes a booking over the planned entry it belongs to
+  function apply(y, data, fileIds = []) {
+    const v = merged(y, data);
+    if ((v.place || '') !== (y.place || '') && y.locQ === '__manual') { delete y.locQ; delete y.loc; }   // a new address is looked up again
+    for (const k of DATA) if (v[k] !== undefined) y[k] = v[k];
+    if (data.type && !y.type) y.type = data.type;
+    y.fileIds = [...new Set([...(y.fileIds || []), ...fileIds])];
+    return y;
+  }
+  async function update(tripId, sec, id, data, fileIds) {
+    let out = null;
+    await updateTrip(tripId, (d) => { const y = d[sec].find((x) => x.id === id); if (y) out = structuredClone(apply(y, data, fileIds)); });
+    return out;
+  }
+  // Asked when a new entry is typed for a place that is on the trip already → 'update', 'add' or '' (back to the form)
+  function askTwin(old, sec, data) {
+    return new Promise((ok) => {
+      let ans = '';
+      const v = merged(old, data), names = Object.fromEntries(fieldsOf(sec, old.type || data.type)), ch = changes(old, data).filter((k) => names[k]);
+      const { form, close } = sheet({
+        title: 'Already on the trip',
+        body: `<div class="hint-card"><div class="small">${old.byAddress ? 'The same address is already on the trip:' : 'This is already on the trip:'}</div><div><b data-no-tr>${esc(old.title)}</b>${old.date ? ` · ${esc(fmtDay(old.date))} ${esc(old.time || '')}` : ''}</div></div>
+          ${ch.length ? `<div class="hint-card">${ch.map((k) => `<div class="small" style="margin:4px 0"><span>${esc(names[k])}</span>: ${old[k] ? `<s class="muted" data-no-tr>${esc(show(k, old[k]))}</s> → ` : ''}<span data-no-tr>${esc(show(k, v[k]))}</span></div>`).join('')}</div>` : ''}
+          <button type="button" class="btn ${old.byAddress ? '' : 'primary'} block" data-twin-a="update">Update it</button>
+          <button type="button" class="btn ${old.byAddress ? 'primary' : ''} block" data-twin-a="add" style="margin-top:10px">Add a second one</button>`,
+      });
+      const bg = form.closest('.sheet-bg');
+      form.addEventListener('click', (e) => { const b = e.target.closest('[data-twin-a]'); if (b) { ans = b.dataset.twinA; close(); } });
+      const o = new MutationObserver(() => { if (!bg.isConnected) { o.disconnect(); ok(ans); } });
+      o.observe($('#sheet-root'), { childList: true });
+    });
+  }
+  // A house number the reader was unsure of, with the line it was read from
+  const doubtOf = (read, b) => b.data.place && b.pics.flatMap((n) => read[n].doubts || []).find((d) => b.data.place.includes(`${d.pick} ${d.next.replace(/[^\p{L}\p{M}\d]+$/u, '')}`)) || null;
+  const swapNumber = (place, d, n) => { const k = d.next.replace(/[^\p{L}\p{M}\d]+$/u, ''); return d.alts.reduce((s, a) => s.replace(`${a} ${k}`, `${n} ${k}`), place); };
+  const doubtHTML = (d, place) => `<div class="pic-doubt"><div>${d.sure ? 'Read from this line:' : '⚠️ The house number was hard to read. Please check it:'}</div>${d.img ? `<img src="${d.img}" alt="">` : ''}${d.alts.length > 1 ? `<div class="chips">${d.alts.map((a) => `<button type="button" class="chip small ${swapNumber(place, d, a) === place ? 'on' : ''}" data-num="${a}" data-no-tr>${a}</button>`).join('')}</div>` : ''}</div>`;
   const show = (k, v) => !v ? '—' : /date/i.test(k) ? fmtDay(v, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : v;
 
   // ------------------------------------------------------------ the confirm step
@@ -85,7 +131,7 @@ const Pics = (() => {
   function confirmSheet(tripId, read, { fixed = !!tripId, onDone } = {}) {
     let id = tripId || pickTrip(read), items = [];
     const all = trips().filter((t) => canEditTrip(t.id)), trip = () => id === 'new' ? null : getTrip(id);
-    const aim = (b) => { b.match = existing(trip(), b.sec, b.data); b.update = !!b.match; b.plans = planLines(trip(), b.sec, b.data); b.edit = {}; };
+    const aim = (b) => { b.match = existing(trip(), b.sec, { ...b.data, ...b.edit }, new Set(items.filter((x) => x !== b && x.update && x.match).map((x) => x.match.id))); b.doubt = doubtOf(read, b); b.update = !!b.match && !b.match.byAddress; b.plans = planLines(trip(), b.sec, { ...b.data, ...b.edit }); b.edit = b.edit || {}; };
     const load = () => { items = bookingsOf(read, trip()?.data.start || ''); items.forEach(aim); };
     load();
     if (!items.length) return false;
@@ -98,12 +144,13 @@ const Pics = (() => {
       return `<div class="pic-book">
         <div class="pic-top"><select data-psec="${i}" aria-label="Which section">${SECS.map((s) => `<option value="${s}" ${s === b.sec ? 'selected' : ''}>${SEC[s].icon} ${esc(SEC[s].label)}</option>`).join('')}</select>
           ${b.pics.map((n) => `<img src="${urls[n]}" alt="">`).join('')}</div>
-        ${b.match ? `<div class="hint-card"><div class="small">This is already on the trip:</div><div><b data-no-tr>${esc(b.match.title)}</b>${b.match.date ? ` · ${esc(fmtDay(b.match.date))} ${esc(b.match.time || '')}` : ''}</div>
+        ${b.match ? `<div class="hint-card"><div class="small">${b.match.byAddress ? 'The same address is already on the trip:' : 'This is already on the trip:'}</div><div><b data-no-tr>${esc(b.match.title)}</b>${b.match.date ? ` · ${esc(fmtDay(b.match.date))} ${esc(b.match.time || '')}` : ''}</div>
           <div class="chips"><button type="button" class="chip small ${b.update ? 'on' : ''}" data-pmode="${i}" data-up="1">Update it</button><button type="button" class="chip small ${b.update ? '' : 'on'}" data-pmode="${i}">Add a second one</button></div></div>` : ''}
         <div class="group">${fields.map(([k, label, kind]) => {
           const type = ['date', 'time', 'url', 'tel'].includes(kind) ? `type="${kind}"` : '', name = `b${i}_${k}`;
           const was = old && (old[k] || '') !== (v[k] || '') ? `<div class="was">${old[k] ? `was: <s data-no-tr>${esc(show(k, old[k]))}</s>` : 'new'}</div>` : '';
-          return (k === 'place' ? fld(label, `<textarea class="oneline" name="${name}" data-pk="${k}" data-pi="${i}" rows="1">${esc(v[k] || '')}</textarea>`, 'stack') : kind === 'textarea' ? fld(label, `<textarea name="${name}" data-pk="${k}" data-pi="${i}" rows="2">${esc(v[k] || '')}</textarea>`, 'stack') : fld(label, inp(name, v[k] || '', `${type} data-pk="${k}" data-pi="${i}"`), k === 'title' ? 'stack' : '')) + was;
+          return (k === 'place' ? fld(label, `<textarea class="oneline" name="${name}" data-pk="${k}" data-pi="${i}" rows="1">${esc(v[k] || '')}</textarea>`, 'stack') : kind === 'textarea' ? fld(label, `<textarea name="${name}" data-pk="${k}" data-pi="${i}" rows="2">${esc(v[k] || '')}</textarea>`, 'stack') : fld(label, inp(name, v[k] || '', `${type} data-pk="${k}" data-pi="${i}"`), k === 'title' ? 'stack' : '')) + was
+            + (k !== 'place' ? '' : keepsPlace(old, b.data) && b.edit.place === undefined ? `<div class="pic-doubt"><div>Your address is kept: the picture only differs in the number. It reads:</div><div data-no-tr>${esc(b.data.place)}</div><div class="chips"><button type="button" class="chip small" data-useaddr="${i}">Use the picture’s address</button></div></div>` : b.doubt && v.place ? `<div data-dbt="${i}">${doubtHTML(b.doubt, v.place)}</div>` : '');
         }).join('')}</div>
         ${b.warnDay ? `<p class="hint" style="color:var(--orange)">⚠️ The picture says ${esc(b.warnDay)}, but this date is a ${esc(fmtDay(b.data.date, { weekday: 'long' }))}. Check the date.</p>` : ''}
         ${out ? '<p class="hint" style="color:var(--orange)">⚠️ This date is outside the trip.</p>' : ''}
@@ -120,15 +167,18 @@ const Pics = (() => {
         ${fresh ? `${shareSwitch(true, 'Share the picture with trip members', '')}<button type="button" class="btn block" data-pkeep style="margin-top:10px">Only keep the picture, in Documents</button>` : '<p class="hint">The picture is already in Documents. Cancel leaves it there and changes nothing else.</p>'}`,
       onOpen(form, close) {
         const paint = () => { $('[data-pcards]', form).innerHTML = items.map(card).join('') || '<div class="small muted">No booking details found.</div>'; $('[data-pgo]', form).textContent = items.length ? label() : 'Save'; $$('textarea.oneline', form).forEach(growBox); };
-        paint();
+        paint(); form.addEventListener('pics-paint', paint);
         form.addEventListener('input', (e) => { const k = e.target.dataset.pk; if (k) items[+e.target.dataset.pi].edit[k] = e.target.value; });
         form.addEventListener('change', (e) => {
           if (e.target.name === 'ptrip') { id = e.target.value; load(); paint(); }
-          if (e.target.dataset.psec != null) { const b = items[+e.target.dataset.psec], typed = b.edit; b.sec = e.target.value; aim(b); b.edit = typed; paint(); }
+          if (e.target.dataset.psec != null) { const b = items[+e.target.dataset.psec], typed = b.edit; b.sec = e.target.value; b.edit = typed; aim(b); paint(); }
         });
         form.addEventListener('click', async (e) => {
           const m = e.target.closest('[data-pmode]');
           if (m) { const b = items[+m.dataset.pmode]; b.update = !!m.dataset.up; paint(); }
+          const num = e.target.closest('[data-num]'), ua = e.target.closest('[data-useaddr]');
+          if (num) { const b = items[+num.closest('[data-dbt]').dataset.dbt]; b.edit.place = swapNumber(b.edit.place ?? b.data.place, b.doubt, num.dataset.num); paint(); }
+          if (ua) { const b = items[+ua.dataset.useaddr]; b.edit.place = b.data.place; paint(); }
           if (e.target.closest('[data-pkeep]')) {
             e.target.disabled = true;
             try { const to = await target(items); await savePics(to, 'ticket', '', form.elements.shared.checked); close(); onDone?.(); location.hash = `#/trip/${to}/documents`; render(); toast('Picture kept in Documents', 3500); }
@@ -140,6 +190,10 @@ const Pics = (() => {
         if (!items.length) { toast('Nothing to save yet'); return false; }
         const vals = items.map((b, i) => Object.fromEntries(Object.entries(v).filter(([k]) => k.startsWith(`b${i}_`) && !k.startsWith(`b${i}_plan_`)).map(([k, x]) => [k.slice(`b${i}_`.length), x.trim()])));
         if (vals.some((x) => !x.title && !x.from && !x.conf)) { toast('Add the name first'); return false; }
+        // a name corrected here may turn out to be on the trip already: show the choice before saving
+        let again = false;
+        items.forEach((b) => { if (!b.match) { aim(b); again = again || !!b.match; } });
+        if (again) { form.dispatchEvent(new Event('pics-paint')); toast('Already on the trip — update it, or add a second one?', 4000); return false; }
         const to = await target(vals.map((data) => ({ data })));
         // the pictures first: if anything fails later they are safe in Documents
         const kind = /boarding\s*pass/i.test(read.map((p) => p.text).join(' ')) ? 'boarding' : items.every((b) => b.sec === 'transport') ? 'ticket' : 'booking';
@@ -210,9 +264,11 @@ const Pics = (() => {
     toast(error ? `The picture stays in Documents, but could not be read: ${error.message || error}` : 'No booking details found in it. The picture stays in Documents.', 5000);
   }
   // From Import, where no trip may be open. false = nothing found
-  async function fromImport(tripId, pics, onDone, say) {
+  async function fromImport(tripId, pics, onDone, say, onlyBookings = false) {
     const { read, error } = await scan(pics.map((file) => ({ file })), say);
     if (error && read.every((p) => !p.text)) throw error;
+    // asked only for the text: the confirm step is for a page that is one booking, not for a trip note or a list
+    if (onlyBookings && !read.every((p) => { const r = Extract.run(p.clean); return r.items.length === 1 && Extract.bookings(p.clean, '').length === 1; })) return false;
     return confirmSheet(tripId, read, { fixed: !!tripId, onDone });
   }
   // From an open booking form: fill it in, showing what changed
@@ -235,9 +291,10 @@ const Pics = (() => {
     }
     const before = {}, names = Object.fromEntries(fieldsOf(sec, form.elements.type?.value));
     for (const k of Object.keys(names)) if (form.elements[k]) before[k] = form.elements[k].value;
-    const v = merged(before, b.data), ch = Object.keys(before).filter((k) => (v[k] || '') !== before[k]);
+    const v = merged(before, b.data), dbt = doubtOf(read, b), ch = Object.keys(before).filter((k) => (v[k] || '') !== before[k]);
     ch.forEach((k) => { form.elements[k].value = v[k] || ''; });
-    box.innerHTML = `<div class="hint-card"><div class="small"><b>Filled in from the picture.</b> Check it, then tap Save.</div>${ch.map((k) => `<div class="small"><span>${esc(names[k])}</span>: ${before[k] ? `<s class="muted" data-no-tr>${esc(show(k, before[k]))}</s> → ` : ''}<span data-no-tr>${esc(show(k, v[k]))}</span></div>`).join('')}${ch.length ? '<button type="button" class="btn small" data-pic-undo style="margin:8px 0">Undo</button>' : ''}</div>`;
+    box.innerHTML = `<div class="hint-card"><div class="small"><b>Filled in from the picture.</b> Check it, then tap Save.</div>${ch.map((k) => `<div class="small"><span>${esc(names[k])}</span>: ${before[k] ? `<s class="muted" data-no-tr>${esc(show(k, before[k]))}</s> → ` : ''}<span data-no-tr>${esc(show(k, v[k]))}</span></div>`).join('')}${keepsPlace(before, b.data) ? `<div class="pic-doubt"><div>Your address is kept: the picture only differs in the number. It reads:</div><div data-no-tr>${esc(b.data.place)}</div></div>` : dbt ? `<div data-dbt>${doubtHTML(dbt, v.place)}</div>` : ''}${ch.length ? '<button type="button" class="btn small" data-pic-undo style="margin:8px 0">Undo</button>' : ''}</div>`;
+    box.onclick = (e) => { const n = e.target.closest('[data-num]'); if (!n) return; form.elements.place.value = swapNumber(form.elements.place.value, dbt, n.dataset.num); $('[data-dbt]', box).innerHTML = doubtHTML(dbt, form.elements.place.value); };
     $('[data-pic-undo]', box)?.addEventListener('click', () => { ch.forEach((k) => { form.elements[k].value = before[k]; }); box.innerHTML = ''; });
     box.scrollIntoView({ block: 'center', behavior: 'smooth' });
     return true;
@@ -248,5 +305,5 @@ const Pics = (() => {
     const files = [...i.files]; i.value = '';
     if (files.length) fromSection(i.dataset.id, i.dataset.picSec, files).catch((err) => toast('Could not save: ' + (err?.message || err), 6000));
   });
-  return { READABLE, fromDocuments, fromImport, fromSection, fillForm, told, unbook, existing, pickTrip };
+  return { READABLE, fromDocuments, fromImport, fromSection, fillForm, told, unbook, existing, pickTrip, merged, changes, apply, update, askTwin };
 })();

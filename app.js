@@ -971,6 +971,18 @@ function itemForm(tripId, sec, item, prefill, draft) {
       if (v.currency) it.currency = v.currency;
       for (const k of ['loc', 'loc2', 'locQ', 'loc2Q', 'parkedAt']) if (x[k] !== undefined) it[k] = x[k];
       if (sec === 'transport' && !it.title && !it.from && !it.to && !it.conf) { toast('Add a title, a route or a confirmation number'); return false; }
+      // typed in new, but the place is on the trip already (planned, not booked yet): update it or add a second one?
+      const twin = !item && it.type !== 'parking' && Pics.existing(getTrip(tripId), sec, it);
+      if (twin) {
+        const a = await Pics.askTwin(twin, sec, it);
+        if (!a) return false;
+        if (a === 'update') {
+          const y = await Pics.update(tripId, sec, twin.id, it, it.fileIds);
+          Places.autoLocate(tripId, sec, twin.id);
+          render(); Pics.told(tripId, [{ sec, updated: true, ...y }]); offerTodoTicks(tripId, [{ sec, ...y }]);
+          return;
+        }
+      }
       await updateTrip(tripId, (d) => {
         if (item) d[sec] = d[sec].map((y) => y.id === item.id ? { ...y, ...it } : y); else d[sec].push(it);
       });
@@ -1292,18 +1304,18 @@ const Ocr = (() => {
   }
   // text: everything read. clean: without the scraps read off photos, maps and icons (the reader is unsure of those)
   async function scan(file) {
-    const w = await worker(); const { data } = await w.recognize(await sized(file), {}, { text: true, blocks: true });
-    const lines = (data.blocks || []).flatMap((b) => b.paragraphs).flatMap((p) => p.lines).map((l) => {
-      let prev = null;
-      return l.words.filter((x) => {
-        const h = x.bbox.y1 - x.bbox.y0, far = prev && x.bbox.x0 - prev.x1 > 2 * h;
-        const ok = x.confidence >= 30 && !(far && x.confidence < 50);
-        if (ok) prev = x.bbox;
-        return ok;
-      }).map((x) => x.text).join(' ');
-    });
+    const w = await worker(), src = await sized(file); const { data } = await w.recognize(src, {}, { text: true, blocks: true });
+    const { clean, doubts } = Extract.readLines((data.blocks || []).flatMap((b) => b.paragraphs).flatMap((p) => p.lines));
     const text = (data.text || '').replace(/[ \t]+\n/g, '\n').trim();
-    return { text, clean: lines.filter((l) => /[\p{L}\d]/u.test(l)).join('\n') || text };
+    // a doubtful house number is shown for checking with the line it was read from
+    for (const d of doubts) { try { d.img = await crop(src, d.box); } catch {} }
+    return { text, clean: clean || text, doubts };
+  }
+  async function crop(src, b) {
+    const im = src instanceof Blob ? await createImageBitmap(src) : src, pad = (b.y1 - b.y0) * 0.3 | 0;
+    const x = Math.max(0, b.x0 - pad), y = Math.max(0, b.y0 - pad), w = Math.min(im.width - x, b.x1 - b.x0 + 2 * pad), h = Math.min(im.height - y, b.y1 - b.y0 + 2 * pad);
+    const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(im, x, y, w, h, 0, 0, w, h);
+    return c.toDataURL('image/png');
   }
   return { scan, read: async (file) => (await scan(file)).text };
 })();
@@ -1386,8 +1398,20 @@ function importNote(initialImages) {
   let kept = [], keptURLs = [], keepType = 'ticket', keepTitle = '', keepShared = true, keepTouched = false;
   const saveKept = (tripId) => Docs.saveFiles(tripId, kept, { docType: keepType, title: keepTitle.trim(),
     shared: keepTouched ? keepShared : !Docs.PRIVATE_TYPES.includes(keepType) });
+  // Bookings that are on the chosen trip already: each planned entry is matched once
+  let target = () => here || null;
+  const twins = () => {
+    const t = target(), used = new Set();
+    for (const x of res?.items || []) {
+      x.twin = t && SEC_KEYS.includes(x.sec) && !x.off ? Pics.existing(t, x.sec, x.data, used) : null;
+      if (!x.twin) continue;
+      used.add(x.twin.id); x.same = !Pics.changes(x.twin, x.data).length;
+      if (x.second === undefined) x.second = !!x.twin.byAddress;
+    }
+  };
   const paint = (form) => {
     const p = $('#imp-prev', form);
+    target = () => here || getTrip(form.elements.target?.value) || null;
     // bookings were found in the text after all: undo the automatic choice of trip made for pictures alone
     const tg = form.elements.target;
     // (a trip note with photos in it); a note whose dates fall in a trip you have stays with that trip
@@ -1401,11 +1425,14 @@ function importNote(initialImages) {
     const priv = res.items.some((x) => x.private);
     const keep = form.elements.keepFull ? form.elements.keepFull.checked : !priv;
     const secPick = (x, i) => IMP_MOVABLE.includes(x.sec) ? `<select class="imp-sec" data-sec="${i}" aria-label="Which section">${IMP_MOVABLE.map((k) => `<option value="${k}" ${k === x.sec ? 'selected' : ''}>${IMP_SECS[k][0]} ${esc(IMP_SECS[k][1])}</option>`).join('')}</select>` : '';
+    twins();
+    const twinBox = (x, i) => !x.twin ? '' : x.same ? '<div class="meta">✓ Already on the trip, nothing to change</div>'
+      : `<div class="imp-twin"><div class="small">This is already on the trip: <b data-no-tr>${esc(x.twin.title)}</b>${x.twin.date ? ` · ${esc(fmtDay(x.twin.date))} ${esc(x.twin.time || '')}` : ''}</div><div class="chips"><button type="button" class="chip small ${x.second ? '' : 'on'}" data-twin="${i}" data-up="1">Update it</button><button type="button" class="chip small ${x.second ? 'on' : ''}" data-twin="${i}">Add a second one</button></div></div>`;
     p.innerHTML = `<div class="preview-box" style="margin-bottom:8px">${res.name ? `<b>${esc(res.name)}</b><br>` : ''}<span class="muted">${esc(fmtRange(res.start, res.end) || 'No dates found')}</span> · ${res.items.length} item${res.items.length === 1 ? '' : 's'} found${res.unsorted.length ? ` · ${res.unsorted.length} line${res.unsorted.length === 1 ? '' : 's'} not understood (kept in a note)` : ''}</div>
       ${its.map(({ x, i }) => { const [icon, label, fields] = IMP_SECS[x.sec] || IMP_SECS.activities; return `<div class="imp-it ${x.off ? 'off' : ''}" data-i="${i}">
         <div class="imp-top"><label class="imp-head"><input type="checkbox" data-pick="${i}" ${x.off ? '' : 'checked'}> ${icon} <b>${esc(label)}</b>${x.private ? ' <span class="muted small">· only you will see it</span>' : ''}</label>${secPick(x, i)}</div>
         <div class="imp-f">${fields.map(([k, l, type]) => `<label><span>${esc(l)}</span><input data-k="${k}" ${type ? `type="${type}"` : ''} value="${esc(x.data[k] ?? '')}"></label>`).join('')}</div>
-        ${x.data.details ? `<div class="meta">${esc(x.data.details)}</div>` : ''}</div>`; }).join('') || '<div class="small muted">No bookings or plans recognised.</div>'}
+        ${x.data.details ? `<div class="meta">${esc(x.data.details)}</div>` : ''}${twinBox(x, i)}</div>`; }).join('') || '<div class="small muted">No bookings or plans recognised.</div>'}
       <button type="button" class="btn" data-imp-add style="margin:2px 4px 6px">＋ Add a booking by hand</button>
       ${res.unsorted.length ? `<details style="margin:8px 4px"><summary class="small" style="cursor:pointer">Not understood — will be kept in a note</summary><div class="small muted" style="white-space:pre-wrap;margin-top:4px">${esc(res.unsorted.join('\n'))}</div></details>` : ''}
       <label class="row" style="margin-top:8px;border-radius:10px;background:var(--card)"><input type="checkbox" class="switch" name="keepFull" ${keep ? 'checked' : ''}><div class="grow small">Also keep the full pasted text as a note${priv ? '<div class="meta">Off because it holds ticket / loyalty numbers — notes are visible to everyone on the trip</div>' : ''}</div></label>`;
@@ -1449,7 +1476,7 @@ function importNote(initialImages) {
           <div class="group" style="margin-top:10px"><label class="field"><span class="grow" style="text-align:left">Share with trip members</span><input type="checkbox" class="switch" id="keep-shared" ${shared ? 'checked' : ''}></label></div>
           <p class="hint">${shared ? 'Everyone on the trip can open it, and it is saved on their devices for offline use.' : '🔒 Only you can open it, on your own signed-in devices. It is kept in your private storage — no public links.'}</p>`;
       };
-      form.elements.target.addEventListener('change', (e) => { e.target.dataset.touched = '1'; });
+      form.elements.target.addEventListener('change', (e) => { e.target.dataset.touched = '1'; paint(form); });
       $('#imp-kept', form).addEventListener('click', (e) => {
         const t = e.target.closest('[data-ktype]'), u = e.target.closest('[data-unkeep]');
         if (t) { keepType = t.dataset.ktype; paintKept(); }
@@ -1469,16 +1496,17 @@ function importNote(initialImages) {
         box.onclick = async (e) => {
           const c = e.target.closest('[data-ic]')?.dataset.ic; if (!c) return;
           box.innerHTML = ''; box.onclick = null; msg.textContent = '';
-          if (c === 'book') {
+          if (c === 'book' || c === 'read') {
             const tg = form.elements.target;
             try {
               // the confirm step opens on top; once saved, Import closes too unless there is more to import here
-              if (await Pics.fromImport(here?.id || (tg.dataset.touched && tg.value !== 'new' ? tg.value : null), imgs, () => { if (!ta.value.trim() && !kept.length) close(); }, (m) => { msg.textContent = m; })) { msg.textContent = ''; return; }
+              if (await Pics.fromImport(here?.id || (tg.dataset.touched && tg.value !== 'new' ? tg.value : null), imgs, () => { if (!ta.value.trim() && !kept.length) close(); }, (m) => { msg.textContent = m; }, c === 'read')) { msg.textContent = ''; return; }
+              if (c === 'read') { await readImages(imgs); return; }
               msg.textContent = '⚠️ I could not make out a booking in that picture. It will be kept in Documents; you can add the booking by hand.';
-            } catch (err) { msg.textContent = `⚠️ The picture could not be read (${err.message || err}). It will be kept in Documents.`; }
+            } catch (err) { if (c === 'read') { msg.textContent = '⚠️ ' + (err.message || err); return; } msg.textContent = `⚠️ The picture could not be read (${err.message || err}). It will be kept in Documents.`; }
             keepType = 'booking';
           }
-          if (c !== 'read') { kept.push(...imgs); paintKept(); } else await readImages(imgs);
+          kept.push(...imgs); paintKept();
         };
       };
       const readImages = async (files) => {
@@ -1527,6 +1555,8 @@ function importNote(initialImages) {
         timer = setTimeout(() => { const txt = form.elements.text.value; res = txt.trim() ? Parse.forTrip(getTrip(form.elements.target.value)?.data.start, () => Extract.run(txt)) : null; paint(form); }, 250);
       });
       $('#imp-prev', form).addEventListener('click', (e) => {
+        const tw = e.target.closest('[data-twin]');
+        if (tw && res) { res.items[+tw.dataset.twin].second = !tw.dataset.up; paint(form); return; }
         if (!e.target.closest('[data-imp-add]') || !res) return;
         const txt = form.elements.text.value;
         res.items.push({ sec: Parse.guess(txt) === 'food' ? 'food' : 'activities', data: { title: Parse.venue(txt), date: res.start || '', time: '', conf: '', place: '', link: '', details: '' } });
@@ -1551,6 +1581,9 @@ function importNote(initialImages) {
         location.hash = `#/trip/${id}/documents`; render(); toast(kept.length === 1 ? 'Picture kept in Documents' : `${kept.length} pictures kept in Documents`, 3500);
         return;
       }
+      // a name corrected here may turn out to be on the trip already: show the choice before saving
+      const was = res.items.map((x) => x.twin?.id || ''); twins();
+      if (res.items.some((x, i) => x.twin && !x.same && x.twin.id !== was[i])) { paint(form); $('.imp-twin', form)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); toast('Already on the trip — update it, or add a second one?', 4000); return false; }
       const picked = res.items.filter((x) => !x.off);
       const text = v.text.trim();
       const noteBody = form.elements.keepFull?.checked ? text : res.unsorted.join('\n');
@@ -1560,14 +1593,20 @@ function importNote(initialImages) {
         const n = newTrip({ name: res.name || 'Imported trip', start: res.start, end: res.end || res.start });
         await saveDoc(n); id = n.id;
       }
+      // pictures kept with a single booking belong to it
+      const keptIds = kept.length ? await saveKept(id) : [], books = picked.filter((x) => SEC_KEYS.includes(x.sec));
+      const attach = books.length === 1 && ['booking', 'ticket', 'boarding'].includes(keepType) ? keptIds : [];
+      const done = [];
       await updateTrip(id, (d) => {
         const dup = (k, it) => d[k].some((y) => (y.title || y.text || '').trim().toLowerCase() === (it.title || it.text || '').trim().toLowerCase() && (y.date || '') === (it.date || ''));
         for (const x of picked) {
           if (SEC_KEYS.includes(x.sec)) {
-            const it = { ...blank, ...x.data, id: uid() };
+            const y = x.twin && (x.same || !x.second) && d[x.sec].find((z) => z.id === x.twin.id);
+            if (y) { Pics.apply(y, x.data, attach); done.push({ sec: x.sec, updated: true, ...structuredClone(y) }); continue; }
+            const it = { ...blank, ...x.data, id: uid(), fileIds: [...attach] };
             if (x.sec === 'transport' && !SEC.transport.types.some((t) => t[0] === it.type)) it.type = 'other';
             if (x.sec === 'housing') it.type = it.type || 'hotel';
-            if (!dup(x.sec, it)) d[x.sec].push(it);
+            if (x.second || !dup(x.sec, it)) { d[x.sec].push(it); done.push({ sec: x.sec, ...structuredClone(it) }); }
           } else if (x.sec === 'plan') { const it = { id: uid(), text: x.data.text, date: x.data.date || '', time: x.data.time || '', place: '' }; if (!dup('itinerary', it)) d.itinerary.push(it); }
           else if (x.sec === 'shopping') {
             const to = /^for\s+(.+)$/i.exec(x.data.cat || '')?.[1] || '', who = /^(me|you|myself)$/i.test(to) ? myName() : to, it = { id: uid(), text: x.data.text.trim(), cat: x.data.cat || '', forWhom: who, where: '', due: '', notes: '', price: '', done: !!x.data.done };
@@ -1583,8 +1622,8 @@ function importNote(initialImages) {
         if (x.sec === 'health') await newItem(id, 'health', { ...x.data }, 'private');
         if (x.sec === 'doc') await newItem(id, 'doccheck', { text: x.data.text, traveller: myName(), number: x.data.number, expiry: '', fileId: '', packed: false }, 'private');
       }
-      if (kept.length) await saveKept(id);
-      location.hash = `#/trip/${id}`; render(); toast(`Imported ${picked.length} item${picked.length === 1 ? '' : 's'}${kept.length ? ` · ${kept.length} picture${kept.length === 1 ? '' : 's'} kept` : ''}`);
+      if (done.length && done.length === picked.length) { location.hash = `#/trip/${id}/${done[0].sec}`; render(); Pics.told(id, done); }
+      else { location.hash = `#/trip/${id}`; render(); toast(`Imported ${picked.length} item${picked.length === 1 ? '' : 's'}${kept.length ? ` · ${kept.length} picture${kept.length === 1 ? '' : 's'} kept` : ''}`); }
       offerTodoTicks(id, picked.map((x) => ({ sec: x.sec, ...x.data })));
     },
   });

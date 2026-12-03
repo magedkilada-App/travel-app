@@ -344,6 +344,46 @@ const Extract = (() => {
   const CUISINE = /^(?:(?:the|a|an)\s+)?(?:(?:cantonese|chinese|dim sum|seafood|italian|french|japanese|sushi|thai|indian|korean|vietnamese|mexican|spanish|greek|turkish|lebanese|egyptian|american|british|mediterranean|middle eastern|asian|european|vegetarian|vegan|halal|steak|barbecue|bbq|hot ?pot|noodle|ramen|pizza|fine dining|family|fast food|buffet|fusion|contemporary|modern|western|hong kong style)\s*)+(?:restaurant|cuisine|food|dining|cafe|café|bistro)?$/iu;
   const STREET = /\b(?:st|street|rd|road|ave|avenue|lane|ln|blvd|boulevard|drive|dr|square|sq|plaza|terrace|way|quay|pier|highway|hwy|soi|rue|via|calle|stra(?:ß|ss)e|sharia|building|tower|mall|centre|center|\d+\/F)\b/i;
   const NOT_NAME = /\b(?:reservation|booking|booked|cancel|cancellation|modify|call|directions|policy|party of|confirmed|confirmation|details|guests?|people|table for|partnership|website|menu|share|add to|calendar|calender|dear|thank|see you|your|you|please|hosted|occasion|request|phone|e?mail|www|https?|google|opentable|resy|\.com)\b/i;
+  // ---- what the picture reader returns → lines to understand
+  // A house number may be followed by a character the reader does not know ("18號", "12-а"): it comes back as
+  // extra digits and signs ("185%", "18%%"). The width tells how many real digits there are, but that is only a
+  // good guess, so both readings are kept for the person to choose from.
+  function houseNumber(raw, w, h) {
+    const m = /^(\d{1,5})[^\p{L}\d\s,.:;\/()&'’-]+$/u.exec(raw); if (!m) return null;
+    const n = Math.min(m[1].length, Math.max(1, Math.round((w - h) / (0.56 * h)))), pick = h > 0 ? m[1].slice(0, n) : m[1];
+    return { pick, alts: [...new Set([pick, m[1]])] };
+  }
+  // lines: [{ words: [{ text, confidence, bbox: {x0,y0,x1,y1} }], bbox }]. Scraps read off photos, maps and icons
+  // are left out; a wide gap becomes a tab, so a map beside an address does not run into it.
+  function readLines(lines) {
+    const out = [], doubts = [];
+    for (const l of lines) {
+      const hs = l.words.map((x) => x.bbox.y1 - x.bbox.y0).sort((a, b) => a - b), h = hs[hs.length >> 1] || 1;
+      let s = '', prev = null;
+      l.words.forEach((x, i) => {
+        const gap = prev ? x.bbox.x0 - prev.x1 : 0, far = gap > 1.6 * h, next = l.words[i + 1];
+        const street = /^\d/.test(x.text) && next && next.confidence >= 80 && /^\p{Lu}\p{L}/u.test(next.text) && next.bbox.x0 - x.bbox.x1 < h;   // a number right before a word: kept even when unsure
+        const inside = prev && gap < h && /^\p{L}{3,}[,.]?$/u.test(x.text);      // an ordinary word in the middle of a line
+        if (!street && !inside && (x.confidence < 30 || (far && x.confidence < 50))) return;
+        let t = x.text;
+        if (street) {
+          // sure: read without trouble. Its line is still shown beside the address, since a misread digit can look sure
+          const d = houseNumber(t, x.bbox.x1 - x.bbox.x0, x.bbox.y1 - x.bbox.y0) || (/^\d{1,5}$/.test(t) ? { pick: t, alts: [t], sure: x.confidence >= 60 } : null);
+          if (d) { t = d.pick; doubts.push({ ...d, next: next.text, box: l.bbox }); }
+        }
+        s += (prev ? (far ? '\t' : ' ') : '') + t; prev = x.bbox;
+      });
+      if (/[\p{L}\d]/u.test(s)) out.push(s);
+    }
+    return { clean: out.join('\n'), doubts };
+  }
+  // Two addresses that are the same street: 'same', or 'number' when only the house number differs
+  function sameAddress(a, b) {
+    const p = (s) => ({ n: (/(?:^|[\s,])(\d+)/.exec(s || '') || [])[1] || '', w: [...new Set(String(s || '').toLowerCase().replace(/\bstreet\b/g, 'st').replace(/\broad\b/g, 'rd').replace(/\bavenue\b/g, 'ave').match(/\p{L}[\p{L}\p{M}'’-]*/gu) || [])].filter((x) => !/^[號号]$/.test(x)) });
+    const x = p(a), y = p(b), [s, l] = x.w.length <= y.w.length ? [x.w, y.w] : [y.w, x.w];
+    if (!x.n || !y.n || s.length < 2 || !s.every((w) => l.includes(w))) return '';
+    return x.n === y.n ? 'same' : 'number';
+  }
   const WDAY = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
   function card(raw) {
     const text = joinLeafDates(raw), ls = text.split('\n').map((l) => l.trim());
@@ -359,7 +399,8 @@ const Extract = (() => {
     const party = pm ? pm[1] : '';
     const food = FOOD_RE.test(text) || /\b(?:party of|table|dinner|lunch|brunch|dine|diners?|dietary)\b/i.test(text);
     const nice = (l) => tidy((l || '').replace(/^[^\p{L}\d]+|[^\p{L}\d)!.'’]+$/gu, ''));
-    const nameLike = (l) => { const n = nice(l); return n.length >= 3 && n.length <= 70 && /\p{L}{3}/u.test(n) && !/\d{5}|\+\d/.test(n) && !NOT_NAME.test(n) && !CUISINE.test(n) && !Parse.dates(n).length && !Parse.time(n) && !(STREET.test(n) && /\d|,/.test(n)) && n !== n.toUpperCase().replace(/[^A-Z ]/g, '') ? n : ''; };
+    const seg = (l) => (l || '').split('\t').sort((a, b) => b.length - a.length)[0];   // beside a wide gap there is something else
+    const nameLike = (l) => { const n = nice(seg(l)); return n.length >= 3 && n.length <= 70 && /\p{L}{3}/u.test(n) && !/\d{5}|\+\d/.test(n) && !NOT_NAME.test(n) && !CUISINE.test(n) && !Parse.dates(n).length && !Parse.time(n) && !(STREET.test(n) && /\d|,/.test(n)) && n !== n.toUpperCase().replace(/[^A-Z ]/g, '') ? n : ''; };
     // the name: above the star rating, else "reservation at X", else a name with "Restaurant" / "Bistro"… in it
     let title = '';
     const ri = ls.findIndex((l) => /^\D{0,3}[1-5][.,]\d\b.*[\d)]$/.test(l) && l.length < 40 && !Parse.money(l) && !Parse.time(l));
@@ -372,7 +413,7 @@ const Extract = (() => {
     let place = '';
     const ai = ls.findIndex((l, k) => k !== di && STREET.test(l) && (/\d/.test(l) && /\p{L}{3}/u.test(l) || /,/.test(l)) && l.length < 140 && nice(l) !== title && !/policy|cancel|please|will be|you /i.test(l));
     if (ai >= 0) {
-      const clean = (l) => l.replace(/(\d)[^\p{L}\d\s,.\/#&'’()-]+/gu, '$1').replace(/^[^\p{L}\d]+/u, '').replace(/^(?:address|location|where)\s*[:：]?\s*/i, '').replace(/^\w\s+(?=\d{1,4}\s+\p{Lu})/u, '').trim();
+      const clean = (l) => (l.split('\t').find((x) => STREET.test(x) && x.length > 5) || seg(l)).replace(/(\d)\s*[號号]\s*/g, '$1 ').replace(/(\d)[^\p{L}\d\s,.\/#&'’()-]+/gu, '$1').replace(/^[^\p{L}\d]+/u, '').replace(/^(?:address|location|where)\s*[:：]?\s*/i, '').replace(/^\w\s+(?=\d{1,4}\s+\p{Lu})/u, '').trim();
       place = clean(ls[ai]);
       const nx = ls[ai + 1] || '';
       if (nx && nx.length < 80 && !NOT_NAME.test(nx) && !Parse.time(nx) && !/\+?\d[\d\s-]{7,}/.test(nx) && (/,$/.test(place) || /^[\p{Lu}][\p{L} ]+,\s*\p{Lu}/u.test(nx))) place = `${place.replace(/,?$/, ',')} ${clean(nx)}`;
@@ -567,5 +608,5 @@ const Extract = (() => {
     const unsorted = [...(plain.name && plain.name !== 'Imported trip' && rest.trim() ? [plain.name] : []), ...plain.unsorted].filter((l) => l !== name && /\p{L}{2}/u.test(l));
     return { name, start: ds[0] || plain.start || '', end: ds[ds.length - 1] || plain.end || '', items, unsorted };
   }
-  return { run, times, bookings, personal };
+  return { run, times, bookings, personal, houseNumber, readLines, sameAddress };
 })();

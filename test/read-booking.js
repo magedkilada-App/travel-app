@@ -43,4 +43,47 @@ check('hotel', `Hotel Sample Palace\nConfirmation number: 73920183\nCheck-in: 14
 check('passport page gives nothing', `PASSPORT\nSurname DOE\nNationality EGYPTIAN\nDate of birth 01 JAN 1980\nP<EGYDOE<<JOHN<<<<<<<<<<<<<<`, T, []);
 check('a photo of something else gives nothing', `OL CY\nWelcome\n| 77`, T, []);
 check('a screen titled Booking with no details gives nothing', `Booking\nPlease wait`, T, []);
+// ---- a house number followed by a character the reader does not know ("18號" → "185%"), and scraps of a map.
+// Sizes and positions as measured on a screenshot at several scales; the street is made up.
+const assert = (ok, name, extra = '') => { console.log(ok ? 'ok ' : 'BAD', '-', name, ok ? '' : extra); if (!ok) bad++; };
+const word = ([text, confidence, x0, y0, x1, y1]) => ({ text, confidence, bbox: { x0, y0, x1, y1 } });
+const line = (ws) => ({ words: ws.map(word), bbox: { x0: ws[0][2], y0: ws[0][3], x1: ws[ws.length - 1][4], y1: ws[ws.length - 1][5] } });
+const page = (icon, num, rest, l2) => [line([['17', 94, 101, 10, 166, 57], ['Your', 89, 219, 12, 327, 52], ['reservation', 95, 344, 12, 611, 52]]), line([['DEC', 34, 108, 70, 160, 91], ['Thu', 84, 222, 70, 286, 94], ['20:00', 93, 318, 70, 402, 94], ['Party', 96, 512, 70, 590, 101], ['of', 96, 603, 70, 631, 94], ['2', 96, 645, 70, 661, 94]]),
+  line([['Blue', 96, 102, 200, 279, 239], ['Anchor', 96, 297, 200, 494, 239], ['Restaurant', 96, 514, 200, 772, 239]]), line([icon, num, ...rest]), line(l2)];
+const SIZES = {
+  '60%': page(['[$3', 13, 52, 659, 90, 697], ['188%', 22, 114, 665, 156, 684], [['Bell', 96, 163, 667, 207, 686], ['Lane', 96, 215, 667, 259, 686], ['St,', 96, 266, 667, 288, 685], ['Old', 96, 296, 667, 391, 686], ['Town,', 96, 398, 667, 433, 686]], [['Sample', 96, 114, 697, 215, 716], ['Island', 96, 224, 696, 392, 716], ['pre', 44, 466, 685, 503, 729], ['EEN', 50, 549, 708, 594, 719]]),
+  '100%': page(['4', 5, 93, 1106, 143, 1155], ['18%%', 37, 189, 1109, 259, 1140], [['Bell', 96, 271, 1112, 345, 1144], ['Lane', 96, 359, 1112, 431, 1144], ['St,', 96, 444, 1112, 480, 1141], ['Old', 96, 493, 1112, 651, 1144], ['Town,', 96, 664, 1112, 722, 1144], ['y', 17, 835, 1124, 839, 1128]], [['Sample', 96, 189, 1161, 358, 1193], ['Island', 94, 373, 1160, 653, 1193], ['pL', 24, 776, 1146, 839, 1212], ['10', 90, 913, 1180, 989, 1198]]),
+  '120%': page(['4s', 15, 112, 1323, 175, 1390], ['185%', 77, 227, 1330, 311, 1368], [['Bell', 96, 325, 1334, 414, 1373], ['Lane', 96, 431, 1334, 517, 1373], ['St,', 96, 532, 1334, 576, 1370], ['Old', 95, 592, 1334, 781, 1373], ['Town,', 12, 796, 1334, 866, 1373]], [['Sample', 96, 227, 1393, 429, 1432], ['Island', 94, 448, 1392, 784, 1432], ['10', 93, 931, 1376, 1006, 1410]]),
+};
+for (const [k, ls] of Object.entries(SIZES)) {
+  const r = Extract.readLines(ls), b = Extract.bookings(r.clean, T)[0], d = r.doubts[0];
+  assert(b?.data.place === '18 Bell Lane St, Old Town, Sample Island' && b.data.details === 'Table for 2', `address at ${k}: right number, nothing from the map`, JSON.stringify(b));
+  assert(r.doubts.length === 1 && !d.sure && d.pick === '18', `the number at ${k} is marked for checking`, JSON.stringify(r.doubts));
+}
+assert(Extract.houseNumber('188%', 88, 31).pick === '188', 'a real 188 followed by that character keeps its three digits');
+assert(Extract.houseNumber('188', 50, 24) === null, 'a plain number is not doubtful by itself');
+check('the character itself, in pasted text', 'Your reservation\n17 Dec 20:00\nParty of 2\nBlue Anchor Restaurant\n18號 Bell Lane St, Old Town', T, [{ place: '18 Bell Lane St, Old Town' }]);
+
+// ---- already on the trip? (sec-pics.js, with the little it needs from app.js)
+const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+const need = ['const TODO_GENERIC', 'const todoWords', 'const toDate', 'const daysBetween'].map((s) => app.split('\n').find((l) => l.startsWith(s)));
+Object.assign(ctx, { document: { addEventListener() {} } });
+vm.runInContext(need.join('\n') + '\n' + fs.readFileSync(path.join(__dirname, '..', 'sec-pics.js'), 'utf8') + '\nthis.Pics = Pics;', ctx);
+const { Pics } = ctx;
+const planned = { id: 'p', title: 'Blue Anchor', date: '2026-12-18', time: '19:00', place: '', conf: '', details: 'NOT BOOKED — call ahead' };
+const trip = (...food) => ({ data: { food, itinerary: [] } });
+const booked = { title: 'BLUE ANCHOR SEAFOOD RESTAURANT', date: '2026-12-17', time: '20:00', place: '18 Bell Lane St, Old Town', conf: '', details: 'Table for 2' };
+assert(Pics.existing(trip(planned), 'food', booked)?.id === 'p', 'a booking finds the planned place under a shorter name, another day and time');
+assert(!Pics.existing(trip({ ...planned, title: 'Green Garden' }), 'food', booked), 'another restaurant is not taken for it');
+assert(!Pics.existing(trip({ ...planned, conf: 'AA11111' }), 'food', { ...booked, conf: 'BB22222' }), 'two reservation numbers are two bookings');
+assert(Pics.existing(trip({ ...planned, title: 'Dinner by the sea', place: '18 Bell Lane Street' }), 'food', booked)?.byAddress, 'the same address under another name is found, and marked as such');
+assert(!Pics.existing(trip({ ...planned, title: 'Dinner by the sea', place: '20 Bell Lane Street' }), 'food', booked), 'another number in the street is another place');
+assert(!Pics.existing(trip(planned), 'food', booked, new Set(['p'])), 'one planned entry is used for one booking only');
+let m = Pics.merged(planned, booked);
+assert(m.date === '2026-12-17' && m.time === '20:00' && m.place === booked.place && m.details === 'call ahead · Table for 2', 'updating takes the new date, time, address and party, and drops “not booked”', JSON.stringify(m));
+m = Pics.merged({ ...planned, place: '18 Bell Lane St, Old Town' }, { ...booked, place: '185 Bell Lane St, Old Town, Sample Island' });
+assert(m.place === '18 Bell Lane St, Old Town', 'an address that differs only in the number does not replace the one that was there', m.place);
+const mail = Extract.bookings('Dear Guest,\nThank you for your reservation at Green Garden Restaurant.\nName\tA. Sample\nDate\t16 Dec 2026\nTime\t7:00 pm\nNumbers of Guests\t2 adults\nWe look forward to your visit.', T)[0];
+m = mail && Pics.merged({ ...planned, title: 'Green Garden', date: '2026-12-16', time: '', details: '' }, mail.data);
+assert(mail?.sec === 'food' && Pics.existing(trip(planned, { ...planned, id: 'g', title: 'Green Garden', time: '' }), 'food', mail.data)?.id === 'g' && m.time === '19:00' && /2/.test(m.details), 'a confirmation laid out as a table fills in the time of the planned entry', JSON.stringify(mail));
 process.exit(bad ? 1 : 0);

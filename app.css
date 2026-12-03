@@ -247,6 +247,11 @@ input[type=date], input[type=time] { -webkit-appearance: none; appearance: none;
 .pic-top { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .pic-top select { font: inherit; font-weight: 600; color: var(--label); background: var(--card); border: 0; border-radius: 10px; padding: 10px 12px; min-height: 44px; flex: 1; min-width: 0; }
 .pic-top img { height: 64px; width: 44px; object-fit: cover; object-position: top; border-radius: 8px; flex: none; }
+.pic-doubt { font-size: 13px; color: var(--label2); padding: 0 16px 10px; }
+.pic-doubt img { display: block; max-width: 100%; max-height: 60px; border-radius: 6px; margin: 6px 0 2px; }
+.pic-doubt .chip, .imp-twin .chip { background: var(--fill); box-shadow: none; min-height: 40px; padding: 5px 16px; }
+.pic-doubt .chip.on, .imp-twin .chip.on { background: var(--blue); }
+.imp-twin { margin-top: 8px; }
 .was { font-size: 13px; color: var(--label2); text-align: right; padding: 0 16px 8px; margin-top: -4px; }
 #update-banner { position: fixed; z-index: 90; left: 12px; right: 12px; top: calc(var(--safe-t) + 8px); max-width: 520px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 10px 10px 16px; background: var(--blue); color: #fff; border-radius: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.25); font-size: 15px; }
 #update-banner[hidden] { display: none; }

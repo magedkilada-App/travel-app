@@ -1301,3 +1301,12 @@ Object.assign(window.TH, {
   "⚠️ I could not make out a booking in that picture. It will be kept in Documents; you can add the booking by hand.": "⚠️ อ่านการจองในรูปนั้นไม่ออก รูปจะถูกเก็บในเอกสาร คุณเพิ่มการจองเองได้",
   "⚠️ The picture could not be read ({0}). It will be kept in Documents.": "⚠️ อ่านรูปไม่ได้ ({0}) รูปจะถูกเก็บในเอกสาร"
 });
+Object.assign(window.TH, {
+  "Already on the trip": "มีอยู่ในทริปแล้ว", "The same address is already on the trip:": "ที่อยู่เดียวกันมีอยู่ในทริปแล้ว:",
+  "This is already on the trip: {0}": "มีอยู่ในทริปแล้ว: {0}",
+  "✓ Already on the trip, nothing to change": "✓ มีอยู่ในทริปแล้ว ไม่มีอะไรต้องเปลี่ยน",
+  "Already on the trip — update it, or add a second one?": "มีอยู่ในทริปแล้ว — จะอัปเดต หรือเพิ่มอีกรายการ?",
+  "⚠️ The house number was hard to read. Please check it:": "⚠️ เลขที่บ้านอ่านยาก โปรดตรวจสอบ:", "Read from this line:": "อ่านจากบรรทัดนี้:",
+  "Your address is kept: the picture only differs in the number. It reads:": "เก็บที่อยู่เดิมของคุณไว้ เพราะในรูปต่างกันเพียงเลขที่ ในรูปอ่านได้ว่า:",
+  "Use the picture’s address": "ใช้ที่อยู่จากรูป"
+});
