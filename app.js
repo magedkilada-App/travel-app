@@ -904,7 +904,7 @@ function itemForm(tripId, sec, item, prefill, draft) {
   const fields = fieldsOf(sec, x.type);
   const twoLoc = sec === 'transport' || (sec === 'car' && x.type !== 'parking');
   const pickHTML = () => tripFiles(tripId).map((f) => `<button type="button" class="chip ${x.fileIds.includes(f.id) ? 'on' : ''}" data-fid="${f.id}">${isPrivate(f) ? '🔒' : '📎'} ${esc(f.data.title || f.data.name)}</button>`).join('') || '<span class="small muted">No documents on this trip yet.</span>';
-  const locRow = (key, label) => fld(label, `<span class="grow small muted" data-loc-label="${key}" style="text-align:right">${esc(x[key]?.label || 'Found on save')}</span><button type="button" class="copy-btn" data-find-loc="${key}">Find</button>`);
+  const locRow = (key, label) => fld(label, `<span class="grow small muted" data-loc-label="${key}">${esc(x[key]?.label || 'Found on save')}</span><button type="button" class="copy-btn" data-find-loc="${key}">Find</button>`);
   const cur = x.currency || Money.localCurrency(t) || settings.home;
   const fieldHTML = ([k, label, kind]) => {
     if (kind === 'textarea') return fld(label, `<textarea name="${k}" rows="3" placeholder="${sec === 'transport' ? 'Baggage, seat, phone number…' : 'Anything useful'}">${esc(x[k])}</textarea>`, 'stack');
