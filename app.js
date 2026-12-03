@@ -1025,24 +1025,37 @@ VIEWS.packing = (t) => {
       ${p.length ? `<button class="btn" data-act="save-template" data-id="${t.id}">Save as template</button><button class="btn" data-act="untick" data-id="${t.id}">Untick all</button>` : ''}</div>
     <p class="hint">Passport, tickets and other papers have their own checklist under Documents.</p>`;
 };
+// Who a shopping item can be for: the trip's travellers, or (none listed yet) its members
+const shopPeople = (tripId) => { const tr = tripTravellers(tripId).map((x) => x.name); return tr.length ? tr : [...new Set([myName(), ...tripMembers(tripId).map(memberName)])].filter(Boolean); };
+// "Hormone for Zara" names its person; "gift for the office" names nobody on the trip
+const shopFor = (tripId, text) => shopPeople(tripId).find((n) => new RegExp(`(^|\\s)for ${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(text)) || '';
+// A group called "For Zara" is the person's own heading, not a separate group
+const shopCatPerson = (tripId, cat) => shopPeople(tripId).find((n) => `for ${n}`.toLowerCase() === String(cat || '').trim().toLowerCase()) || '';
+const shopWhom = (tripId, x) => whoName(tripId, x.forWhom) || shopCatPerson(tripId, x.cat);
+const shopCat = (tripId, x) => shopCatPerson(tripId, x.cat) ? '' : x.cat || '';
+const newShop = (tripId, text, forWhom) => ({ id: uid(), text, done: false, forWhom: forWhom || shopFor(tripId, text), addedBy: Sync.state.userId || '' });
 VIEWS.shopping = (t) => {
   const p = t.data.shopping;
   const people = Object.fromEntries(tripMembers(t.id).map((m) => [m.user_id, memberName(m)]));
-  const meta = (x) => {
-    const bits = [x.forWhom && `for ${whoName(t.id, x.forWhom)}`, x.where && `at ${x.where}`, x.price && `≈ ${fmtMoney(+x.price, x.currency || settings.home)}`, x.buyer && `${people[x.buyer] || 'someone'} buys`, x.due && !x.done && `by ${fmtDay(x.due)}`].filter(Boolean);
+  const meta = (x, underPerson) => {
+    const bits = [!underPerson && x.forWhom && `for ${whoName(t.id, x.forWhom)}`, x.where && `at ${x.where}`, x.price && `≈ ${fmtMoney(+x.price, x.currency || settings.home)}`, x.buyer && `${people[x.buyer] || 'someone'} buys`, x.due && !x.done && `by ${fmtDay(x.due)}`, x.addedBy && x.addedBy !== Sync.state.userId && people[x.addedBy] && `added by ${people[x.addedBy]}`].filter(Boolean);
     return `${bits.length ? `<div class="meta">${esc(bits.join(' · '))}</div>` : ''}${x.notes ? `<div class="meta">${linkify(x.notes)}</div>` : ''}${x.done && !x.expenseId ? `<button class="copy-btn" style="margin-top:6px" data-act="shop-expense" data-id="${t.id}" data-item="${x.id}">Log as expense</button>` : x.expenseId ? '<div class="meta">✓ in Expenses</div>' : ''}`;
   };
   const open = p.filter((x) => !x.done), done = p.filter((x) => x.done);
   return `${progress(p, 'bought')}
     ${(() => {
-      if (!open.length) return '';
-      const cats = [...new Set(open.map((x) => x.cat || ''))];
-      if (cats.length === 1 && !cats[0]) return `<div class="group" style="margin-top:10px">${open.map((x) => checkRow(t, 'shopping', x, meta(x))).join('')}</div>`;
-      return cats.sort((a, b) => (a ? 0 : 1) - (b ? 0 : 1)).map((c) => `<div class="sub" style="margin:12px 4px 6px">${esc(c || 'Other')}</div><div class="group">${open.filter((x) => (x.cat || '') === c).map((x) => checkRow(t, 'shopping', x, meta(x))).join('')}</div>`).join('');
+      const who = shopPeople(t.id), key = (x) => { const c = shopCat(t.id, x), w = shopWhom(t.id, x); return c ? `c:${c}` : who.includes(w) ? `p:${w}` : 'c:'; };
+      const keys = [...who.map((n) => `p:${n}`), ...new Set(open.map(key).filter((k) => k[0] === 'c' && k !== 'c:')), 'c:'];
+      return keys.map((k) => {
+        const rows = open.filter((x) => key(x) === k), name = k.slice(2), person = k[0] === 'p';
+        if (!rows.length && !person) return '';
+        return `<div class="shop-head"><span class="sub">${person ? `For ${esc(name)}` : esc(name || 'Other')}</span>${canEditTrip(t.id) ? `<button class="copy-btn" data-act="new-shopping" data-id="${t.id}" data-who="${person ? esc(name) : ''}" data-cat="${person ? '' : esc(name)}">+ Add</button>` : ''}</div>
+          ${rows.length ? `<div class="group">${rows.map((x) => checkRow(t, 'shopping', x, meta(x, person))).join('')}</div>` : ''}`;
+      }).join('');
     })()}
-    ${addBar(t, 'add-shopping', 'Add something to buy… (gift, souvenir)')}
+    ${addBar(t, 'add-shopping', 'Add item…', `<select name="who" aria-label="For">${[['', 'For anyone'], ...shopPeople(t.id).map((n) => [n, `For ${n}`])].map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select>`)}
     ${done.length ? `<h2 class="section">Bought</h2><div class="group">${done.map((x) => checkRow(t, 'shopping', x, meta(x))).join('')}</div>` : ''}
-    <p class="hint">Tap ⋯ to add who it’s for, where to buy, a rough price and who’s buying. Once ticked, “Log as expense” fills in an expense for you to check.</p>`;
+    <p class="hint">Everyone on the trip can add for anyone, and change or remove any item. Tap ⋯ to change who it’s for, where to buy, a rough price and who’s buying. Once ticked, “Log as expense” fills in an expense for you to check.</p>`;
 };
 function todoForm(tripId, item) {
   if (!item) return;
@@ -1061,13 +1074,16 @@ function packForm(tripId, item) {
     onDelete: async () => { await updateTrip(tripId, (d) => { d.packing = d.packing.filter((x) => x.id !== item.id); }); render(); },
   });
 }
-function shopForm(tripId, item) {
-  const t = getTrip(tripId);
+function shopForm(tripId, item, preset = {}) {
+  const t = getTrip(tripId), isNew = !item;
+  item = item || { text: '', ...preset };
+  const people = shopPeople(tripId), whom = shopWhom(tripId, item), other = whom && !people.includes(whom);
   const cur = item.currency || Money.localCurrency(t) || settings.home;
   sheet({
     title: 'Shopping item',
-    body: `<div class="group">${fld('Item', inp('text', item.text, 'autofocus'))}${fld('For', inp('forWhom', item.forWhom || '', 'placeholder="e.g. Mum, the office"'))}
-      ${fld('Group', `${inp('cat', item.cat || '', 'list="shop-cats" placeholder="e.g. Electronics (optional)"')}<datalist id="shop-cats">${[...new Set(t.data.shopping.map((x) => x.cat).filter(Boolean))].map((c) => `<option value="${esc(c)}">`).join('')}</datalist>`)}
+    body: `<div class="group">${fld('Item', inp('text', item.text, 'autofocus'))}${fld('For', sel('who', [['', 'Anyone'], ...people.map((n) => [n, n]), ['*', 'Someone else…']], other ? '*' : whom))}
+      <div data-who-other ${other ? '' : 'hidden'}>${fld('Name', inp('forWhom', other ? whom : '', 'placeholder="e.g. Mum, the office"'))}</div>
+      ${fld('Group', `${inp('cat', shopCat(tripId, item), 'list="shop-cats" placeholder="e.g. Electronics (optional)"')}<datalist id="shop-cats">${[...new Set(t.data.shopping.map((x) => shopCat(tripId, x)).filter(Boolean))].map((c) => `<option value="${esc(c)}">`).join('')}</datalist>`)}
       ${fld('Where', inp('where', item.where || '', 'placeholder="Shop or area"'))}${fld('Needed by', inp('due', item.due || '', 'type="date"'))}
       ${fld('Price (est.)', inp('price', item.price || '', 'type="number" inputmode="decimal" step="0.01" min="0"'))}
       ${fld('Currency', sel('currency', [...new Set([cur, settings.home, ...CURRENCIES])].map((c) => [c, c]), cur))}
@@ -1075,10 +1091,11 @@ function shopForm(tripId, item) {
       <div class="group" style="margin-top:12px">${fld('Notes', `<textarea name="notes" rows="2" placeholder="Size, model, voltage…">${esc(item.notes || '')}</textarea>`, 'stack')}</div>`,
     async onSave(v) {
       if (!v.text.trim()) return false;
-      await updateTrip(tripId, (d) => { d.shopping = d.shopping.map((x) => x.id === item.id ? { ...x, text: v.text.trim(), forWhom: v.forWhom.trim(), cat: v.cat.trim(), where: v.where.trim(), due: v.due, notes: v.notes.trim(), price: v.price, currency: v.currency, buyer: v.buyer ?? x.buyer ?? '' } : x); });
+      const set = (x) => ({ ...x, text: v.text.trim(), forWhom: v.who === '*' ? v.forWhom.trim() : v.who, cat: v.cat.trim(), where: v.where.trim(), due: v.due, notes: v.notes.trim(), price: v.price, currency: v.currency, buyer: v.buyer ?? x.buyer ?? '' });
+      await updateTrip(tripId, (d) => { if (isNew) d.shopping.push(set(newShop(tripId, v.text.trim()))); else d.shopping = d.shopping.map((x) => x.id === item.id ? set(x) : x); });
       render();
     },
-    onDelete: async () => { await updateTrip(tripId, (d) => { d.shopping = d.shopping.filter((x) => x.id !== item.id); }); render(); },
+    onDelete: isNew ? null : async () => { await updateTrip(tripId, (d) => { d.shopping = d.shopping.filter((x) => x.id !== item.id); }); render(); },
   });
 }
 
@@ -1198,7 +1215,7 @@ function quickAdd() {
       if (kind === 'packing') {
         await updateTrip(id, (x) => lines.forEach((it) => { const c = it.replace(/^(pack|bring|don'?t forget( to)?( pack| bring)?)\s+/i, ''); x.packing.push({ id: uid(), text: cap(c), cat: guessPackCat(c), done: false }); }));
       } else if (kind === 'shopping') {
-        await updateTrip(id, (x) => lines.forEach((it) => { const c = it.replace(/^(buy|get)\s+/i, ''); x.shopping.push({ id: uid(), text: cap(c), done: false }); }));
+        await updateTrip(id, (x) => lines.forEach((it) => { const c = it.replace(/^(buy|get)\s+/i, ''); x.shopping.push(newShop(id, cap(c))); }));
       } else if (kind === 'todo') {
         await updateTrip(id, (x) => lines.forEach((it) => x.todo.push({ id: uid(), text: cap(it.replace(/^(to ?do:?)\s+/i, '')), done: false, due: Parse.dates(it)[0]?.iso || '' })));
       } else {
@@ -2090,6 +2107,7 @@ Object.assign(ACTIONS, {
   'edit-todo': (el) => todoForm(el.dataset.id, getTrip(el.dataset.id).data.todo.find((x) => x.id === el.dataset.item)),
   'edit-packing': (el) => packForm(el.dataset.id, getTrip(el.dataset.id).data.packing.find((x) => x.id === el.dataset.item)),
   'edit-shopping': (el) => shopForm(el.dataset.id, getTrip(el.dataset.id).data.shopping.find((x) => x.id === el.dataset.item)),
+  'new-shopping': (el) => shopForm(el.dataset.id, null, { forWhom: el.dataset.who, cat: el.dataset.cat }),
   'shop-expense': (el) => Money.fromShopping(el.dataset.id, el.dataset.item),
   'use-template': (el) => templatePicker(el.dataset.id),
   'save-template': (el) => saveTemplate(getTrip(el.dataset.id).data.packing),
@@ -2140,14 +2158,18 @@ document.addEventListener('submit', async (e) => {
   e.preventDefault();
   const list = f.dataset.form.slice(4);
   const text = f.elements.text.value.trim(); if (!text) return;
-  const cat = f.elements.cat?.value;
+  const cat = f.elements.cat?.value, who = f.elements.who?.value;
   await updateTrip(f.dataset.id, (d) => {
     if (list === 'packing') d.packing.push({ id: uid(), text, cat, done: false });
     else if (list === 'todo') d.todo.push({ id: uid(), text, done: false, due: Parse.dates(text)[0]?.iso || '' });
-    else d.shopping.push({ id: uid(), text, done: false });
+    else d.shopping.push(newShop(f.dataset.id, text, who));
   });
   render();
-  const again = $(`[data-form=add-${list}] input`); if (again) { again.focus(); if (cat) $(`[data-form=add-${list}] select`).value = cat; }
+  const again = $(`[data-form=add-${list}] input`); if (again) { again.focus(); if (cat) $(`[data-form=add-${list}] select`).value = cat; if (who) $(`[data-form=add-${list}] select`).value = who; }
+});
+document.addEventListener('change', (e) => {
+  const box = e.target.name === 'who' && e.target.closest('form, .sheet')?.querySelector('[data-who-other]');
+  if (box) { box.hidden = e.target.value !== '*'; if (!box.hidden) box.querySelector('input').focus(); }
 });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'q') runSearch();

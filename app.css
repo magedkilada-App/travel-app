@@ -445,3 +445,5 @@ a.pass-chip b { color: var(--blue); margin-left: 2px; }
 .sync-btn { display: inline-flex; flex-direction: column; align-items: flex-start; justify-content: center; min-height: 44px; padding: 4px 12px; border: 0; border-radius: 12px; background: var(--card); color: var(--blue); text-decoration: none; cursor: pointer; box-shadow: var(--shadow); }
 .sync-btn b { font-size: 16px; line-height: 1.2; }
 .sync-btn small { font-size: 12px; color: var(--label2); white-space: nowrap; }
+
+.shop-head { display: flex; align-items: center; justify-content: space-between; margin: 14px 4px 6px; }

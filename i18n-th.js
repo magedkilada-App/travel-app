@@ -1263,3 +1263,7 @@ Object.assign(window.TH, {
   "✓ Covers {0}’s travel dates ({1})": "✓ ครอบคลุมวันเดินทางของ {0} ({1})"
 });
 Object.assign(window.TH, { "Back": "กลับ" });
+Object.assign(window.TH, {
+  "+ Add": "+ เพิ่ม", "For {0}": "สำหรับ {0}", "For anyone": "สำหรับใครก็ได้", "Someone else…": "คนอื่น…",
+  "Everyone on the trip can add for anyone, and change or remove any item. Tap ⋯ to change who it’s for, where to buy, a rough price and who’s buying. Once ticked, “Log as expense” fills in an expense for you to check.": "ทุกคนในทริปเพิ่มของให้ใครก็ได้ และแก้ไขหรือลบรายการใดก็ได้ แตะ ⋯ เพื่อเปลี่ยนว่าซื้อให้ใคร ซื้อที่ไหน ราคาโดยประมาณ และใครเป็นคนซื้อ เมื่อติ๊กแล้ว “Log as expense” จะกรอกค่าใช้จ่ายให้คุณตรวจสอบ"
+});
