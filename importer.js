@@ -18,6 +18,13 @@ const Parse = (() => {
     const cand = new Date(y, m - 1, d);
     return (ref - cand) / 864e5 > 60 ? y + 1 : y;
   }
+  // Read text that belongs to a known trip: a date without a year is in that trip's year
+  function forTrip(start, fn) {
+    if (!start) return fn();
+    const was = [ctxYear, ctxMonth];
+    [ctxYear, ctxMonth] = [+start.slice(0, 4), +start.slice(5, 7)];
+    try { return fn(); } finally { [ctxYear, ctxMonth] = was; }
+  }
   function fullYear(y) { y = Number(y); return y < 100 ? 2000 + y : y; }
 
   // Returns [{iso, index}] for every date found in the text, in order.
@@ -178,11 +185,12 @@ const Parse = (() => {
   const LEAD_DATE = new RegExp(`^(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\\.?,?\\s+)?(?:20\\d\\d-\\d{1,2}-\\d{1,2}|\\d{1,2}[/.]\\d{1,2}[/.]\\d{2,4}|\\d{1,2}(?:st|nd|rd|th)?(?:\\s*(?:-|–|—|to)\\s*\\d{1,2}(?:st|nd|rd|th)?)?\\s+(?:of\\s+)?${MON_RE}\\.?,?(?:\\s+\\d{4}\\b)?|${MON_RE}\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?\\b,?(?:\\s+\\d{4}\\b)?)[\\s:,.()–—-]*`, 'i');
   const afterDate = (l) => { const x = l.replace(LEAD_DATE, '').trim(); return x !== l && /\p{L}{3}/u.test(x) && !/^\(?(mon|tues?|wednes|thurs?|fri|satur|sun)(day)?\)?$/i.test(x) && !dates(x).length ? x : ''; };
   function note(text) {
-    const y = /\b(20\d\d)\b/.exec(text);
+    const y = /\b(20\d\d)\b/.exec(text), was = [ctxYear, ctxMonth];
+    if (!y && ctxYear) return noteInner(text);
     ctxYear = y ? +y[1] : null;
     const near = y && (new RegExp(`\\b${MON_RE}\\b[^\\n]{0,10}$`, 'i').exec(text.slice(0, y.index)) || [])[1], num = y && /^20\d\d-(\d{1,2})-\d/.exec(text.slice(y.index));
     ctxMonth = near ? monIdx(near) : num ? +num[1] : 0;
-    try { return noteInner(text); } finally { ctxYear = null; ctxMonth = 0; }
+    try { return noteInner(text); } finally { [ctxYear, ctxMonth] = was; }
   }
   function noteInner(text) {
     const lines = String(text).replace(/\r/g, '').split('\n');
@@ -235,7 +243,7 @@ const Parse = (() => {
     return out;
   }
 
-  return { dates, time, money, venue, booking, bookingType, confCode, guess, section, fromTo, note, afterDate, iso, HEADING_RE };
+  return { forTrip, MON_RE, dates, time, money, venue, booking, bookingType, confCode, guess, section, fromTo, note, afterDate, iso, HEADING_RE };
 })();
 
 // Booking text → structured items. Reads blocks of lines (an e-ticket, a hotel confirmation, an insurance
@@ -251,7 +259,11 @@ const Extract = (() => {
   const CITY = { CAI: 'Cairo', HRG: 'Hurghada', SSH: 'Sharm El Sheikh', LXR: 'Luxor', ASW: 'Aswan', HBE: 'Alexandria', IST: 'Istanbul', SAW: 'Istanbul Sabiha', HKG: 'Hong Kong', BKK: 'Bangkok', DMK: 'Bangkok Don Mueang', HKT: 'Phuket', DXB: 'Dubai', AUH: 'Abu Dhabi', DOH: 'Doha', RUH: 'Riyadh', JED: 'Jeddah', AMM: 'Amman', BEY: 'Beirut', LHR: 'London Heathrow', LGW: 'London Gatwick', CDG: 'Paris', FCO: 'Rome', MXP: 'Milan', FRA: 'Frankfurt', MUC: 'Munich', AMS: 'Amsterdam', ZRH: 'Zurich', VIE: 'Vienna', ATH: 'Athens', MAD: 'Madrid', BCN: 'Barcelona', JFK: 'New York JFK', SIN: 'Singapore', KUL: 'Kuala Lumpur', NRT: 'Tokyo Narita', HND: 'Tokyo Haneda', ICN: 'Seoul', PEK: 'Beijing', PVG: 'Shanghai', TPE: 'Taipei', MNL: 'Manila', DEL: 'Delhi', BOM: 'Mumbai', SYD: 'Sydney', MFM: 'Macau', CNX: 'Chiang Mai' };
   const TICKET_PREFIX = { '077': 'EgyptAir', '235': 'Turkish Airlines', '217': 'Thai Airways', '176': 'Emirates', '157': 'Qatar Airways', '607': 'Etihad', '160': 'Cathay Pacific', '618': 'Singapore Airlines', '220': 'Lufthansa', '125': 'British Airways', '057': 'Air France', '074': 'KLM', '065': 'Saudia', '512': 'Royal Jordanian' };
   const times = (t) => { const out = []; const re = /(?<![\d/.])([01]?\d|2[0-3])[:.h]([0-5]\d)(?![./]\d)\s*(am|pm)?/gi; let m; while ((m = re.exec(t))) { let h = +m[1]; const ap = (m[3] || '').toLowerCase(); if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; out.push(`${String(h).padStart(2, '0')}:${m[2]}`); } return out; };
-  const conf = (t) => { const m = CONF_RE.exec(t); return m && /\d/.test(m[1]) || m && /^[A-Z]{6}$/.test(m[1]) ? m[1].toUpperCase() : ''; };
+  const conf = (t) => {   // "Reservation confirmed … Confirmation #2110045678": the first one that really is a reference
+    const re = new RegExp(CONF_RE.source, 'gi'); let m;
+    while ((m = re.exec(t))) { if (/\d/.test(m[1]) || /^[A-Z]{6}$/.test(m[1])) return m[1].toUpperCase(); re.lastIndex = m.index + 4; }
+    return '';
+  };
   const plusDay = (iso) => { const d = new Date(iso + 'T12:00'); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); };
   const isAircraft = (code, num) => /^[AB]\d$/.test(code) && num.length === 2 || /^[AEB]\d$/.test(code) && num.length === 3;
   const tidy = (s) => s.replace(/\s+/g, ' ').replace(/^[\s:•\-–*]+|[\s:,;–-]+$/g, '').trim();
@@ -307,7 +319,89 @@ const Extract = (() => {
     return { items, rest: rest.join('\n') };
   }
 
+  // A calendar-leaf date is printed over two lines ("28 Your reservation" / "DEC Mon · 20:00"): bring it together
+  const MON3 = '(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)';
+  const LEAF_DAY = /^[^\p{L}\d]{0,4}([0-3]?\d)(?:(?=\s+\p{L})|[^\p{L}\d]*$)/u;
+  const LEAF_MON = new RegExp(`^[^\\p{L}\\d]{0,4}(?:${MON3}\\b(?![\\s.]*\\d{1,2}\\b(?![:.]\\d))|${Parse.MON_RE}[^\\p{L}\\d]*$)`, 'u');
+  const LEAF_ALONE = new RegExp(`^[^\\p{L}\\d]{0,4}${Parse.MON_RE}[^\\p{L}\\d]*$`, 'iu');
+  function joinLeafDates(text) {
+    const ls = String(text).split('\n');
+    for (let i = 0; i < ls.length - 1; i++) {
+      const d = LEAF_DAY.exec(ls[i]), m = d && (LEAF_MON.exec(ls[i + 1]) || LEAF_ALONE.exec(ls[i + 1]));
+      if (m && +d[1] >= 1 && +d[1] <= 31) {          // day over month
+        const mon = m[1] || m[2];
+        ls[i + 1] = `${d[1]} ${mon} ${ls[i + 1].slice(m.index + m[0].length)}`.trim(); ls[i] = ls[i].slice(d[0].length).trim(); continue;
+      }
+      const mo = LEAF_ALONE.exec(ls[i]), dd = mo && LEAF_DAY.exec(ls[i + 1]);   // month over day
+      if (dd && +dd[1] >= 1 && +dd[1] <= 31) { ls[i + 1] = `${dd[1]} ${mo[1]} ${ls[i + 1].slice(dd[0].length)}`.trim(); ls[i] = ''; }
+    }
+    return ls.join('\n');
+  }
+
+  // One reservation shown on one screen (Google, OpenTable, inline, a confirmation page): when, for how many,
+  // the place's name and its address. Only when the page is clearly about a single booking.
+  const CARD_SIGN = /\b(?:party of \d|(?:table|reservation|booking) for \d|your (?:reservation|booking|table)|(?:reservation|booking|table)\s+(?:is\s+)?(?:confirmed|details|at\b|with\b)|you['’]re (?:all set|booked|confirmed|going))/i;
+  const CUISINE = /^(?:(?:the|a|an)\s+)?(?:(?:cantonese|chinese|dim sum|seafood|italian|french|japanese|sushi|thai|indian|korean|vietnamese|mexican|spanish|greek|turkish|lebanese|egyptian|american|british|mediterranean|middle eastern|asian|european|vegetarian|vegan|halal|steak|barbecue|bbq|hot ?pot|noodle|ramen|pizza|fine dining|family|fast food|buffet|fusion|contemporary|modern|western|hong kong style)\s*)+(?:restaurant|cuisine|food|dining|cafe|café|bistro)?$/iu;
+  const STREET = /\b(?:st|street|rd|road|ave|avenue|lane|ln|blvd|boulevard|drive|dr|square|sq|plaza|terrace|way|quay|pier|highway|hwy|soi|rue|via|calle|stra(?:ß|ss)e|sharia|building|tower|mall|centre|center|\d+\/F)\b/i;
+  const NOT_NAME = /\b(?:reservation|booking|booked|cancel|cancellation|modify|call|directions|policy|party of|confirmed|confirmation|details|guests?|people|table for|partnership|website|menu|share|add to|calendar|calender|dear|thank|see you|your|you|please|hosted|occasion|request|phone|e?mail|www|https?|google|opentable|resy|\.com)\b/i;
+  const WDAY = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+  function card(raw) {
+    const text = joinLeafDates(raw), ls = text.split('\n').map((l) => l.trim());
+    if (!CARD_SIGN.test(text) || ls.filter(Boolean).length > 60) return null;
+    const days = [...new Set(Parse.dates(text).map((d) => d.iso))];
+    if (days.length !== 1 || /check[\s-]?in\b[^\n]*\n?[^]*check[\s-]?out/i.test(text)) return null;
+    for (const l of ls) if (flightCandidates(l).length && route(text)) return null;
+    const di = ls.findIndex((l) => Parse.dates(l).length);
+    // the time is the one next to the date, not the restaurant's opening hours
+    let time = ''; for (const k of [di, di + 1, di - 1, di + 2, di - 2]) { time = time || (ls[k] ? Parse.time(ls[k].replace(/(\d)\s*([ap])\.m\.?/gi, '$1 $2m')) : ''); }
+    if (!time) { const ts = [...new Set(times(text))]; time = ts.length === 1 ? ts[0] : Parse.time(text); }
+    const pm = /\b(?:party of|table for|reservation for|booking for|party size:?|(?:no\.? of |number of )?(?:guests?|people|pax):)\s*(\d{1,2})\b/i.exec(text) || /(?<![:.\d])\b(\d{1,2})[ \t]*(?:people|persons?|guests?|diners?|pax|adults?|covers)\b/i.exec(text);
+    const party = pm ? pm[1] : '';
+    const food = FOOD_RE.test(text) || /\b(?:party of|table|dinner|lunch|brunch|dine|diners?|dietary)\b/i.test(text);
+    const nice = (l) => tidy((l || '').replace(/^[^\p{L}\d]+|[^\p{L}\d)!.'’]+$/gu, ''));
+    const nameLike = (l) => { const n = nice(l); return n.length >= 3 && n.length <= 70 && /\p{L}{3}/u.test(n) && !/\d{5}|\+\d/.test(n) && !NOT_NAME.test(n) && !CUISINE.test(n) && !Parse.dates(n).length && !Parse.time(n) && !(STREET.test(n) && /\d|,/.test(n)) && n !== n.toUpperCase().replace(/[^A-Z ]/g, '') ? n : ''; };
+    // the name: above the star rating, else "reservation at X", else a name with "Restaurant" / "Bistro"… in it
+    let title = '';
+    const ri = ls.findIndex((l) => /^\D{0,3}[1-5][.,]\d\b.*[\d)]$/.test(l) && l.length < 40 && !Parse.money(l) && !Parse.time(l));
+    for (let k = ri - 1; ri > 0 && k >= Math.max(0, ri - 2) && !title; k--) title = nameLike(ls[k]);
+    if (!title) { const at = /\b(?:reservation|booking|booked|table|confirmed|set|going|visit|dinner|lunch)\s+(?:is\s+(?:confirmed\s+)?)?(?:at|with|to)\s+((?:the\s+)?[\p{Lu}\d][^\n,.!]{1,60}?)(?=\s+(?:on|for|is|has|at)\b|[\n,.!]|$)/u.exec(text); title = at ? nice(at[1]) : ''; }
+    if (!title) title = Parse.venue(ls.filter((l) => !CUISINE.test(nice(l))).join('\n'));
+    if (!title) title = ls.map(nameLike).find((n) => n && /^[\p{Lu}\d]/u.test(n) && n.split(/\s+/).length <= 7) || '';
+    if (!title) return null;
+    // the address: a line with a street in it, with the line below when it goes on
+    let place = '';
+    const ai = ls.findIndex((l, k) => k !== di && STREET.test(l) && (/\d/.test(l) && /\p{L}{3}/u.test(l) || /,/.test(l)) && l.length < 140 && nice(l) !== title && !/policy|cancel|please|will be|you /i.test(l));
+    if (ai >= 0) {
+      const clean = (l) => l.replace(/(\d)[^\p{L}\d\s,.\/#&'’()-]+/gu, '$1').replace(/^[^\p{L}\d]+/u, '').replace(/^(?:address|location|where)\s*[:：]?\s*/i, '').replace(/^\w\s+(?=\d{1,4}\s+\p{Lu})/u, '').trim();
+      place = clean(ls[ai]);
+      const nx = ls[ai + 1] || '';
+      if (nx && nx.length < 80 && !NOT_NAME.test(nx) && !Parse.time(nx) && !/\+?\d[\d\s-]{7,}/.test(nx) && (/,$/.test(place) || /^[\p{Lu}][\p{L} ]+,\s*\p{Lu}/u.test(nx))) place = `${place.replace(/,?$/, ',')} ${clean(nx)}`;
+      place = place.replace(/\s+/g, ' ').replace(/[\s,;]+$/, '');
+    }
+    const phone = (/(\+\d[\d\s()-]{7,}\d)/.exec(text) || [])[1] || '';
+    const wd = new RegExp(`\\b(${WDAY.join('|')})(?:s|sday|nesday|rs|rsday|urday|day)?\\b`, 'i').exec([ls[di], ls[di - 1], ls[di + 1]].join(' '));
+    const warn = wd && WDAY[new Date(days[0] + 'T12:00').getDay()] !== wd[1].toLowerCase() ? wd[0] : '';
+    return { sec: food ? 'food' : 'activities', warnDay: warn, data: { title: title.slice(0, 80), date: days[0], time, place, conf: conf(text.replace(/reservation for \d+/gi, '')), link: '',
+      details: [party && (food ? `Table for ${party}` : `${party} people`), phone && 'Tel ' + phone.trim()].filter(Boolean).join(' · ') } };
+  }
+  // Passport / ID / visa page rather than a booking: never turned into anything
+  const personal = (text) => /[A-Z0-9<]{6,}<<[A-Z0-9<]{3,}/.test(text) || [/\bnationality\b/i, /\b(?:date|place) of birth\b/i, /\bpassport\s*(?:no|number|#)/i, /\b(?:surname|given names?)\b/i, /\bdate of (?:issue|expiry)\b/i, /\b(?:identity card|residence permit|type of visa)\b/i].filter((r) => r.test(text)).length >= 2;
+  // Bookings on one picture, for a known trip (its dates give a missing year)
+  const BOOK_SECS = ['transport', 'car', 'housing', 'activities', 'food'];
+  function bookings(text, tripStart) {
+    if (personal(text)) return [];
+    return Parse.forTrip(tripStart, () => {
+      const c = card(text);
+      if (c) return [c];
+      return run(text).items.filter((x) => BOOK_SECS.includes(x.sec) && !x.off && (x.data.title || '').trim() && (x.data.date || x.data.conf)
+        && !/^(?:your |my )?(?:booking|reservation|confirmation|ticket)s?(?: details| confirmed)?$/i.test(x.data.title.trim()));
+    });
+  }
+
   function run(text) {
+    // a single reservation card, unless it is a "Date: / Time: / Guests:" letter, which is read below
+    const one = !/^\s*(?:reservation |booking |dining )?date\b/im.test(text) && card(text);
+    if (one) return { name: '', start: one.data.date, end: one.data.date, items: [one], unsorted: [] };
     const shop = shopping(text);
     const lines = shop.rest.split('\n');
     const used = new Set();
@@ -473,5 +567,5 @@ const Extract = (() => {
     const unsorted = [...(plain.name && plain.name !== 'Imported trip' && rest.trim() ? [plain.name] : []), ...plain.unsorted].filter((l) => l !== name && /\p{L}{2}/u.test(l));
     return { name, start: ds[0] || plain.start || '', end: ds[ds.length - 1] || plain.end || '', items, unsorted };
   }
-  return { run, times };
+  return { run, times, bookings, personal };
 })();

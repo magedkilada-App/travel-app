@@ -239,6 +239,15 @@ input[type=date], input[type=time] { -webkit-appearance: none; appearance: none;
 /* ---------- toast + banner ---------- */
 #toast { position: fixed; left: 50%; bottom: calc(var(--safe-b) + 140px); transform: translateX(-50%) translateY(20px); opacity: 0; pointer-events: none; z-index: 80; background: rgba(40,40,42,.94); color: #fff; padding: 11px 18px; border-radius: 12px; font-size: 15px; transition: .2s; max-width: 90vw; text-align: center; }
 #toast.on { opacity: 1; transform: translateX(-50%); }
+#toast.act { pointer-events: auto; bottom: auto; top: calc(var(--safe-t, env(safe-area-inset-top, 0px)) + 14px); }
+#toast button { border: 0; background: none; color: #64D2FF; font: inherit; font-weight: 700; padding: 8px 6px 8px 12px; min-height: 44px; margin: -10px 0; cursor: pointer; }
+.pic-book { margin-bottom: 14px; }
+.pic-book .field.stack input { width: 100%; text-align: left; }
+.pic-go { position: sticky; bottom: 0; z-index: 2; padding: 10px 0 calc(var(--safe-b) + 10px); background: linear-gradient(transparent, var(--bg) 14px); }
+.pic-top { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.pic-top select { font: inherit; font-weight: 600; color: var(--label); background: var(--card); border: 0; border-radius: 10px; padding: 10px 12px; min-height: 44px; flex: 1; min-width: 0; }
+.pic-top img { height: 64px; width: 44px; object-fit: cover; object-position: top; border-radius: 8px; flex: none; }
+.was { font-size: 13px; color: var(--label2); text-align: right; padding: 0 16px 8px; margin-top: -4px; }
 #update-banner { position: fixed; z-index: 90; left: 12px; right: 12px; top: calc(var(--safe-t) + 8px); max-width: 520px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 10px 10px 16px; background: var(--blue); color: #fff; border-radius: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.25); font-size: 15px; }
 #update-banner[hidden] { display: none; }
 #update-banner button { border: 0; background: #fff; color: var(--blue); font-weight: 600; padding: 8px 14px; border-radius: 9px; font-size: 15px; cursor: pointer; }

@@ -1272,3 +1272,32 @@ Object.assign(window.TH, {
   "Remove all done to-dos ({0}) for good?": "ลบสิ่งที่ต้องทำที่เสร็จแล้วทั้งหมด ({0}) ถาวรไหม",
   "Remove all bought items ({0}) for good? Expenses already logged stay.": "ลบรายการที่ซื้อแล้วทั้งหมด ({0}) ถาวรไหม ค่าใช้จ่ายที่บันทึกไว้แล้วจะยังคงอยู่"
 });
+Object.assign(window.TH, {
+  "Add from a picture of the booking": "เพิ่มจากรูปการจอง",
+  "＋ Add picture of the reservation": "＋ เพิ่มรูปการจองโต๊ะ",
+  "Fill in a booking from this picture": "กรอกการจองจากรูปนี้",
+  "From your picture": "จากรูปของคุณ", "Read on this device. Check it, then tap the blue button.": "อ่านบนอุปกรณ์นี้ ตรวจสอบแล้วแตะปุ่มสีน้ำเงิน",
+  "This is already on the trip:": "มีอยู่ในทริปแล้ว:", "Update it": "อัปเดตรายการนี้", "Add a second one": "เพิ่มอีกรายการ", "Add to {0}": "เพิ่มใน {0}", "Save {0} bookings": "บันทึกการจอง {0} รายการ",
+  "was:": "เดิม:", "new": "ใหม่", "A new trip": "ทริปใหม่",
+  "⚠️ This date is outside the trip.": "⚠️ วันที่นี้อยู่นอกช่วงทริป",
+  "⚠️ The picture says {0}, but this date is a {1}. Check the date.": "⚠️ ในรูปเขียนว่า {0} แต่วันที่นี้ตรงกับ {1} โปรดตรวจสอบวันที่",
+  "Take the old plan off the itinerary:": "นำแผนเดิมออกจากแผนการเดินทาง:",
+  "Share the picture with trip members": "แชร์รูปกับสมาชิกทริป", "Only keep the picture, in Documents": "เก็บเฉพาะรูปไว้ในเอกสาร",
+  "The picture is already in Documents. Cancel leaves it there and changes nothing else.": "รูปอยู่ในเอกสารแล้ว หากยกเลิก รูปจะยังอยู่และไม่มีอะไรเปลี่ยน",
+  "No booking details found.": "ไม่พบรายละเอียดการจอง", "Add the name first": "ใส่ชื่อก่อน", "Open": "เปิด", "Saved in {0}": "บันทึกใน {0} แล้ว", "Updated in {0}": "อัปเดตใน {0} แล้ว",
+  "Reading the picture… The first time takes a little longer.": "กำลังอ่านรูป… ครั้งแรกจะใช้เวลานานกว่าเล็กน้อย",
+  "Reading the picture ({0} of {1})… The first time takes a little longer.": "กำลังอ่านรูป ({0} จาก {1})… ครั้งแรกจะใช้เวลานานกว่าเล็กน้อย",
+  "This looks like a passport or ID, so it was not used. Add it under Documents.": "ดูเหมือนเป็นพาสปอร์ตหรือบัตรประจำตัว จึงไม่ได้นำมาใช้ โปรดเพิ่มในเอกสาร",
+  "The picture is attached, but I could not make out the booking. Please type the details.": "แนบรูปแล้ว แต่อ่านรายละเอียดการจองไม่ออก โปรดพิมพ์รายละเอียด",
+  "The picture is attached. No booking details found in it.": "แนบรูปแล้ว ไม่พบรายละเอียดการจองในรูป",
+  "No booking details found in it. The picture stays in Documents.": "ไม่พบรายละเอียดการจองในรูป รูปยังอยู่ในเอกสาร",
+  "The picture is kept, but could not be read: {0}": "เก็บรูปไว้แล้ว แต่อ่านไม่ได้: {0}", "The picture is attached, but could not be read: {0}": "แนบรูปแล้ว แต่อ่านไม่ได้: {0}", "The picture stays in Documents, but could not be read: {0}": "รูปยังอยู่ในเอกสาร แต่อ่านไม่ได้: {0}",
+  "Filled in from the picture.": "กรอกจากรูปแล้ว", "Check it, then tap Save.": "ตรวจสอบแล้วแตะบันทึก", "Undo": "เลิกทำ",
+  "is already on this trip.": "มีอยู่ในทริปนี้แล้ว", "Update that one": "อัปเดตรายการนั้น", "Show it": "แสดง",
+  "The picture holds {0} bookings.": "ในรูปมีการจอง {0} รายการ", "The picture looks like a booking for {0}.": "รูปนี้ดูเหมือนเป็นการจองของ {0}",
+  "A booking or ticket: fill it in": "การจองหรือตั๋ว: กรอกให้เลย", "Passport, ID or other: only keep it": "พาสปอร์ต บัตร หรืออื่น ๆ: เก็บไว้เท่านั้น", "Only read the text": "อ่านข้อความเท่านั้น",
+  "A booking is read on this device, shown for you to check, and the picture stays attached to it. Passports, IDs, visas and health papers: choose “only keep it” and they are not read.": "การจองจะถูกอ่านบนอุปกรณ์นี้ แสดงให้คุณตรวจสอบ และแนบรูปไว้ด้วย สำหรับพาสปอร์ต บัตรประจำตัว วีซ่า และเอกสารสุขภาพ ให้เลือก “เก็บไว้เท่านั้น” แล้วจะไม่ถูกอ่าน",
+  "A picture of a booking or ticket is read on this device, to fill in the booking for you to check.": "รูปการจองหรือตั๋วจะถูกอ่านบนอุปกรณ์นี้ เพื่อกรอกการจองให้คุณตรวจสอบ",
+  "⚠️ I could not make out a booking in that picture. It will be kept in Documents; you can add the booking by hand.": "⚠️ อ่านการจองในรูปนั้นไม่ออก รูปจะถูกเก็บในเอกสาร คุณเพิ่มการจองเองได้",
+  "⚠️ The picture could not be read ({0}). It will be kept in Documents.": "⚠️ อ่านรูปไม่ได้ ({0}) รูปจะถูกเก็บในเอกสาร"
+});

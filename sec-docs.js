@@ -78,9 +78,10 @@ const Docs = (() => {
         <div class="chips" id="up-types">${TYPES.map(([k, i, l]) => `<button type="button" class="chip ${k === type ? 'on' : ''}" data-type="${k}">${i} ${l}</button>`).join('')}</div>
         <div class="group">${fld('Title', inp('title', pre.title || '', 'placeholder="e.g. MS777 boarding pass"'))}${travellerField(tripId, pre.traveller || '')}</div>
         <div id="up-share">${shareSwitch(shared, 'Share with trip members', '')}</div>
-        <p class="hint" id="up-hint"></p>`,
+        <p class="hint" id="up-hint"></p><p class="hint" id="up-read"></p>`,
       onOpen(form) {
         const paintHint = () => {
+          $('#up-read', form).textContent = Pics.READABLE.includes(type) ? 'A picture of a booking or ticket is read on this device, to fill in the booking for you to check.' : '';
           $('#up-hint', form).innerHTML = form.elements.shared.checked
             ? 'Everyone on this trip can open it on their devices.'
             : '🔒 Private: only you can open it, on your own signed-in devices. The file is kept in a private storage bucket — no public links.';
@@ -121,7 +122,8 @@ const Docs = (() => {
         $('#up-types', form).addEventListener('click', (e) => {
           const c = e.target.closest('[data-type]'); if (!c) return;
           type = c.dataset.type; $$('#up-types .chip', form).forEach((x) => x.classList.toggle('on', x === c));
-          if (!touched) { form.elements.shared.checked = !PRIVATE_TYPES.includes(type); paintHint(); }
+          if (!touched) form.elements.shared.checked = !PRIVATE_TYPES.includes(type);
+          paintHint();
         });
         form.elements.shared.addEventListener('change', () => { touched = true; paintHint(); });
         paintHint();
@@ -131,7 +133,10 @@ const Docs = (() => {
         if (!files.length) { toast('Choose a photo or PDF first'); return false; }
         const ids = await saveFiles(tripId, files, { docType: type, shared: form.elements.shared.checked, title: v.title.trim(), traveller: v.traveller.trim() });
         toast(ids.length === 1 ? 'Document added' : `${ids.length} documents added`);
-        if (done) done(ids); else render();
+        if (done) { done(ids); return; }
+        render();
+        // a picture of a booking also fills in the booking (read on this device; never passports, IDs, visas, health papers)
+        if (Pics.READABLE.includes(type) && ids.length === files.length) Pics.fromDocuments(tripId, ids, files);
       },
     });
   }
@@ -204,11 +209,15 @@ const Docs = (() => {
     const mine = isMineDoc(f);
     sheet({
       title: 'Document details',
-      body: `<div class="chips" id="ff-types">${TYPES.map(([k, i, l]) => `<button type="button" class="chip ${k === (f.data.docType || 'other') ? 'on' : ''}" data-type="${k}">${i} ${l}</button>`).join('')}</div><input type="hidden" name="docType" value="${esc(f.data.docType || 'other')}">
+      body: `${/^image\//.test(f.data.type) && Pics.READABLE.includes(f.data.docType || 'other') && canEditTrip(f.data.tripId) ? '<button type="button" class="btn block" data-fill>🎟 Fill in a booking from this picture</button>' : ''}<div class="chips" id="ff-types">${TYPES.map(([k, i, l]) => `<button type="button" class="chip ${k === (f.data.docType || 'other') ? 'on' : ''}" data-type="${k}">${i} ${l}</button>`).join('')}</div><input type="hidden" name="docType" value="${esc(f.data.docType || 'other')}">
         <div class="group">${fld('Title', inp('title', f.data.title || '', `placeholder="${esc(f.data.name)}"`))}${travellerField(f.data.tripId, f.data.traveller)}${fld('Expires', inp('expires', f.data.expires || '', 'type="date"'))}</div>
         ${expiredOn(f) ? '<p class="hint" style="color:var(--red)">⚠️ Expired — delete it if you no longer need it.</p>' : ''}
         ${mine ? shareSwitch(!isPrivate(f), 'Share with trip members', isPrivate(f) ? privateHint(f) : 'Everyone on this trip can open it. Switching this off removes it from their devices at their next sync.') : `<p class="hint">${isPrivate(f) ? '🔒 Private to whoever added it.' : 'Shared with the trip by whoever added it; only they can make it private.'}</p>`}`,
-      onOpen(form) {
+      onOpen(form, close) {
+        $('[data-fill]', form)?.addEventListener('click', async () => {
+          const b = await DB.get('blobs', id); if (!b?.blob?.size) { toast('This picture is not on this device — it may not have uploaded from the device that added it.', 5000); return; }
+          close(); Pics.fromDocuments(f.data.tripId, [id], [b.blob]);
+        });
         $('#ff-types', form).addEventListener('click', (e) => { const c = e.target.closest('[data-type]'); if (!c) return; form.elements.docType.value = c.dataset.type; $$('#ff-types .chip', form).forEach((x) => x.classList.toggle('on', x === c)); });
       },
       async onSave(v, form) {
