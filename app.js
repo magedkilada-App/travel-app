@@ -1001,7 +1001,11 @@ function checkRow(t, list, x, meta = '') {
     <button class="edit-mini" data-act="edit-${list}" data-id="${t.id}" data-item="${x.id}" aria-label="Edit">⋯</button></div>`;
 }
 const progress = (list, word) => list.length ? `<div class="sub" style="margin:0 4px">${list.filter((x) => x.done).length} of ${list.length} ${word}</div><div class="progress"><i style="width:${100 * list.filter((x) => x.done).length / list.length}%"></i></div>` : '';
-const addBar = (t, form, ph, extra = '') => `<div class="group" style="margin-top:14px"><form class="field" data-form="${form}" data-id="${t.id}"><input name="text" placeholder="${ph}" autocomplete="off" style="text-align:left" enterkeyhint="done">${extra}<button class="copy-btn" type="submit">Add</button></form></div>`;
+// A text box that starts as one line and grows with what is typed; Enter saves, as in a one-line box
+const growBox = (el) => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
+document.addEventListener('input', (e) => { if (e.target.matches?.('textarea.oneline')) growBox(e.target); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && e.target.matches?.('textarea.oneline')) { e.preventDefault(); e.target.form.requestSubmit(); } });
+const addBar = (t, form, ph, extra = '') => `<div class="group" style="margin-top:14px"><form class="field add-bar" data-form="${form}" data-id="${t.id}"><textarea class="oneline" name="text" rows="1" placeholder="${ph}" autocomplete="off" enterkeyhint="done"></textarea>${extra}<button class="copy-btn" type="submit">Add</button></form></div>`;
 
 VIEWS.todo = (t) => {
   const p = t.data.todo;
@@ -1081,7 +1085,8 @@ function shopForm(tripId, item, preset = {}) {
   const cur = item.currency || Money.localCurrency(t) || settings.home;
   sheet({
     title: 'Shopping item',
-    body: `<div class="group">${fld('Item', inp('text', item.text, 'autofocus'))}${fld('For', sel('who', [['', 'Anyone'], ...people.map((n) => [n, n]), ['*', 'Someone else…']], other ? '*' : whom))}
+    onOpen: (form) => growBox(form.elements.text),
+    body: `<div class="group">${fld('Item', `<textarea class="oneline" name="text" rows="1" autofocus>${esc(item.text)}</textarea>`, 'stack')}${fld('For', sel('who', [['', 'Anyone'], ...people.map((n) => [n, n]), ['*', 'Someone else…']], other ? '*' : whom))}
       <div data-who-other ${other ? '' : 'hidden'}>${fld('Name', inp('forWhom', other ? whom : '', 'placeholder="e.g. Mum, the office"'))}</div>
       ${fld('Group', `${inp('cat', shopCat(tripId, item), 'list="shop-cats" placeholder="e.g. Electronics (optional)"')}<datalist id="shop-cats">${[...new Set(t.data.shopping.map((x) => shopCat(tripId, x)).filter(Boolean))].map((c) => `<option value="${esc(c)}">`).join('')}</datalist>`)}
       ${fld('Where', inp('where', item.where || '', 'placeholder="Shop or area"'))}${fld('Needed by', inp('due', item.due || '', 'type="date"'))}
@@ -1091,7 +1096,7 @@ function shopForm(tripId, item, preset = {}) {
       <div class="group" style="margin-top:12px">${fld('Notes', `<textarea name="notes" rows="2" placeholder="Size, model, voltage…">${esc(item.notes || '')}</textarea>`, 'stack')}</div>`,
     async onSave(v) {
       if (!v.text.trim()) return false;
-      const set = (x) => ({ ...x, text: v.text.trim(), forWhom: v.who === '*' ? v.forWhom.trim() : v.who, cat: v.cat.trim(), where: v.where.trim(), due: v.due, notes: v.notes.trim(), price: v.price, currency: v.currency, buyer: v.buyer ?? x.buyer ?? '' });
+      const set = (x) => ({ ...x, text: v.text.replace(/\s+/g, ' ').trim(), forWhom: v.who === '*' ? v.forWhom.trim() : v.who, cat: v.cat.trim(), where: v.where.trim(), due: v.due, notes: v.notes.trim(), price: v.price, currency: v.currency, buyer: v.buyer ?? x.buyer ?? '' });
       await updateTrip(tripId, (d) => { if (isNew) d.shopping.push(set(newShop(tripId, v.text.trim()))); else d.shopping = d.shopping.map((x) => x.id === item.id ? set(x) : x); });
       render();
     },
@@ -2157,7 +2162,7 @@ document.addEventListener('submit', async (e) => {
   const f = e.target.closest('[data-form]'); if (!f || !/^add-(todo|packing|shopping)$/.test(f.dataset.form)) return;
   e.preventDefault();
   const list = f.dataset.form.slice(4);
-  const text = f.elements.text.value.trim(); if (!text) return;
+  const text = f.elements.text.value.replace(/\s+/g, ' ').trim(); if (!text) return;
   const cat = f.elements.cat?.value, who = f.elements.who?.value;
   await updateTrip(f.dataset.id, (d) => {
     if (list === 'packing') d.packing.push({ id: uid(), text, cat, done: false });
@@ -2165,7 +2170,7 @@ document.addEventListener('submit', async (e) => {
     else d.shopping.push(newShop(f.dataset.id, text, who));
   });
   render();
-  const again = $(`[data-form=add-${list}] input`); if (again) { again.focus(); if (cat) $(`[data-form=add-${list}] select`).value = cat; if (who) $(`[data-form=add-${list}] select`).value = who; }
+  const again = $(`[data-form=add-${list}] [name=text]`); if (again) { again.focus(); if (cat) $(`[data-form=add-${list}] select`).value = cat; if (who) $(`[data-form=add-${list}] select`).value = who; }
 });
 document.addEventListener('change', (e) => {
   const box = e.target.name === 'who' && e.target.closest('form, .sheet')?.querySelector('[data-who-other]');
@@ -2173,7 +2178,7 @@ document.addEventListener('change', (e) => {
 });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'q') runSearch();
-  if (e.target.matches('[data-form=add-packing] input')) { const s = $('[data-form=add-packing] select'); if (s && !s.dataset.touched) s.value = guessPackCat(e.target.value); }
+  if (e.target.matches('[data-form=add-packing] [name=text]')) { const s = $('[data-form=add-packing] select'); if (s && !s.dataset.touched) s.value = guessPackCat(e.target.value); }
 });
 document.addEventListener('change', (e) => {
   if (e.target.id === 'thai-en') { ThaiEn.set(e.target.checked); toast(e.target.checked ? 'Thai will be shown in English' : 'Thai is shown as written'); }
