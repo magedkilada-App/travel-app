@@ -376,9 +376,10 @@ const Places = (() => {
     return { timed, untimed };
   }
   const locOf = (e) => e.key.endsWith(':end') ? e.x.loc2 || e.x.loc : e.sec === 'transport' ? e.x.loc : e.x.loc;
+  const struck = (e) => e.sec === 'todo' && e.x.done ? 'strike' : '';
   function entryRow(t, e, iso, canMove, idx, n) {
     return `<div class="row" data-act="open-entry" data-id="${t.id}" data-sec="${e.sec}" data-item="${e.x.id}" role="button" tabindex="0" style="border-left:4px solid ${SEC_COLOR[e.sec]}">
-      <span class="time">${esc(e.time || '')}</span><div class="grow"><div class="title">${e.icon} ${esc(e.label)}</div>
+      <span class="time">${esc(e.time || '')}</span><div class="grow"><div class="title ${struck(e)}">${e.icon} ${esc(e.label)}</div>
       <div class="meta">${esc(e.sec === 'itinerary' ? (e.x.place || 'Plan') : e.sec === 'todo' ? 'To-do' : SEC[e.sec].label)}${e.x.conf ? ' · ' + esc(e.x.conf) : ''}</div></div>
       ${!e.time && n > 1 ? `<button class="edit-mini" data-act="day-move" data-id="${t.id}" data-day="${iso}" data-key="${esc(e.key)}" data-dir="-1" aria-label="Move up" ${idx === 0 ? 'disabled' : ''}>↑</button><button class="edit-mini" data-act="day-move" data-id="${t.id}" data-day="${iso}" data-key="${esc(e.key)}" data-dir="1" aria-label="Move down" ${idx === n - 1 ? 'disabled' : ''}>↓</button>` : ''}
       ${canMove ? `<button class="edit-mini" data-act="day-change" data-id="${t.id}" data-sec="${e.sec}" data-item="${e.x.id}" aria-label="Move to another day">⋯</button>` : ''}</div>`;
@@ -397,7 +398,7 @@ const Places = (() => {
     const all = datedEntries(t);
     const before = all.filter((e) => d.start && e.date < d.start), after = all.filter((e) => d.start && e.date > (d.end || d.start));
     const loose = d.itinerary.filter((x) => !x.date);
-    const listOf = (es) => `<div class="group">${es.sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || '')).map((e) => `<div class="row" data-act="open-entry" data-id="${t.id}" data-sec="${e.sec}" data-item="${e.x.id}" role="button" tabindex="0"><span class="time">${esc(fmtDay(e.date, { day: 'numeric', month: 'short' }))}</span><div class="grow"><div class="title">${e.icon} ${esc(e.label)}</div></div></div>`).join('')}</div>`;
+    const listOf = (es) => `<div class="group">${es.sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || '')).map((e) => `<div class="row" data-act="open-entry" data-id="${t.id}" data-sec="${e.sec}" data-item="${e.x.id}" role="button" tabindex="0"><span class="time">${esc(fmtDay(e.date, { day: 'numeric', month: 'short' }))}</span><div class="grow"><div class="title ${struck(e)}">${e.icon} ${esc(e.label)}</div></div></div>`).join('')}</div>`;
     if (!days.length) return `<div class="empty small">Add the trip’s dates (Edit on the trip page) to see it day by day.</div>${loose.length ? `<div class="group">${loose.map((x) => `<div class="row" data-act="edit-plan" data-id="${t.id}" data-item="${x.id}" role="button" tabindex="0"><span class="lead">📍</span><div class="grow">${esc(x.text)}</div></div>`).join('')}</div>` : ''}`;
     return `${before.length ? `<h2 class="section">Before the trip</h2>${listOf(before)}` : ''}
       ${days.map((iso, i) => {
@@ -473,7 +474,7 @@ const Places = (() => {
     }
     return out.sort((a, b) => (b.band ? 1 : 0) - (a.band ? 1 : 0) || (a.time || '99').localeCompare(b.time || '99'));
   }
-  const chip = (t, e, full) => `<button class="cal-chip ${e.band ? 'band' : ''} ${e.first ? 'first' : ''} ${e.lastN ? 'last' : ''}" style="--c:${SEC_COLOR[e.sec]}" data-act="open-entry" data-id="${t.id}" data-sec="${e.sec}" data-item="${e.x.id}" title="${esc(e.label)}">${full && e.time ? `<b>${esc(e.time)}</b> ` : ''}${e.icon} ${esc(e.label)}</button>`;
+  const chip = (t, e, full) => `<button class="cal-chip ${e.band ? 'band' : ''} ${e.first ? 'first' : ''} ${e.lastN ? 'last' : ''} ${struck(e)}" style="--c:${SEC_COLOR[e.sec]}" data-act="open-entry" data-id="${t.id}" data-sec="${e.sec}" data-item="${e.x.id}" title="${esc(e.label)}">${full && e.time ? `<b>${esc(e.time)}</b> ` : ''}${e.icon} ${esc(e.label)}</button>`;
   VIEWS.calendar = (t) => {
     const d = t.data;
     const days = tripDays(d);

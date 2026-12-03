@@ -230,6 +230,17 @@ const edit = async (dev, id, fn) => { const d = dev.get(id); fn(d.data); await d
   const gz = G.get('zp1'); gz.data.title = 'changed by Zara'; await G.save(gz); await G.sync();
   assert(server.docs.get('zp1').data.title === undefined, 'the member it is for cannot change it');
 
+  // A ticked to-do stays on everyone's list as done; removing it removes it for everyone
+  const td = (d) => d.get('t2')?.data.todo;
+  await A.save({ id: 't2', kind: 'trip', deleted: false, visibility: 'trip', data: { name: 'Lists', todo: [{ id: 'p', text: 'Passport', done: false, due: '' }, { id: 'q', text: 'Adapter', done: false, due: '' }] } });
+  await A.sync();
+  if (!server.members.some((m) => m.trip_id === 't2' && m.user_id === 'guest')) server.members.push({ trip_id: 't2', user_id: 'guest', role: 'editor', name: 'Zara', email: null, added_at: new Date().toISOString() });
+  await A2.sync(); await G.sync();
+  const lst = A.get('t2'); lst.data.todo[0].done = true; await A.save(lst); await A.sync(); await A2.sync(); await G.sync();
+  assert([A2, G].every((d) => td(d)?.length === 2 && td(d).find((x) => x.id === 'p').done), 'a ticked to-do stays, as done, on the other device and for the other traveller');
+  const rmv = G.get('t2'); rmv.data.todo = rmv.data.todo.filter((x) => x.id !== 'p'); await G.save(rmv); await G.sync(); await A.sync(); await A2.sync(); await G.sync();
+  assert([A, A2, G].every((d) => td(d).length === 1 && td(d)[0].id === 'q'), 'a removed to-do is gone everywhere and does not come back');
+
   // The cloud returns fields in its own order: that is not a change, and must not undo a deletion
   const M = A.ctx.Merge;
   assert(M.eq({ id: '1', text: 'x', done: false, due: undefined }, { done: false, id: '1', text: 'x' }) && !M.eq({ id: '1', text: 'x' }, { id: '1', text: 'y' }) && !M.eq([1, 2], [2, 1]) && !M.eq({ a: null }, {}), 'same content in another field order is equal; real differences are not');

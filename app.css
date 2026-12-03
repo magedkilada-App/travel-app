@@ -270,6 +270,8 @@ ol.steps li { margin: 3px 0; }
 .check.sm { width: 20px; height: 20px; font-size: 12px; }
 .note-line.ck .check.sm:not(:empty) { background: var(--green); border-color: var(--green); }
 .strike { text-decoration: line-through; }
+.title.strike, .cal-chip.strike { color: var(--label2); }
+.copy-btn.danger { color: var(--red); }
 .chip.small { padding: 5px 10px; min-height: 30px; font-size: 13px; }
 .hint-card { background: var(--card); border-radius: var(--r); padding: 10px 14px 6px; margin-bottom: 10px; box-shadow: var(--shadow); }
 [data-form] select { flex: none; width: auto; color: var(--blue); }
@@ -397,7 +399,7 @@ ol.steps li { margin: 3px 0; }
 body.view-only #fab, body.view-only .row.add, body.view-only form[data-form], body.view-only .edit-mini,
 body.view-only [data-act="edit-trip"], body.view-only [data-act="cover-change"], body.view-only [data-act^="add-"],
 body.view-only [data-act="dest-add"], body.view-only [data-act="tip-add"], body.view-only [data-act="phrase-add"],
-body.view-only [data-act="use-template"], body.view-only [data-act="day-move"] { display: none !important; }
+body.view-only [data-act="use-template"], body.view-only [data-act="remove-todo"], body.view-only [data-act="remove-done-todos"], body.view-only [data-act="day-move"] { display: none !important; }
 
 /* "Zara added …": someone else's changes arrived */
 #remote-notice { position: fixed; z-index: 85; left: 12px; right: 12px; bottom: calc(var(--safe-b) + 84px); max-width: 520px; margin: 0 auto; padding: 12px 14px; background: var(--card); border-radius: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.28); font-size: 15px; }
