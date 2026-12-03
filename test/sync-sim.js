@@ -241,6 +241,15 @@ const edit = async (dev, id, fn) => { const d = dev.get(id); fn(d.data); await d
   const rmv = G.get('t2'); rmv.data.todo = rmv.data.todo.filter((x) => x.id !== 'p'); await G.save(rmv); await G.sync(); await A.sync(); await A2.sync(); await G.sync();
   assert([A, A2, G].every((d) => td(d).length === 1 && td(d)[0].id === 'q'), 'a removed to-do is gone everywhere and does not come back');
 
+  // Shopping works the same way, and the expense logged from a bought item outlives it
+  const sh = A.get('t2'); sh.data.shopping = [{ id: 's1', text: 'Tea', done: true, expenseId: 'e1' }, { id: 's2', text: 'Socks', done: false }]; sh.data.expenses = [{ id: 'e1', text: 'Tea', amount: 5, currency: 'EUR', fromShopping: 's1' }];
+  await A.save(sh); await A.sync(); await A2.sync(); await G.sync();
+  assert([A2, G].every((d) => d.get('t2').data.shopping.find((x) => x.id === 's1')?.done && d.get('t2').data.shopping.length === 2), 'a bought item stays, as bought, for everyone');
+  const gs = G.get('t2'); gs.data.shopping = gs.data.shopping.filter((x) => x.id !== 's1'); await G.save(gs);
+  const as = A.get('t2'); as.data.shopping.find((x) => x.id === 's2').done = true; await A.save(as);   // at the same time, another tick elsewhere
+  await G.sync(); await A.sync(); await A2.sync(); await G.sync();
+  assert([A, A2, G].every((d) => { const x = d.get('t2').data; return x.shopping.length === 1 && x.shopping[0].id === 's2' && x.shopping[0].done && x.expenses.length === 1; }), 'a removed bought item is gone everywhere, the other tick and the logged expense are kept');
+
   // The cloud returns fields in its own order: that is not a change, and must not undo a deletion
   const M = A.ctx.Merge;
   assert(M.eq({ id: '1', text: 'x', done: false, due: undefined }, { done: false, id: '1', text: 'x' }) && !M.eq({ id: '1', text: 'x' }, { id: '1', text: 'y' }) && !M.eq([1, 2], [2, 1]) && !M.eq({ a: null }, {}), 'same content in another field order is equal; real differences are not');

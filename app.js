@@ -1000,6 +1000,9 @@ function checkRow(t, list, x, meta = '', extra = '') {
     <span class="check">${x.done ? '✓' : ''}</span><div class="grow"><div class="title">${esc(x.text)}</div>${meta}</div>${extra}
     <button class="edit-mini" data-act="edit-${list}" data-id="${t.id}" data-item="${x.id}" aria-label="Edit">⋯</button></div>`;
 }
+// To-do and Shopping: a ticked item stays in its place with a line through it; it only goes when Remove is tapped
+const removeDone = (t, list, x) => x.done ? `<button class="copy-btn danger" data-act="remove-done" data-list="${list}" data-id="${t.id}" data-item="${x.id}" aria-label="Remove “${esc(x.text)}”">Remove</button>` : '';
+const removeAllDone = (t, list, word) => { const n = t.data[list].filter((x) => x.done).length; return n ? `<div class="toolbar"><button class="btn" data-act="remove-all-done" data-list="${list}" data-id="${t.id}">Remove all ${word} (${n})</button></div>` : ''; };
 const progress = (list, word) => list.length ? `<div class="sub" style="margin:0 4px">${list.filter((x) => x.done).length} of ${list.length} ${word}</div><div class="progress"><i style="width:${100 * list.filter((x) => x.done).length / list.length}%"></i></div>` : '';
 // A text box that starts as one line and grows with what is typed; Enter saves, as in a one-line box
 const growBox = (el) => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
@@ -1009,13 +1012,11 @@ const addBar = (t, form, ph, extra = '') => `<div class="group" style="margin-to
 
 VIEWS.todo = (t) => {
   const p = t.data.todo;
-  // A ticked to-do stays in its place with a line through it; it only goes when Remove is tapped
-  const all = [...p].sort((a, b) => (a.due || '9').localeCompare(b.due || '9')), done = p.filter((x) => x.done).length;
-  const remove = (x) => x.done ? `<button class="copy-btn danger" data-act="remove-todo" data-id="${t.id}" data-item="${x.id}" aria-label="Remove “${esc(x.text)}”">Remove</button>` : '';
+  const all = [...p].sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
   const meta = (x) => x.due ? `<div class="meta" style="${!x.done && x.due < todayISO() ? 'color:var(--red)' : ''}">by ${esc(fmtDay(x.due))}</div>` : '';
   return `${progress(p, 'done')}
-    ${all.length ? `<div class="group" style="margin-top:10px">${all.map((x) => checkRow(t, 'todo', x, meta(x), remove(x))).join('')}</div>` : ''}
-    ${done ? `<div class="toolbar"><button class="btn" data-act="remove-done-todos" data-id="${t.id}">Remove all done (${done})</button></div>` : ''}
+    ${all.length ? `<div class="group" style="margin-top:10px">${all.map((x) => checkRow(t, 'todo', x, meta(x), removeDone(t, 'todo', x))).join('')}</div>` : ''}
+    ${removeAllDone(t, 'todo', 'done')}
     ${addBar(t, 'add-todo', 'Add a to-do… (e.g. renew passport)')}
     ${Places.offlineMapSuggestion(t)}
     <p class="hint">Things to do before or during the trip. Tap one to tick it off; tap again to untick. Tap ⋯ to give one a date — it then shows on the Itinerary and Calendar.</p>`;
@@ -1047,20 +1048,19 @@ VIEWS.shopping = (t) => {
     const bits = [!underPerson && x.forWhom && `for ${whoName(t.id, x.forWhom)}`, x.where && `at ${x.where}`, x.price && `≈ ${fmtMoney(+x.price, x.currency || settings.home)}`, x.buyer && `${people[x.buyer] || 'someone'} buys`, x.due && !x.done && `by ${fmtDay(x.due)}`, x.addedBy && x.addedBy !== Sync.state.userId && people[x.addedBy] && `added by ${people[x.addedBy]}`].filter(Boolean);
     return `${bits.length ? `<div class="meta">${esc(bits.join(' · '))}</div>` : ''}${x.notes ? `<div class="meta">${linkify(x.notes)}</div>` : ''}${x.done && !x.expenseId ? `<button class="copy-btn" style="margin-top:6px" data-act="shop-expense" data-id="${t.id}" data-item="${x.id}">Log as expense</button>` : x.expenseId ? '<div class="meta">✓ in Expenses</div>' : ''}`;
   };
-  const open = p.filter((x) => !x.done), done = p.filter((x) => x.done);
   return `${progress(p, 'bought')}
     ${(() => {
       const who = shopPeople(t.id), key = (x) => { const c = shopCat(t.id, x), w = shopWhom(t.id, x); return c ? `c:${c}` : who.includes(w) ? `p:${w}` : 'c:'; };
-      const keys = [...who.map((n) => `p:${n}`), ...new Set(open.map(key).filter((k) => k[0] === 'c' && k !== 'c:')), 'c:'];
+      const keys = [...who.map((n) => `p:${n}`), ...new Set(p.map(key).filter((k) => k[0] === 'c' && k !== 'c:')), 'c:'];
       return keys.map((k) => {
-        const rows = open.filter((x) => key(x) === k), name = k.slice(2), person = k[0] === 'p';
+        const rows = p.filter((x) => key(x) === k), name = k.slice(2), person = k[0] === 'p';
         if (!rows.length && !person) return '';
         return `<div class="shop-head"><span class="sub">${person ? `For ${esc(name)}` : esc(name || 'Other')}</span>${canEditTrip(t.id) ? `<button class="copy-btn" data-act="new-shopping" data-id="${t.id}" data-who="${person ? esc(name) : ''}" data-cat="${person ? '' : esc(name)}">+ Add</button>` : ''}</div>
-          ${rows.length ? `<div class="group">${rows.map((x) => checkRow(t, 'shopping', x, meta(x, person))).join('')}</div>` : ''}`;
+          ${rows.length ? `<div class="group">${rows.map((x) => checkRow(t, 'shopping', x, meta(x, person), removeDone(t, 'shopping', x))).join('')}</div>` : ''}`;
       }).join('');
     })()}
+    ${removeAllDone(t, 'shopping', 'bought')}
     ${addBar(t, 'add-shopping', 'Add item…', `<select name="who" aria-label="For">${[['', 'For anyone'], ...shopPeople(t.id).map((n) => [n, `For ${n}`])].map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select>`)}
-    ${done.length ? `<h2 class="section">Bought</h2><div class="group">${done.map((x) => checkRow(t, 'shopping', x, meta(x))).join('')}</div>` : ''}
     <p class="hint">Everyone on the trip can add for anyone, and change or remove any item. Tap ⋯ to change who it’s for, where to buy, a rough price and who’s buying. Once ticked, “Log as expense” fills in an expense for you to check.</p>`;
 };
 function todoForm(tripId, item) {
@@ -2112,11 +2112,13 @@ Object.assign(ACTIONS, {
     if (list === 'shopping' && nowDone) toast('Bought — tap “Log as expense” to add what it cost');
   },
   'edit-todo': (el) => todoForm(el.dataset.id, getTrip(el.dataset.id).data.todo.find((x) => x.id === el.dataset.item)),
-  'remove-todo': async (el) => { await updateTrip(el.dataset.id, (d) => { d.todo = d.todo.filter((x) => x.id !== el.dataset.item); }); render(); },
-  'remove-done-todos': async (el) => {
-    const ids = new Set(getTrip(el.dataset.id).data.todo.filter((x) => x.done).map((x) => x.id));
-    if (!ids.size || !confirm(`Remove ${ids.size === 1 ? 'the done to-do' : `all ${ids.size} done to-dos`} for good?`)) return;
-    await updateTrip(el.dataset.id, (d) => { d.todo = d.todo.filter((x) => !ids.has(x.id)); }); render();
+  // Only the list entry goes: an expense logged from a shopping item is its own record and stays
+  'remove-done': async (el) => { const k = el.dataset.list; await updateTrip(el.dataset.id, (d) => { d[k] = d[k].filter((x) => x.id !== el.dataset.item); }); render(); },
+  'remove-all-done': async (el) => {
+    const k = el.dataset.list, ids = new Set(getTrip(el.dataset.id).data[k].filter((x) => x.done).map((x) => x.id));
+    const ask = k === 'shopping' ? `Remove all bought items (${ids.size}) for good? Expenses already logged stay.` : `Remove all done to-dos (${ids.size}) for good?`;
+    if (!ids.size || !confirm(ask)) return;
+    await updateTrip(el.dataset.id, (d) => { d[k] = d[k].filter((x) => !ids.has(x.id)); }); render();
   },
   'edit-packing': (el) => packForm(el.dataset.id, getTrip(el.dataset.id).data.packing.find((x) => x.id === el.dataset.item)),
   'edit-shopping': (el) => shopForm(el.dataset.id, getTrip(el.dataset.id).data.shopping.find((x) => x.id === el.dataset.item)),
@@ -2154,7 +2156,7 @@ Object.assign(ACTIONS, {
 });
 
 // ---------------------------------------------------------------- events
-const STOP = ['item-expense', 'collapse', 'copy', 'edit-todo', 'remove-todo', 'edit-packing', 'edit-shopping', 'shop-expense', 'open-file'];
+const STOP = ['item-expense', 'collapse', 'copy', 'edit-todo', 'remove-done', 'edit-packing', 'edit-shopping', 'shop-expense', 'open-file'];
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   if (STOP.includes(el.dataset.act)) e.stopPropagation();

@@ -782,7 +782,7 @@ window.TH = {
 "Then ask Claude to read the file and refine the trip. When it gives you a refined file, restore it in Settings → Restore backup: it is merged item by item, and anything you changed meanwhile is kept.": "จากนั้นขอให้ Claude อ่านไฟล์และปรับแต่งทริป เมื่อได้ไฟล์ที่ปรับแล้ว ให้กู้คืนใน การตั้งค่า → กู้คืนข้อมูลสำรอง: ระบบจะรวมทีละรายการ และสิ่งที่คุณแก้ไขระหว่างนั้นจะยังอยู่",
 "These dates are in the past.": "วันที่เหล่านี้ผ่านไปแล้ว",
 "These to-dos look": "สิ่งที่ต้องทำเหล่านี้ดูเหมือน",
-"Things to do before or during the trip. Tap ⋯ to give one a date — it then shows on the Itinerary and Calendar.": "สิ่งที่ต้องทำก่อนหรือระหว่างทริป แตะ ⋯ เพื่อกำหนดวันที่ — แล้วจะแสดงในแผนการเดินทางและปฏิทิน",
+"Things to do before or during the trip. Tap one to tick it off; tap again to untick. Tap ⋯ to give one a date — it then shows on the Itinerary and Calendar.": "สิ่งที่ต้องทำก่อนหรือระหว่างทริป แตะรายการเพื่อติ๊กว่าเสร็จแล้ว แตะอีกครั้งเพื่อเอาติ๊กออก แตะ ⋯ เพื่อกำหนดวันที่ — แล้วจะแสดงในแผนการเดินทางและปฏิทิน",
 "This app doesn’t download map tiles. Before you go, save the area in your maps app while on Wi-Fi:": "แอปนี้ไม่ได้ดาวน์โหลดแผนที่ ก่อนออกเดินทาง ให้บันทึกพื้นที่ไว้ในแอปแผนที่ของคุณขณะต่อ Wi-Fi:",
 "This app gives no medical advice and does not say which vaccines or medicines you need. For destination advice see": "แอปนี้ไม่ให้คำแนะนำทางการแพทย์ และไม่ได้บอกว่าคุณต้องใช้วัคซีนหรือยาใด ดูคำแนะนำสำหรับจุดหมายปลายทางได้ที่",
 "This browser can’t share your location": "เบราว์เซอร์นี้แชร์ตำแหน่งของคุณไม่ได้",
@@ -1266,4 +1266,9 @@ Object.assign(window.TH, { "Back": "กลับ" });
 Object.assign(window.TH, {
   "+ Add": "+ เพิ่ม", "For {0}": "สำหรับ {0}", "For anyone": "สำหรับใครก็ได้", "Someone else…": "คนอื่น…",
   "Everyone on the trip can add for anyone, and change or remove any item. Tap ⋯ to change who it’s for, where to buy, a rough price and who’s buying. Once ticked, “Log as expense” fills in an expense for you to check.": "ทุกคนในทริปเพิ่มของให้ใครก็ได้ และแก้ไขหรือลบรายการใดก็ได้ แตะ ⋯ เพื่อเปลี่ยนว่าซื้อให้ใคร ซื้อที่ไหน ราคาโดยประมาณ และใครเป็นคนซื้อ เมื่อติ๊กแล้ว “Log as expense” จะกรอกค่าใช้จ่ายให้คุณตรวจสอบ"
+});
+Object.assign(window.TH, {
+  "Remove “{0}”": "ลบ “{0}”", "Remove all done ({0})": "ลบรายการที่เสร็จแล้วทั้งหมด ({0})", "Remove all bought ({0})": "ลบรายการที่ซื้อแล้วทั้งหมด ({0})",
+  "Remove all done to-dos ({0}) for good?": "ลบสิ่งที่ต้องทำที่เสร็จแล้วทั้งหมด ({0}) ถาวรไหม",
+  "Remove all bought items ({0}) for good? Expenses already logged stay.": "ลบรายการที่ซื้อแล้วทั้งหมด ({0}) ถาวรไหม ค่าใช้จ่ายที่บันทึกไว้แล้วจะยังคงอยู่"
 });
