@@ -475,7 +475,39 @@ function render() {
   $('#fab').style.display = r.view === 'settings' ? 'none' : '';
   window.scrollTo(0, same ? y : 0);
   lastView = key;
+  Trail.button();
 }
+
+// ---------------------------------------------------------------- Back
+// The pages opened one after another, and where each was scrolled to, so Back returns to the same spot
+const Trail = (() => {
+  let list = [];
+  const norm = (h) => (!h || h === '#' ? '#/' : h);
+  const exists = (h) => { const m = /^#\/trip\/([^/]+)/.exec(h); return !m || !!getTrip(m[1]); };
+  // one level up, for a page opened directly (a link, or after a reload)
+  const up = () => { const r = route(); return r.view === 'trips' ? '' : r.view === 'trip' && r.sec ? `#/trip/${r.id}` : '#/'; };
+  const prev = (from = norm(location.hash)) => { for (let i = list.length - 2; i >= 0; i--) if (exists(list[i].h) && list[i].h !== from) return list[i]; return null; };
+  function moved(e) {
+    const h = norm(location.hash);
+    if (!list.length) list = [{ h: norm(new URL(e.oldURL).hash), y: 0 }];
+    const cur = list[list.length - 1];
+    if (cur.h !== h) { cur.y = window.scrollY; cur.q = $('#q')?.value || ''; }
+    // returning to the page before this one — by Back, a swipe or the link at the top — steps back along the trail
+    const to = cur.h !== h && prev(cur.h), back = to && to.h === h ? to : null;
+    if (back) list.length = list.indexOf(back) + 1;
+    else if (cur.h !== h) { list.push({ h, y: 0 }); if (list.length > 60) list.shift(); }
+    render();
+    if (!back) return;
+    if (back.q && $('#q')) { $('#q').value = back.q; runSearch(); }
+    const go = () => { if (norm(location.hash) === h) window.scrollTo(0, back.y); };
+    go(); setTimeout(go, 90);   // again once pictures are in and the itinerary has jumped to today
+  }
+  function back() { const h = prev()?.h || up(); if (h) location.replace(h); }
+  function button() { const b = $('#tab-back'); if (b) b.disabled = !(prev() || up()); }
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  return { moved, back, button };
+})();
+ACTIONS['go-back'] = () => Trail.back();
 
 // ---------------------------------------------------------------- trips list
 function tripRow(t) {
@@ -2129,7 +2161,7 @@ document.addEventListener('change', (e) => {
   if (e.target.id === 'restore-in' && e.target.files[0]) restoreBackup(e.target.files[0]);
   if (e.target.matches('[data-form=add-packing] select')) e.target.dataset.touched = '1';
 });
-window.addEventListener('hashchange', render);
+window.addEventListener('hashchange', (e) => Trail.moved(e));
 window.addEventListener('docs-changed', async () => {
   await loadAll();
   await linkForPeople().catch((e) => console.warn('link', e));

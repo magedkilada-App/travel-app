@@ -1262,3 +1262,4 @@ Object.assign(window.TH, {
   "⚠️ Cover ({0} – {1}) does not span {2}’s travel dates ({3}).": "⚠️ ความคุ้มครอง ({0} – {1}) ไม่ครอบคลุมวันเดินทางของ {2} ({3})",
   "✓ Covers {0}’s travel dates ({1})": "✓ ครอบคลุมวันเดินทางของ {0} ({1})"
 });
+Object.assign(window.TH, { "Back": "กลับ" });

@@ -176,9 +176,12 @@ mark { background: rgba(255,204,0,.45); color: inherit; border-radius: 3px; padd
   background: var(--bar); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px);
   border-top: .5px solid var(--sep);
 }
-#tabbar a { display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 11px; font-weight: 500; color: var(--label2); min-width: 80px; padding: 3px 0; }
+#tabbar a, #tabbar button { display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 11px; font-weight: 500; color: var(--label2); min-width: 80px; padding: 3px 0; }
 #tabbar a .ti { font-size: 23px; filter: grayscale(1); opacity: .65; }
 #tabbar a.on { color: var(--blue); }
+#tabbar button { border: 0; background: none; font-family: inherit; color: var(--blue); cursor: pointer; }
+#tabbar button .ti { font-size: 38px; line-height: 27px; height: 29px; font-weight: 400; }
+#tabbar button:disabled { color: var(--label2); opacity: .35; cursor: default; }
 #tabbar a.on .ti { filter: none; opacity: 1; }
 #fab {
   position: fixed; z-index: 21; right: max(18px, calc(50% - 362px)); bottom: calc(var(--safe-b) + 72px);

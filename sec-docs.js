@@ -178,7 +178,7 @@ const Docs = (() => {
     const v = document.createElement('div');
     const pass = isImg && PASS_TYPES.includes(f.data.docType);
     v.className = 'viewer' + (isImg ? ' v-img' : '') + (pass ? ' v-pass' : '');
-    v.innerHTML = `<div class="vbar"><button data-v="close">Done</button><span class="nm">${esc(f.data.title || f.data.name)}<br><small style="opacity:.7">${esc(lockNote(f))}</small></span>${mine || !isPrivate(f) ? '<button data-v="info">Details</button>' : ''}<button data-v="share">Share</button>${canDelete(f) ? '<button data-v="del" aria-label="Delete">🗑</button>' : ''}</div>
+    v.innerHTML = `<div class="vbar"><button data-v="close">‹ <span>Back</span></button><span class="nm">${esc(f.data.title || f.data.name)}<br><small style="opacity:.7">${esc(lockNote(f))}</small></span>${mine || !isPrivate(f) ? '<button data-v="info">Details</button>' : ''}<button data-v="share">Share</button>${canDelete(f) ? '<button data-v="del" aria-label="Delete">🗑</button>' : ''}</div>
       <div class="vbody">${isImg ? `<img src="${url}" alt="${esc(f.data.title || f.data.name)}" data-v="zoom">` : isPdf ? `<iframe src="${url}" title="${esc(f.data.name)}"></iframe>` : `<div style="color:#fff;text-align:center;padding:30px">📎 ${esc(f.data.name)}<br><br><a href="${url}" download="${esc(f.data.name)}" style="color:#64D2FF">Open / save file</a></div>`}</div>`;
     if (isImg) v.insertAdjacentHTML('beforeend', `<div class="vtip">${pass ? 'Turn your screen brightness up for the scanner · ' : ''}Tap the picture to zoom</div>`);
     document.body.appendChild(v); document.body.classList.add('sheet-open');
