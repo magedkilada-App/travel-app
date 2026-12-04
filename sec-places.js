@@ -231,7 +231,7 @@ const Places = (() => {
       if (x[key + 'Q'] === q) continue;                  // already looked up for this text
       const direct = coordsFromText(q) || coordsFromText(x.link) ;
       if (direct) { await setLoc(tripId, sec, id, key, { ...direct, label: x.title || 'Pinned place' }, q); continue; }
-      if (isMapLink(q)) { await setLoc(tripId, sec, id, key, null, q); toast('Short map links can’t be read — tap Find to place it on the map', 3500); continue; }
+      if (isMapLink(q)) { await setLoc(tripId, sec, id, key, null, q); toast('Short map links can’t be read — tap Set pin to place it on the map', 3500); continue; }
       if (!navigator.onLine) continue;                    // try again on a later save or visit
       try { const r = await nominatim(q); await setLoc(tripId, sec, id, key, r[0] ? { lat: r[0].lat, lon: r[0].lon, label: r[0].label } : null, q); } catch {}
     }
@@ -286,6 +286,21 @@ const Places = (() => {
     if (mapsApp() === 'apple') return directions ? `https://maps.apple.com/?daddr=${p.lat},${p.lon}` : appleURL({ ...p, name });
     return directions ? `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}` : googleURL(p);
   }
+  // A typed address → the chosen maps app (with the restaurant / hotel name, so it finds the place and not just the building)
+  function addressURL(sec, title, a) {
+    const q = encodeURIComponent(['food', 'housing', 'activities'].includes(sec) && title && !a.toLowerCase().includes(title.toLowerCase()) ? `${title}, ${a}` : a);
+    return mapsApp() === 'apple' ? `https://maps.apple.com/?q=${q}` : `https://www.google.com/maps/search/?api=1&query=${q}`;
+  }
+  const placeLink = (sec, title, a) => /https?:\/\//.test(a) ? `📍 ${linkify(a)}`
+    : `<a href="${addressURL(sec, title, a)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📍 ${esc(a)}</a>`;
+  // On Apple devices go straight to the Maps app: the web address would stop at Apple's Maps website first
+  const appURL = (url) => Device.apple && url.startsWith('https://maps.apple.com/?') ? url.replace('https://maps.apple.com/', 'maps://') : null;
+  function openMaps(url) { const app = appURL(url); if (app) location.href = app; else window.open(url, '_blank', 'noopener'); }
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a[href^="https://maps.apple.com/?"]');
+    if (!a || !Device.apple || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault(); e.stopPropagation(); openMaps(a.href);
+  }, true);
   const mapLinks = (p) => { const pri = mapsApp() === 'apple' ? ['Apple Maps', appleURL(p)] : ['Google Maps', googleURL(p)], sec = mapsApp() === 'apple' ? ['Google Maps', googleURL(p)] : ['Apple Maps', appleURL(p)];
     return `<a href="${pri[1]}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${pri[0]}</a> · <a href="${sec[1]}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="muted">${sec[0]}</a>`; };
 
@@ -317,7 +332,7 @@ const Places = (() => {
       <h2 class="section">Places</h2>
       <div class="group">${listed.map((p) => `<div class="row" data-act="map-open" data-id="${t.id}" data-sec="${p.sec}" data-item="${p.id}" role="button" tabindex="0"><span class="lead">${p.icon}</span><div class="grow"><div class="title">${esc(p.name)}</div>
         <div class="meta">${esc([SEC_LABEL[p.sec], p.date ? fmtDay(p.date) + (p.time ? ' ' + p.time : '') : ''].filter(Boolean).join(' · '))}</div>${p.addr ? `<div class="meta">${esc(p.addr)}</div>` : ''}
-        ${p.missing ? '<div class="meta" style="color:var(--orange)">Not on the map yet — open it and tap Find</div>' : `<div class="meta">${mapLinks(p)}</div>`}</div></div>`).join('')
+        ${p.missing ? '<div class="meta" style="color:var(--orange)">Not on the map yet — open it and tap Set pin</div>' : `<div class="meta">${mapLinks(p)}</div>`}</div></div>`).join('')
         || '<div class="row muted small" style="cursor:default">No places yet. Add addresses to housing, activities and food, or destinations under Weather.</div>'}</div>
       ${offlineMapSuggestion(t)}
       ${offlineHelp()}
@@ -382,10 +397,7 @@ const Places = (() => {
     if (e.sec === 'transport' || e.sec === 'todo') return '';   // a flight's "place" is its seat or terminal
     const a = ((e.sec === 'car' && e.key.endsWith(':end') && e.x.dropPlace) || e.x.place || '').trim();
     if (!a) return '';
-    if (/https?:\/\//.test(a)) return `<div class="meta">📍 ${linkify(a)}</div>`;
-    const q = encodeURIComponent(['food', 'housing', 'activities'].includes(e.sec) && e.x.title && !a.toLowerCase().includes(e.x.title.toLowerCase()) ? `${e.x.title}, ${a}` : a);
-    const url = mapsApp() === 'apple' ? `https://maps.apple.com/?q=${q}` : `https://www.google.com/maps/search/?api=1&query=${q}`;
-    return `<div class="meta"><a href="${url}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📍 ${esc(a)}</a></div>`;
+    return `<div class="meta">${placeLink(e.sec, e.x.title, a)}</div>`;
   }
   function entryRow(t, e, iso, canMove, idx, n) {
     return `<div class="row" data-act="open-entry" data-id="${t.id}" data-sec="${e.sec}" data-item="${e.x.id}" role="button" tabindex="0" style="border-left:4px solid ${SEC_COLOR[e.sec]}">
@@ -588,5 +600,5 @@ const Places = (() => {
     const r = wx.get(x.id), day = r?.days?.[0];
     return day ? `${x.name} ${WMO(day.code)[0]} ${deg(day.max)}/${deg(day.min)}${day.kind === 'typical' ? ' typical' : ''}` : x.name;
   }
-  return { weatherLine, mapsURL, mapsApp, init, autoLocate, pickLocation, packingHints, offlineMapSuggestion, refreshWeather, coordsFromText, ics };
+  return { weatherLine, mapsURL, mapsApp, addressURL, placeLink, openMaps, init, autoLocate, pickLocation, packingHints, offlineMapSuggestion, refreshWeather, coordsFromText, ics };
 })();

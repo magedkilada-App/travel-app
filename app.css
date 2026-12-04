@@ -285,6 +285,7 @@ ol.steps li { margin: 3px 0; }
 .note-line.ck .check.sm:not(:empty) { background: var(--green); border-color: var(--green); }
 .strike { text-decoration: line-through; }
 .title.strike, .cal-chip.strike { color: var(--label2); }
+.loc-btns { display: flex; gap: 8px; margin: 6px 0; }
 .copy-btn.danger { color: var(--red); }
 .chip.small { padding: 5px 10px; min-height: 30px; font-size: 13px; }
 .hint-card { background: var(--card); border-radius: var(--r); padding: 10px 14px 6px; margin-bottom: 10px; box-shadow: var(--shadow); }

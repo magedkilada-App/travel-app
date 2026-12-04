@@ -676,7 +676,7 @@ function itemCard(t, sec, x) {
     <div class="title"><b>${esc(x.title || rt || typeInfo(sec, x.type)[2])}</b></div>
     ${rt && x.title ? `<div class="meta">${esc(rt)}</div>` : ''}
     ${when.length ? `<div class="meta">${esc(when.join('  '))}</div>` : ''}
-    ${x.place ? `<div class="meta">📍 ${linkify(x.place)}${x.dropPlace ? ' → ' + linkify(x.dropPlace) : ''}</div>` : ''}
+    ${x.place ? `<div class="meta">${sec === 'transport' ? '📍 ' + linkify(x.place) : Places.placeLink(sec, x.title, x.place) + (x.dropPlace ? ' → ' + Places.placeLink(sec, '', x.dropPlace) : '')}</div>` : ''}
     ${extra.length ? `<div class="meta">${esc(extra.join(' · '))}</div>` : ''}
     ${paid ? `<div class="meta" style="color:${/expired/.test(paid) ? 'var(--red)' : 'var(--orange)'}">⏱ ${esc(paid)}</div>` : ''}
     ${x.details ? `<div class="meta">${linkify(x.details)}</div>` : ''}
@@ -923,7 +923,7 @@ function itemForm(tripId, sec, item, prefill, draft) {
   const fields = fieldsOf(sec, x.type);
   const twoLoc = sec === 'transport' || (sec === 'car' && x.type !== 'parking');
   const pickHTML = () => tripFiles(tripId).map((f) => `<button type="button" class="chip ${x.fileIds.includes(f.id) ? 'on' : ''}" data-fid="${f.id}">${isPrivate(f) ? '🔒' : '📎'} ${esc(f.data.title || f.data.name)}</button>`).join('') || '<span class="small muted">No documents on this trip yet.</span>';
-  const locRow = (key, label) => fld(label, `<span class="grow small muted" data-loc-label="${key}">${esc(x[key]?.label || 'Found on save')}</span><button type="button" class="copy-btn" data-find-loc="${key}">Find</button>`);
+  const locRow = (key, label) => fld(label, `<div class="grow"><div class="small muted" data-loc-label="${key}">${esc(x[key]?.label || 'Found on save')}</div><div class="loc-btns"><button type="button" class="copy-btn" data-open-loc="${key}">Maps ↗</button><button type="button" class="copy-btn" data-find-loc="${key}">Set pin</button></div></div>`);
   const cur = x.currency || Money.localCurrency(t) || settings.home;
   const fieldHTML = ([k, label, kind]) => {
     if (kind === 'textarea') return fld(label, `<textarea name="${k}" rows="3" placeholder="${sec === 'transport' ? 'Baggage, seat, phone number…' : 'Anything useful'}">${esc(x[k])}</textarea>`, 'stack');
@@ -940,7 +940,7 @@ function itemForm(tripId, sec, item, prefill, draft) {
       <div class="group">${fields.map(fieldHTML).join('')}</div>
       <h2 class="section">On the map</h2>
       <div class="group">${twoLoc ? locRow('loc', sec === 'car' ? 'Pick-up' : 'From') + locRow('loc2', sec === 'car' ? 'Drop-off' : 'To') : locRow('loc', 'Location')}</div>
-      <p class="hint">Looked up once from the ${sec === 'transport' ? 'From / To' : 'address or name'} when you save. Tap Find to pick the right place, or paste an Apple / Google Maps link as the address.</p>
+      <p class="hint">Looked up once from the ${sec === 'transport' ? 'From / To' : 'address or name'} when you save. Tap Set pin to pick the right place, or paste an Apple / Google Maps link as the address.</p>
       <h2 class="section">${sec === 'car' && x.type === 'parking' ? 'Photo of the spot / ticket' : 'Documents'}</h2>
         <div class="chips" id="file-pick">${pickHTML()}</div>
         <div class="toolbar"><button type="button" class="btn" data-upload-here>＋ ${sec === 'car' && x.type === 'parking' ? 'Add photo' : sec === 'food' ? 'Add picture of the reservation' : 'Add ticket or confirmation'}</button></div>`,
@@ -965,10 +965,18 @@ function itemForm(tripId, sec, item, prefill, draft) {
         });
       });
       form.addEventListener('click', (e) => {
-        const b = e.target.closest('[data-find-loc]'); if (!b) return;
-        const key = b.dataset.findLoc;
+        const b = e.target.closest('[data-find-loc], [data-open-loc]'); if (!b) return;
+        const key = b.dataset.findLoc || b.dataset.openLoc;
         const el = (n) => form.elements[n]?.value || '';
         const q = sec === 'transport' ? (key === 'loc' ? el('from') : el('to')) : key === 'loc2' ? (el('dropPlace') || el('place')) : (el('place') || el('title'));
+        if (b.dataset.openLoc) {
+          const link = q.match(/https?:\/\/\S+/)?.[0];
+          if (link) Places.openMaps(link);
+          else if (q.trim()) Places.openMaps(Places.addressURL(sec, key === 'loc' ? el('title') : '', q.trim()));
+          else if (x[key]) Places.openMaps(Places.mapsURL(x[key], x[key].label));
+          else toast('Add an address first');
+          return;
+        }
         Places.pickLocation(q, t.data, (loc) => { x[key] = loc; x[key + 'Q'] = '__manual'; $(`[data-loc-label="${key}"]`, form).textContent = loc ? loc.label : 'Not set'; });
       });
       const dEl = form.elements.date, eEl = form.elements.endDate;
