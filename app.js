@@ -47,8 +47,19 @@ toast.link = (msg, label, fn, ms = 10000) => {
   $('#toast').append(' ', b); $('#toast').classList.add('act');
 };
 async function copy(text, label) {
-  try { await navigator.clipboard.writeText(text); toast('Copied ' + (label || text)); }
-  catch { toast('Copy failed — press and hold to select'); }
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch { ok = copyFallback(text); }
+  toast(ok ? 'Copied ' + (label || text) : 'Copy failed — press and hold to select');
+}
+// Some browsers refuse the clipboard API (no permission, or an embedded window): copy from a hidden text box instead
+function copyFallback(text) {
+  const back = document.activeElement, ta = document.createElement('textarea');
+  ta.value = text; ta.readOnly = true;
+  ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';   // 16px: no zoom on iPhone
+  document.body.append(ta);
+  try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, text.length); return document.execCommand('copy'); }
+  catch { return false; }
+  finally { ta.remove(); back?.focus?.({ preventScroll: true }); }
 }
 async function shareOrDownload(name, type, content) {
   const file = new File([content], name, { type });
