@@ -377,10 +377,20 @@ const Places = (() => {
   }
   const locOf = (e) => e.key.endsWith(':end') ? e.x.loc2 || e.x.loc : e.sec === 'transport' ? e.x.loc : e.x.loc;
   const struck = (e) => e.sec === 'todo' && e.x.done ? 'strike' : '';
+  // The address under each stop of the day; tapping it opens the chosen maps app
+  function addressLine(e) {
+    if (e.sec === 'transport' || e.sec === 'todo') return '';   // a flight's "place" is its seat or terminal
+    const a = ((e.sec === 'car' && e.key.endsWith(':end') && e.x.dropPlace) || e.x.place || '').trim();
+    if (!a) return '';
+    if (/https?:\/\//.test(a)) return `<div class="meta">📍 ${linkify(a)}</div>`;
+    const q = encodeURIComponent(['food', 'housing', 'activities'].includes(e.sec) && e.x.title && !a.toLowerCase().includes(e.x.title.toLowerCase()) ? `${e.x.title}, ${a}` : a);
+    const url = mapsApp() === 'apple' ? `https://maps.apple.com/?q=${q}` : `https://www.google.com/maps/search/?api=1&query=${q}`;
+    return `<div class="meta"><a href="${url}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📍 ${esc(a)}</a></div>`;
+  }
   function entryRow(t, e, iso, canMove, idx, n) {
     return `<div class="row" data-act="open-entry" data-id="${t.id}" data-sec="${e.sec}" data-item="${e.x.id}" role="button" tabindex="0" style="border-left:4px solid ${SEC_COLOR[e.sec]}">
       <span class="time">${esc(e.time || '')}</span><div class="grow"><div class="title ${struck(e)}">${e.icon} ${esc(e.label)}</div>
-      <div class="meta">${esc(e.sec === 'itinerary' ? (e.x.place || 'Plan') : e.sec === 'todo' ? 'To-do' : SEC[e.sec].label)}${e.x.conf ? ' · ' + esc(e.x.conf) : ''}</div></div>
+      <div class="meta">${esc(e.sec === 'itinerary' ? 'Plan' : e.sec === 'todo' ? 'To-do' : SEC[e.sec].label)}${e.x.conf ? ' · ' + esc(e.x.conf) : ''}</div>${addressLine(e)}</div>
       ${!e.time && n > 1 ? `<button class="edit-mini" data-act="day-move" data-id="${t.id}" data-day="${iso}" data-key="${esc(e.key)}" data-dir="-1" aria-label="Move up" ${idx === 0 ? 'disabled' : ''}>↑</button><button class="edit-mini" data-act="day-move" data-id="${t.id}" data-day="${iso}" data-key="${esc(e.key)}" data-dir="1" aria-label="Move down" ${idx === n - 1 ? 'disabled' : ''}>↓</button>` : ''}
       ${canMove ? `<button class="edit-mini" data-act="day-change" data-id="${t.id}" data-sec="${e.sec}" data-item="${e.x.id}" aria-label="Move to another day">⋯</button>` : ''}</div>`;
   }
