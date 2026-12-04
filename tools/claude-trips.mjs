@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Claude's own login to Trips sync, so Claude can read a trip it was invited to and leave suggestions
 // that appear in the app as "🤖 Claude suggests N changes" (one tap to apply or dismiss).
-// Claude never edits a trip directly, and sees only trips someone invited it to (row-level security).
+// Claude never edits the plan directly, and sees only trips someone invited it to (row-level security).
+// Files are different: `upload` puts a ticket or booking straight into the trip's Documents, for everyone on it.
 //
 // Nothing secret is in this file or in the repo. The project address, its public key and Claude's
 // login live in the macOS Keychain (service "trips-claude").
@@ -13,9 +14,15 @@
 //   node tools/claude-trips.mjs pull <tripId> <file>    trip plan → file (keep it OUTSIDE this repo)
 //   node tools/claude-trips.mjs suggest <file>          file = pulled file with "data" edited and a
 //                                                       "notes" array: one plain line per change
+//   node tools/claude-trips.mjs upload <tripId> <file> <ticket|boarding|booking|other> '<title>' ['<traveller>']
+//                                                       prints the file id; to attach it to a booking, add that
+//                                                       id to the booking's "fileIds" in a suggestion
+//   node tools/claude-trips.mjs remove <fileId>         take back a file Claude uploaded
+//   node tools/claude-trips.mjs selftest <tripId>       upload, read back and remove a tiny file only Claude can see
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { basename, extname } from 'node:path';
 
 const SERVICE = 'trips-claude';
 const kc = {
@@ -49,7 +56,35 @@ async function login() {
   return { token: j.access_token, userId: j.user.id };
 }
 
-const [cmd, a1, a2] = process.argv.slice(2);
+// ---- files: bucket object <trip id>/<file id>, described by a travel_docs row of kind 'file' (as in sec-docs.js)
+const UPLOAD_TYPES = ['ticket', 'boarding', 'booking', 'other'];   // never passport, ID, visa, insurance or health papers
+const MIME = { '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.pkpass': 'application/vnd.apple.pkpass' };
+const objectPath = (tripId, id) => `/storage/v1/object/travel-files/${encodeURIComponent(tripId)}/${encodeURIComponent(id)}`;
+async function storage(method, path, token, body, type) {
+  const { url, key } = project();
+  const headers = { apikey: key, Authorization: `Bearer ${token}`, ...(type ? { 'Content-Type': type } : {}) };
+  try {
+    const r = await fetch(url + path, { method, headers, body });
+    const bytes = Buffer.from(await r.arrayBuffer());
+    return { ok: r.ok, bytes, why: r.ok ? '' : `${r.status} ${bytes.toString('utf8').slice(0, 300)}` };
+  } catch (e) { return { ok: false, bytes: Buffer.alloc(0), why: e.message }; }
+}
+async function removeFile(token, tripId, id) {
+  const del = await storage('DELETE', objectPath(tripId, id), token);
+  await call(`/rest/v1/travel_docs?id=eq.${encodeURIComponent(id)}`, { method: 'PATCH', token, body: { deleted: true, updated_at: Date.now() }, headers: { Prefer: 'return=minimal' } });
+  return del;
+}
+// The row goes first (the storage rules look it up), then the bytes; read back and compared, undone if anything fails
+async function putFile(token, userId, tripId, bytes, data, visibility) {
+  const id = randomUUID(), now = Date.now();
+  await call('/rest/v1/travel_docs', { method: 'POST', token, headers: { Prefer: 'return=minimal' }, body: { id, kind: 'file', trip_id: tripId, visibility, deleted: false, updated_at: now, user_id: userId, data: { tripId, size: bytes.length, added: now, ...data } } });
+  const up = await storage('POST', objectPath(tripId, id), token, bytes, data.type);
+  const back = up.ok ? await storage('GET', objectPath(tripId, id), token) : up;
+  if (!back.ok || !back.bytes.equals(bytes)) { await removeFile(token, tripId, id); die(`Upload failed and was undone: ${back.why || 'the stored copy differs'}`); }
+  return id;
+}
+
+const [cmd, a1, a2, a3, a4, a5] = process.argv.slice(2);
 if (cmd === 'setup') {
   const c = decodeLink(a1); if (!c.url || !c.key) die('That link has no project in it.');
   kc.set('url', c.url); kc.set('key', c.key); project();
@@ -91,6 +126,35 @@ if (cmd === 'setup') {
     data: { tripId: j.trip.id, section: 'claude', added: now, by: 'Claude', notes, base: j.base, plan: j.data } };
   await call('/rest/v1/travel_docs', { method: 'POST', token, body: row, headers: { Prefer: 'return=minimal' } });
   console.log(`Suggested ${notes.length} change(s) on “${j.trip.name}”. It appears in the app as “🤖 Claude suggests…”.`);
+} else if (cmd === 'upload') {
+  if (!a1 || !a2 || !a4) die("upload <tripId> <file> <type> '<title>' ['<traveller>']");
+  if (!UPLOAD_TYPES.includes(a3)) die(`Type must be one of: ${UPLOAD_TYPES.join(', ')}. Passports, IDs, visas, insurance and health papers are added in the app by their owner.`);
+  const type = MIME[extname(a2).toLowerCase()];
+  if (!type) die('Only PDF, JPG, PNG, WebP or Wallet pass files. Convert an iPhone HEIC photo first: sips -s format jpeg in.heic --out out.jpg');
+  const bytes = readFileSync(a2);
+  if (!bytes.length) die('That file is empty.');
+  if (bytes.length > 50 * 1024 * 1024) die('That file is over 50 MB.');
+  const { token, userId } = await login();
+  const same = (await call(`/rest/v1/travel_docs?select=id,data&kind=eq.file&deleted=eq.false&trip_id=eq.${encodeURIComponent(a1)}`, { token })).find((x) => x.data.name === basename(a2) && x.data.size === bytes.length);
+  if (same) die(`Already in Documents: “${same.data.title || same.data.name}” (${same.id}).`);
+  const id = await putFile(token, userId, a1, bytes, { name: basename(a2), type, docType: a3, title: a4, traveller: a5 || '' }, 'trip');
+  console.log(`Uploaded “${a4}” to Documents, for everyone on the trip. File id: ${id}`);
+} else if (cmd === 'remove') {
+  if (!a1) die('remove <fileId>');
+  const { token, userId } = await login();
+  const [f] = await call(`/rest/v1/travel_docs?select=id,trip_id,user_id,data&kind=eq.file&deleted=eq.false&id=eq.${encodeURIComponent(a1)}`, { token });
+  if (!f) die('No such file.');
+  if (f.user_id !== userId) die('Claude did not upload that file, so it stays. Delete it in the app.');
+  const del = await removeFile(token, f.trip_id, f.id);
+  console.log(`Removed “${f.data.title || f.data.name}”.${del.ok ? '' : ' Its stored copy could not be deleted: ' + del.why}`);
+} else if (cmd === 'selftest') {
+  if (!a1) die('selftest <tripId>');
+  const { token, userId } = await login();
+  const id = await putFile(token, userId, a1, Buffer.from('%PDF-1.4\n% Trips upload test\n%%EOF\n'), { name: 'test.pdf', type: 'application/pdf', docType: 'other', title: 'Upload test', traveller: '' }, 'private');
+  const del = await removeFile(token, a1, id);
+  const gone = !(await storage('GET', objectPath(a1, id), token)).ok;
+  console.log(del.ok && gone ? 'Upload, read back and remove all work.' : `Uploaded, but removing failed: ${del.why || 'still there'}`);
 } else {
-  console.log(readFileSync(new URL(import.meta.url)).toString().split('\n').slice(1, 17).join('\n'));
+  const src = readFileSync(new URL(import.meta.url)).toString().split('\n');
+  console.log(src.slice(1, src.findIndex((l) => l.startsWith('import '))).join('\n'));
 }
