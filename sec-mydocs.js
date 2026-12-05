@@ -319,9 +319,29 @@ const MyDocs = (() => {
     }
     localStorage.setItem(flag, '1');
   }
+  // Two devices may each bring in the same passport before they sync: keep the fullest copy, drop the rest
+  async function dedupe() {
+    const filled = (d) => Object.values(d.data).filter((v) => v !== '' && v != null).length;
+    // same number (or expiry), or the same linked photo; a document with none of these is never merged
+    const keys = [(x) => low(x.number) || x.expiry, (x) => x.fileId];
+    for (const key of keys) {
+      const groups = new Map();
+      for (const d of all()) {
+        if (!isMineDoc(d) || !key(d.data)) continue;
+        const k = `${d.data.dtype}|${low(personOf(d.data))}|${key(d.data)}`;
+        (groups.get(k) || groups.set(k, []).get(k)).push(d);
+      }
+      for (const list of groups.values()) {
+        if (list.length < 2) continue;
+        list.sort((a, b) => filled(b) - filled(a) || (b.updated_at || 0) - (a.updated_at || 0) || String(a.id).localeCompare(String(b.id)));
+        for (const d of list.slice(1)) await saveDoc({ ...d, deleted: true }, true);
+      }
+    }
+  }
   async function relink() {
     if (!Sync.state.userId) return;
     await tidy();
+    await dedupe();
     const mine = importable().filter((c) => isMe(c.person));
     if (mine.length) await add(mine, true);
     for (const d of all()) {
