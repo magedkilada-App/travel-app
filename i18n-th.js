@@ -1161,6 +1161,8 @@ window.TH = {
 "Nothing saved yet.": "ยังไม่มีการบันทึก",
 "Add a document": "เพิ่มเอกสาร",
 "Bring in {0} from my trips": "นำเข้า {0} รายการจากทริปของฉัน",
+"Bring in {0}’s ({1}) from my trips": "นำเข้าของ {0} ({1} รายการ) จากทริปของฉัน",
+"＋ Bring in {0}’s from your other trips": "＋ นำเข้าของ {0} จากทริปอื่นของคุณ",
 "You can keep a relative’s documents here too (type their name as on the trip). They stay private to you; a relative with their own login keeps their own list.": "คุณเก็บเอกสารของญาติไว้ที่นี่ได้ด้วย (พิมพ์ชื่อให้ตรงกับในทริป) เอกสารจะเห็นได้เฉพาะคุณ ญาติที่มีบัญชีของตัวเองจะมีรายการของตัวเอง",
 "Sign in under Settings to keep your passport, ID and insurance once and see them on every trip.": "ลงชื่อเข้าใช้ในการตั้งค่า เพื่อบันทึกหนังสือเดินทาง บัตรประชาชน และประกันครั้งเดียว แล้วดูได้ในทุกทริป",
 "Whose": "ของใคร",
@@ -1360,7 +1362,7 @@ Object.assign(window.TH, {
   "🔒 kept by {0} for you": "🔒 {0} เก็บไว้ให้คุณ",
   "🔒 you and {0}": "🔒 คุณและ {0}",
   ": kept once, shown on every trip of the person they belong to. Only the person who added a document and the person it belongs to can see it.": ": บันทึกครั้งเดียว แสดงในทุกทริปของเจ้าของเอกสาร เห็นได้เฉพาะคนที่เพิ่มและเจ้าของเอกสาร",
-  "Passports, IDs, visas, licences and insurance, kept once. Each shows up on every trip its person travels on, checked against that trip’s dates. Only the person who added a document and the person it belongs to can see it: not the other people on a trip, and not Claude.": "หนังสือเดินทาง บัตรประชาชน วีซ่า ใบขับขี่ และประกัน บันทึกครั้งเดียว แต่ละรายการจะแสดงในทุกทริปที่เจ้าของเดินทาง และตรวจสอบกับวันที่ของทริปนั้น เห็นได้เฉพาะคนที่เพิ่มและเจ้าของเอกสาร: คนอื่นในทริปและ Claude มองไม่เห็น",
+  "Passports, IDs, visas, licences and insurance, kept once. Yours are brought in by themselves from any trip you typed or photographed them on. Each shows up on every trip its person travels on, checked against that trip’s dates. Only the person who added a document and the person it belongs to can see it: not the other people on a trip, and not Claude.": "ของคุณจะถูกนำเข้าเองจากทุกทริปที่คุณพิมพ์หรือถ่ายรูปไว้ หนังสือเดินทาง บัตรประชาชน วีซ่า ใบขับขี่ และประกัน บันทึกครั้งเดียว แต่ละรายการจะแสดงในทุกทริปที่เจ้าของเดินทาง และตรวจสอบกับวันที่ของทริปนั้น เห็นได้เฉพาะคนที่เพิ่มและเจ้าของเอกสาร: คนอื่นในทริปและ Claude มองไม่เห็น",
   "Everyone on your trips can keep their own documents here. You can also add a relative’s (type their name as on the trip): if they have their own login on one of your trips, they see it too, but only you can change it.": "ทุกคนในทริปของคุณเก็บเอกสารของตัวเองไว้ที่นี่ได้ คุณยังเพิ่มเอกสารของญาติได้ (พิมพ์ชื่อให้ตรงกับในทริป): ถ้าญาติมีบัญชีของตัวเองในทริปใดทริปหนึ่งของคุณ เขาจะเห็นด้วย แต่มีเพียงคุณที่แก้ไขได้",
   "{0} keeps this document for you. Ask them to change it, or add your own copy with ＋ Add a document.": "{0} เก็บเอกสารนี้ไว้ให้คุณ ขอให้เขาแก้ไข หรือเพิ่มสำเนาของคุณเองด้วย ＋ เพิ่มเอกสาร",
 });

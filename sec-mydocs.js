@@ -88,9 +88,9 @@ const MyDocs = (() => {
   // The block at the top of a trip's Documents or Health & insurance section
   function tripHTML(t, kinds, heading) {
     if (!Sync.state.userId) return '';
-    const list = forTrip(t, kinds);
+    const list = forTrip(t, kinds), more = offer(t).filter((c) => kinds.includes(c.dtype));
     return `<h2 class="section">${esc(heading)}</h2>
-      <div class="group">${list.map((d) => card(d, t)).join('') || `<div class="row muted small" style="cursor:default">None of your saved documents belong to this trip’s travellers yet.</div>`}
+      <div class="group">${list.map((d) => card(d, t)).join('')}${more.length ? `<button class="row add" data-act="mydoc-import" data-trip="${t.id}">＋ Bring in ${esc(whoList(more))}’s from your other trips</button>` : ''}${'' || `<div class="row muted small" style="cursor:default">None of your saved documents belong to this trip’s travellers yet.</div>`}
         <a class="row add" href="#/mydocs">${list.length ? 'Open My documents' : '＋ Add to My documents'}</a></div>
       <p class="hint">From <a href="#/mydocs">My documents</a>: kept once, shown on every trip of the person they belong to. Only the person who added a document and the person it belongs to can see it.</p>`;
   }
@@ -111,13 +111,13 @@ const MyDocs = (() => {
       <p class="hint">Sign in under Settings to keep your passport, ID and insurance once and see them on every trip.</p>`;
     const list = all(), byWho = {};
     list.forEach((d) => { const k = personOf(d.data); (byWho[k] = byWho[k] || []).push(d); });
-    const found = importable().length;
+    const others = offer();
     return `<div class="topbar"><a class="back" href="#/settings">Settings</a></div>
       <h1 class="large" style="margin-top:8px">My documents</h1>
-      <p class="hint">Passports, IDs, visas, licences and insurance, kept once. Each shows up on every trip its person travels on, checked against that trip’s dates. Only the person who added a document and the person it belongs to can see it: not the other people on a trip, and not Claude.</p>
+      <p class="hint">Passports, IDs, visas, licences and insurance, kept once. Yours are brought in by themselves from any trip you typed or photographed them on. Each shows up on every trip its person travels on, checked against that trip’s dates. Only the person who added a document and the person it belongs to can see it: not the other people on a trip, and not Claude.</p>
       ${Object.entries(byWho).map(([who, l]) => `<div class="sub" style="margin:12px 4px 6px">${esc(who)}</div><div class="group">${l.map((d) => card(d)).join('')}</div>`).join('')
         || '<div class="group"><div class="row muted small" style="cursor:default">Nothing saved yet.</div></div>'}
-      <div class="toolbar"><button class="btn primary" data-act="mydoc-add">＋ Add a document</button>${found ? `<button class="btn" data-act="mydoc-import">Bring in ${found} from my trips</button>` : ''}</div>
+      <div class="toolbar"><button class="btn primary" data-act="mydoc-add">＋ Add a document</button>${others.length ? `<button class="btn" data-act="mydoc-import">Bring in ${esc(whoList(others))}’s (${others.length}) from my trips</button>` : ''}</div>
       <p class="hint">Everyone on your trips can keep their own documents here. You can also add a relative’s (type their name as on the trip): if they have their own login on one of your trips, they see it too, but only you can change it.</p>`;
   }
 
@@ -170,8 +170,12 @@ const MyDocs = (() => {
   }
 
   // Documents and insurance I already typed into my trips, not yet in My documents
+  // (a document I removed from My documents is not offered again)
   function importable() {
-    const have = new Set(all().filter(isMineDoc).map((d) => `${d.data.dtype}|${low(personOf(d.data))}|${low(d.data.number) || d.data.expiry}`));
+    const kept = [...store.docs.values()].filter((d) => d.kind === 'template' && d.data?.type === 'mydoc' && isMineDoc(d));
+    const have = new Set(kept.map((d) => `${d.data.dtype}|${low(personOf(d.data))}|${low(d.data.number) || d.data.expiry}`));
+    const kinds = new Set(kept.map((d) => `${d.data.dtype}|${low(personOf(d.data))}`));
+    const linked = new Set(kept.map((d) => d.data.fileId).filter(Boolean));
     const out = [];
     for (const it of store.docs.values()) {
       if (it.kind !== 'item' || it.deleted || !isMineDoc(it) || !getTrip(it.data?.tripId)) continue;
@@ -180,7 +184,7 @@ const MyDocs = (() => {
       if (x.section === 'doccheck' && (x.expiry || x.number)) {
         const k = /passport|جواز/i.test(x.text) ? 'passport' : /\bvisa\b|residence|permit/i.test(x.text) ? 'visa' : /licen[cs]e|driving/i.test(x.text) ? 'licence' : /\bid\b|identity|national/i.test(x.text) ? 'id' : 'other';
         c = { dtype: k, name: k === 'other' ? x.text : '', person: whoName(t.id, x.traveller || myName()), number: x.number || '', from: '', expiry: x.expiry || '', fileId: x.fileId || '', notes: '' };
-      } else if (x.section === 'health' && (x.htype === 'health' || x.htype === 'travel') && (x.to || x.from || x.member || x.policy)) {
+      } else if (x.section === 'health' && (x.htype === 'health' || x.htype === 'travel') && (x.to || x.from || x.member || x.policy || x.insurer)) {
         // a travel policy bought for one trip only is not worth carrying over
         if (x.htype === 'travel' && !(x.from && x.to && daysBetween(x.from, x.to) >= 300)) continue;
         c = { dtype: x.htype, name: x.insurer || '', person: x.htype === 'health' ? whoName(t.id, x.traveller || myName()) : (x.people || myName()), number: x.member || x.policy || '',
@@ -189,23 +193,43 @@ const MyDocs = (() => {
       if (!c) continue;
       const key = `${c.dtype}|${low(c.person)}|${low(c.number) || c.expiry}`;
       if (have.has(key)) continue;
-      have.add(key); out.push(c);
+      have.add(key); kinds.add(`${c.dtype}|${low(c.person)}`); if (c.fileId) linked.add(c.fileId); out.push(c);
+    }
+    // a photo or PDF of a passport, ID or visa saved under a trip's Documents, with nothing typed for it
+    for (const f of store.docs.values()) {
+      if (f.kind !== 'file' || f.deleted || !isMineDoc(f) || !['passport', 'id', 'visa'].includes(f.data?.docType) || linked.has(f.id) || !getTrip(f.data.tripId)) continue;
+      const c = { dtype: f.data.docType, name: '', person: whoName(f.data.tripId, f.data.traveller || myName()), number: '', from: '', expiry: f.data.expires || '', fileId: f.id, notes: '' };
+      const k = `${c.dtype}|${low(c.person)}`;
+      if (kinds.has(k) && !c.expiry) continue;   // already have this person's passport; an undated copy adds nothing
+      const key = `${k}|${c.expiry}`;
+      if (have.has(key)) continue;
+      have.add(key); kinds.add(k); linked.add(f.id); out.push(c);
     }
     return out;
   }
-  async function importAll() {
-    const list = importable();
-    for (const c of list) { const doc = { id: uid(), kind: 'template', deleted: false, visibility: 'private', data: { type: 'mydoc', phone: '', abroad: '', ...c } }; doc.for_user = forUser(doc); await saveDoc(doc); }
+  const isMe = (name) => low(name) === low(myName());
+  const whoList = (l) => [...new Set(l.map((c) => c.person))].join(', ');
+  async function add(list, quiet) {
+    for (const c of list) { const doc = { id: uid(), kind: 'template', deleted: false, visibility: 'private', data: { type: 'mydoc', phone: '', abroad: '', ...c } }; doc.for_user = forUser(doc); await saveDoc(doc, quiet); }
+  }
+  // others' documents I typed into a trip: offered with their names (on a trip, only that trip's travellers)
+  const offer = (t) => importable().filter((c) => !isMe(c.person) && (!t || people(c).some((n) => onTrip(t, n))));
+  async function importAll(tripId) {
+    const list = offer(getTrip(tripId));
+    await add(list);
     render(); toast(`${list.length} added to My documents. Check them, then remove copies from trips if you like.`, 5000);
   }
 
   Object.assign(ACTIONS, {
     'mydoc-add': () => editor(null),
     'mydoc-edit': (el) => { const d = store.docs.get(el.dataset.item); if (d && !d.deleted) editor(d); },
-    'mydoc-import': () => importAll(),
+    'mydoc-import': (el) => importAll(el.dataset.trip),
   });
   // Keep my documents pointed at the right person (they may join a trip after the document was added)
   async function relink() {
+    if (!Sync.state.userId) return;
+    const mine = importable().filter((c) => isMe(c.person));
+    if (mine.length) await add(mine, true);
     for (const d of all()) {
       if (!isMineDoc(d)) continue;
       const want = forUser(d);
