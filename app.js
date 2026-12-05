@@ -490,7 +490,7 @@ function render() {
     lastView = key;
     if (r.sec && AFTER[r.sec]) AFTER[r.sec](t, same);
   } else if (r.view === 'search') { if (!same || !$('#q')) app.innerHTML = viewSearch(); runSearch(); }
-  else if (r.view === 'settings') app.innerHTML = viewSettings();
+  else if (r.view === 'settings') { app.innerHTML = viewSettings(); showBuild(); }
   else if (r.view === 'mydocs') app.innerHTML = MyDocs.view(r.id);
   document.body.classList.toggle('view-only', r.view === 'trip' && !!getTrip(r.id) && !canEditTrip(r.id));
   $('#fab').style.display = r.view === 'settings' || r.view === 'mydocs' ? 'none' : '';
@@ -1926,7 +1926,7 @@ function viewSettings() {
 
   <h2 class="section">Install Trips on a device</h2>
   ${Device.installHTML()}
-  <p class="hint" style="text-align:center;margin-top:20px">Trips ${APP_VERSION} · Weather data by <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> · <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener">Rates By Exchange Rate API</a> · Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</p>`;
+  <p class="hint" style="text-align:center;margin-top:20px">Trips ${APP_VERSION} <span data-build></span> · <button type="button" data-act="force-update" style="background:none;border:0;padding:0;font:inherit;color:var(--blue, #007aff);cursor:pointer">Update now</button> · Weather data by <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> · <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener">Rates By Exchange Rate API</a> · Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</p>`;
 }
 function signInSheet() {
   const c = Sync.cfg() || {};
@@ -2438,6 +2438,20 @@ Sync.on(() => {
 });
 
 // ---------------------------------------------------------------- service worker + update banner
+// The version this device runs (its cache name, trips-vNN), shown in Settings
+async function showBuild() {
+  const el = $('[data-build]'); if (!el || !('caches' in window)) return;
+  const v = (await caches.keys()).filter((k) => /^trips-v\d+$/.test(k)).map((k) => +k.slice(7)).sort((a, b) => b - a)[0];
+  if (v) el.textContent = `(v${v})`;
+}
+// Get the newest version now: drop this device's cached copy of the app and load it again (trips and data stay)
+ACTIONS['force-update'] = async () => {
+  if (!confirm('Load the newest version of the app now? Your trips and documents stay; only the app itself is downloaded again.')) return;
+  try { await Sync.run?.(); } catch {}
+  for (const r of (await navigator.serviceWorker?.getRegistrations?.()) || []) await r.unregister();
+  for (const k of (await caches.keys())) if (/^trips-v/.test(k)) await caches.delete(k);
+  location.reload();
+};
 function registerSW() {
   if (!('serviceWorker' in navigator)) return;
   navigator.serviceWorker.register('sw.js').then((reg) => {

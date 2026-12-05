@@ -1159,6 +1159,8 @@ window.TH = {
 "the whole trip": "ทั้งทริป",
 "Passports, IDs, visas, licences and insurance, kept once. Each shows up on every trip its person travels on, checked against that trip’s dates. Only you can see them: not the other people on a trip, and not Claude.": "หนังสือเดินทาง บัตรประชาชน วีซ่า ใบขับขี่ และประกัน บันทึกครั้งเดียว แต่ละรายการจะแสดงในทุกทริปที่เจ้าของเดินทาง และตรวจสอบกับวันที่ของทริปนั้น เห็นได้เฉพาะคุณ: คนอื่นในทริปและ Claude มองไม่เห็น",
 "Nothing saved yet.": "ยังไม่มีการบันทึก",
+"Update now": "อัปเดตตอนนี้",
+"Load the newest version of the app now? Your trips and documents stay; only the app itself is downloaded again.": "โหลดแอปเวอร์ชันล่าสุดตอนนี้ไหม ทริปและเอกสารของคุณยังอยู่ครบ จะดาวน์โหลดเฉพาะตัวแอปใหม่",
 "👁 View the copy": "👁 ดูสำเนา",
 "🔍 Read number and expiry from the photo": "🔍 อ่านเลขและวันหมดอายุจากรูป",
 "Reading the passport on this device…": "กำลังอ่านหนังสือเดินทางบนเครื่องนี้…",
