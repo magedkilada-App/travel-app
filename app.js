@@ -459,7 +459,7 @@ function route() {
   }
   if (parts[0] === 'search') return { view: 'search' };
   if (parts[0] === 'settings') return { view: 'settings' };
-  if (parts[0] === 'mydocs') return { view: 'mydocs' };
+  if (parts[0] === 'mydocs') return { view: 'mydocs', id: parts[1] || '' };
   return { view: 'trips' };
 }
 let lastView = '';
@@ -491,7 +491,7 @@ function render() {
     if (r.sec && AFTER[r.sec]) AFTER[r.sec](t, same);
   } else if (r.view === 'search') { if (!same || !$('#q')) app.innerHTML = viewSearch(); runSearch(); }
   else if (r.view === 'settings') app.innerHTML = viewSettings();
-  else if (r.view === 'mydocs') app.innerHTML = MyDocs.view();
+  else if (r.view === 'mydocs') app.innerHTML = MyDocs.view(r.id);
   document.body.classList.toggle('view-only', r.view === 'trip' && !!getTrip(r.id) && !canEditTrip(r.id));
   $('#fab').style.display = r.view === 'settings' || r.view === 'mydocs' ? 'none' : '';
   window.scrollTo(0, same ? y : 0);
@@ -597,8 +597,12 @@ function tileStatus(t, k) {
     case 'shopping': return ofDone(d.shopping, 'bought');
     case 'notes': return d.notebook.length ? plural(d.notebook.length, 'note') : '';
     case 'tips': return [d.tips.length && plural(d.tips.length, 'tip'), d.phrases.length && plural(d.phrases.length, 'phrase')].filter(Boolean).join(', ');
-    case 'documents': { const f = tripFiles(t.id).length, c = tripItems(t.id, 'doccheck'); return [f && plural(f, 'file'), c.length && `checklist ${c.filter((x) => x.data.packed).length} of ${c.length}`].filter(Boolean).join(' · '); }
-    case 'health': { const h = tripItems(t.id, 'health'); const gap = h.some((x) => x.data.htype === 'travel' && Docs.coverGap(t, x.data)); return h.length ? (gap ? '⚠️ Cover gap' : plural(h.length, 'item')) : ''; }
+    case 'documents': { const f = tripFiles(t.id).length, c = tripItems(t.id, 'doccheck'), m = MyDocs.forTrip(t, ['passport', 'id', 'visa', 'licence', 'other']);
+      const warn = m.some((x) => ['red', 'orange'].includes(MyDocs.check(t, x.data).level));
+      return [m.length && (warn ? '⚠️ ' : '') + plural(m.length, 'document'), f && plural(f, 'file'), c.length && `checklist ${c.filter((x) => x.data.packed).length} of ${c.length}`].filter(Boolean).join(' · '); }
+    case 'health': { const h = tripItems(t.id, 'health'), m = MyDocs.forTrip(t, ['health', 'travel']);
+      const gap = h.some((x) => x.data.htype === 'travel' && Docs.coverGap(t, x.data)) || m.some((x) => MyDocs.check(t, x.data).level === 'red');
+      return h.length + m.length ? (gap ? '⚠️ Cover gap' : plural(h.length + m.length, 'item')) : ''; }
     case 'expenses': return Money.totalLine(t);
     case 'currency': return Money.rateLine(t);
   }

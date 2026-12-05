@@ -111,7 +111,7 @@ const MyDocs = (() => {
     const list = forTrip(t, kinds), more = offer(t).filter((c) => kinds.includes(c.dtype));
     return `<h2 class="section">${esc(heading)}</h2>
       <div class="group">${list.map((d) => card(d, t)).join('')}${more.length ? `<button class="row add" data-act="mydoc-import" data-trip="${t.id}">＋ Bring in ${esc(whoList(more))}’s from your other trips</button>` : ''}${list.length || more.length ? '' : `<div class="row muted small" style="cursor:default">None of your saved documents belong to this trip’s travellers yet.</div>`}
-        <a class="row add" href="#/mydocs">${list.length ? 'Open My documents' : '＋ Add to My documents'}</a></div>
+        <a class="row add" href="#/mydocs/${t.id}">${list.length ? 'Open My documents' : '＋ Add to My documents'}</a></div>
       <p class="hint">From <a href="#/mydocs">My documents</a>: kept once, shown on every trip of the person they belong to. Only the person who added a document and the person it belongs to can see it.</p>`;
   }
   // Problems worth seeing on the trip's home page
@@ -126,21 +126,63 @@ const MyDocs = (() => {
   }
 
   // The page itself (#/mydocs)
-  function view() {
+  function view(tripId) {
+    const t = tripId && getTrip(tripId);
     if (!Sync.state.userId) return `<div class="topbar"><a class="back" href="#/settings">Settings</a></div><h1 class="large">My documents</h1>
       <p class="hint">Sign in under Settings to keep your passport, ID and insurance once and see them on every trip.</p>`;
-    const list = all(), byWho = {};
+    const list = t ? forTrip(t) : all(), byWho = {};
     list.forEach((d) => { const k = people(d.data).map((n) => isMe(n) ? 'You' : n).join(', '); (byWho[k] = byWho[k] || []).push(d); });
-    const others = offer();
-    return `<div class="topbar"><a class="back" href="#/settings">Settings</a></div>
+    const others = offer(t || null);
+    return `<div class="topbar">${t ? `<a class="back" href="#/trip/${t.id}/documents">${esc(t.data.name)}</a>` : '<a class="back" href="#/settings">Settings</a>'}</div>
       <h1 class="large" style="margin-top:8px">My documents</h1>
+      ${t ? `<p class="hint" style="margin-top:0">Only those of the people on <b>${esc(t.data.name)}</b>. <a href="#/mydocs">Show all</a></p>` : ''}
       <p class="hint">Passports, IDs, visas, licences and insurance, kept once. Yours are brought in by themselves from any trip you typed or photographed them on. Each shows up on every trip its person travels on, checked against that trip’s dates. Only the person who added a document and the person it belongs to can see it: not the other people on a trip, and not Claude.</p>
       ${Object.entries(byWho).map(([who, l]) => `<div class="sub" style="margin:12px 4px 6px">${esc(who)}</div><div class="group">${l.map((d) => card(d)).join('')}</div>`).join('')
         || '<div class="group"><div class="row muted small" style="cursor:default">Nothing saved yet.</div></div>'}
-      <div class="toolbar"><button class="btn primary" data-act="mydoc-add">＋ Add a document</button>${others.length ? `<button class="btn" data-act="mydoc-import">Bring in ${esc(whoList(others))}’s (${others.length}) from my trips</button>` : ''}</div>
+      <div class="toolbar"><button class="btn primary" data-act="mydoc-add">＋ Add a document</button>${others.length ? `<button class="btn" data-act="mydoc-import"${t ? ` data-trip="${t.id}"` : ''}>Bring in ${esc(whoList(others))}’s (${others.length}) from my trips</button>` : ''}</div>
       <p class="hint">Everyone on your trips can keep their own documents here. You can also add a relative’s (type their name as on the trip): if they have their own login on one of your trips, they see it too, but only you can change it.</p>`;
   }
 
+  // The two lines of <<< code at the bottom of a passport (ICAO 9303, TD3), checked with its own check digits.
+  // Read on this device (Ocr: Tesseract.js); the picture never leaves it. Null unless every check digit agrees.
+  function mrz(text) {
+    const val = (str) => [...str].reduce((sum, ch, i) => sum + (ch === '<' ? 0 : /\d/.test(ch) ? +ch : ch.charCodeAt(0) - 55) * [7, 3, 1][i % 3], 0) % 10;
+    const digits = (str) => str.replace(/O|Q|D/g, '0').replace(/[IL|]/g, '1').replace(/Z/g, '2').replace(/S/g, '5').replace(/G/g, '6').replace(/B/g, '8');
+    const date = (yymmdd, future) => { const y = +yymmdd.slice(0, 2), yyyy = future ? 2000 + y : (y > new Date().getFullYear() % 100 ? 1900 + y : 2000 + y); return `${yyyy}-${yymmdd.slice(2, 4)}-${yymmdd.slice(4, 6)}`; };
+    const lines = String(text || '').toUpperCase().replace(/[«‹]/g, '<').split('\n').map((l) => l.replace(/\s+/g, '')).filter((l) => l.length >= 28);
+    for (const raw of lines) for (let i = 0; i + 28 <= raw.length; i++) {
+      const L = raw.slice(i, i + 28);
+      const letters = (str) => str.replace(/0/g, 'O').replace(/1/g, 'I').replace(/2/g, 'Z').replace(/5/g, 'S').replace(/8/g, 'B');
+      if (!/^[A-Z<]{3}$/.test(letters(L.slice(10, 13)))) continue;
+      const dob = digits(L.slice(13, 19)), c2 = digits(L[19]), exp = digits(L.slice(21, 27)), c3 = digits(L[27]);
+      if (!/^\d{6}$/.test(dob) || !/^\d{6}$/.test(exp) || val(dob) !== +c2 || val(exp) !== +c3) continue;
+      const n9 = L.slice(0, 9), pad = n9.replace(/[KL]+$/, (m) => '<'.repeat(m.length));   // a filler < read as K or L
+      for (const num of [n9, n9.replace(/O/g, '0'), n9.replace(/0/g, 'O'), pad, pad.replace(/O/g, '0')]) {
+        if (val(num) === +digits(L[9])) return { number: num.replace(/</g, ''), expiry: date(exp, true) };
+      }
+    }
+    return null;
+  }
+  async function blobOf(id) {
+    let b = await DB.get('blobs', id);
+    if (!b?.blob?.size) { try { b = await Sync.download(id); } catch { b = null; } }
+    return b?.blob?.size ? b.blob : null;
+  }
+  // Fill in the number and expiry from the linked photo (only empty fields; the person checks and saves)
+  async function readPhoto(form, msg) {
+    const f = store.docs.get(form.elements.fileId.value);
+    if (!f || !/^image\//.test(f.data.type || '')) { msg.textContent = 'Link a photo of the passport’s photo page first.'; return; }
+    msg.textContent = 'Reading the passport on this device…';
+    try {
+      const blob = await blobOf(f.id); if (!blob) { msg.textContent = 'The photo is not on this device yet. Open it once, then try again.'; return; }
+      const r = mrz(await Ocr.read(blob));
+      if (!r) { msg.textContent = 'Could not read the two code lines at the bottom of the photo page. Type the number and expiry, or try a sharper, straight photo.'; return; }
+      const set = [];
+      if (!form.elements.number.value.trim()) { form.elements.number.value = r.number; set.push('number'); }
+      if (!form.elements.expiry.value) { form.elements.expiry.value = r.expiry; set.push('expiry'); }
+      msg.textContent = set.length ? `✓ Filled in the ${set.join(' and ')} from the photo. Check them, then Save.` : `Read ${r.number}, expiring ${day(r.expiry)}: already filled in.`;
+    } catch (e) { msg.textContent = e.message || 'Could not read the photo.'; }
+  }
   // My files on any trip, to link a scan or photo of the document
   const myFiles = () => [...store.docs.values()].filter((f) => f.kind === 'file' && !f.deleted && isMineDoc(f))
     .sort((a, b) => (b.data.added || 0) - (a.data.added || 0));
@@ -165,12 +207,26 @@ const MyDocs = (() => {
           <div data-ins>${fld('Phone', inp('phone', x.phone, 'type="tel" placeholder="Insurer’s 24/7 or international number"'))}
           ${fld('Care abroad', sel('abroad', [['', 'Not sure'], ['yes', 'Covered'], ['no', 'Not covered']], x.abroad || ''))}</div>
           ${fld('Copy', sel('fileId', [['', files.length ? 'None' : 'No files yet: add one on a trip first'], ...files.map((f) => [f.id, `${f.data.title || f.data.name}${trip(f) ? ' · ' + trip(f) : ''}`])], x.fileId || ''))}
+          <div class="row" data-copy-tools style="gap:8px;flex-wrap:wrap"><button type="button" class="btn" data-view-copy>👁 View the copy</button><button type="button" class="btn" data-read-copy>🔍 Read number and expiry from the photo</button></div>
+          <div class="row small" data-read-msg role="status" style="cursor:default;display:none"></div>
           ${fld('Notes', `<textarea name="notes" rows="2">${esc(x.notes || '')}</textarea>`)}
         </div>
         <p class="hint">Private to you. For insurance, “Valid from” and “Expires” are the cover dates. Several people on one policy: separate the names with commas.</p>`,
-      onOpen(form) {
-        const sync = () => { $('[data-ins]', form).style.display = INSURANCE.includes(form.elements.dtype.value) ? '' : 'none'; };
-        form.elements.dtype.addEventListener('change', sync); sync();
+      onOpen(form, close) {
+        const msg = $('[data-read-msg]', form), say = (t) => { msg.style.display = t ? '' : 'none'; msg.textContent = t; };
+        const sync = () => {
+          $('[data-ins]', form).style.display = INSURANCE.includes(form.elements.dtype.value) ? '' : 'none';
+          const f = store.docs.get(form.elements.fileId.value), pic = f && /^image\//.test(f.data.type || '');
+          $('[data-copy-tools]', form).style.display = f ? '' : 'none';
+          $('[data-read-copy]', form).style.display = pic && form.elements.dtype.value === 'passport' ? '' : 'none';
+        };
+        form.elements.dtype.addEventListener('change', sync); form.elements.fileId.addEventListener('change', sync); sync();
+        $('[data-view-copy]', form).addEventListener('click', () => { const id = form.elements.fileId.value; if (id) Docs.openFile(id); });
+        const read = () => readPhoto(form, { set textContent(t) { say(t); } });
+        $('[data-read-copy]', form).addEventListener('click', read);
+        // a passport with only a photo: read it straight away
+        const f = store.docs.get(form.elements.fileId.value);
+        if (form.elements.dtype.value === 'passport' && f && /^image\//.test(f.data.type || '') && !form.elements.number.value && !form.elements.expiry.value) read();
       },
       async onSave(v) {
         const data = { type: 'mydoc', dtype: v.dtype, name: v.name.trim(), person: v.person.trim() || myName(), number: v.number.trim(), from: v.from || '', expiry: v.expiry || '',
