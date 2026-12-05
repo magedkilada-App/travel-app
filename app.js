@@ -459,6 +459,7 @@ function route() {
   }
   if (parts[0] === 'search') return { view: 'search' };
   if (parts[0] === 'settings') return { view: 'settings' };
+  if (parts[0] === 'mydocs') return { view: 'mydocs' };
   return { view: 'trips' };
 }
 let lastView = '';
@@ -474,7 +475,7 @@ new MutationObserver((ms) => { if (ms.some((m) => m.addedNodes.length)) requestA
 
 function render() {
   const r = route();
-  $$('#tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.tab === (r.view === 'trip' ? 'trips' : r.view)));
+  $$('#tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.tab === (r.view === 'trip' ? 'trips' : r.view === 'mydocs' ? 'settings' : r.view)));
   const app = $('#app');
   const key = r.view + (r.id || '') + (r.sec || '');
   const same = key === lastView;
@@ -490,8 +491,9 @@ function render() {
     if (r.sec && AFTER[r.sec]) AFTER[r.sec](t, same);
   } else if (r.view === 'search') { if (!same || !$('#q')) app.innerHTML = viewSearch(); runSearch(); }
   else if (r.view === 'settings') app.innerHTML = viewSettings();
+  else if (r.view === 'mydocs') app.innerHTML = MyDocs.view();
   document.body.classList.toggle('view-only', r.view === 'trip' && !!getTrip(r.id) && !canEditTrip(r.id));
-  $('#fab').style.display = r.view === 'settings' ? 'none' : '';
+  $('#fab').style.display = r.view === 'settings' || r.view === 'mydocs' ? 'none' : '';
   window.scrollTo(0, same ? y : 0);
   lastView = key;
   Trail.button();
@@ -623,6 +625,7 @@ function viewTripHome(t) {
     ${claudeBanner(t)}
     ${nextUp(t)}
     ${Docs.passesStrip(t)}
+    ${MyDocs.homeWarning(t)}
     ${listsStrip(t)}
     ${canEditTrip(t.id) ? '<div class="group" style="margin-bottom:12px"><button class="row" data-act="import-note"><span class="lead">📝</span><div class="grow"><div class="title"><b>Add a note or booking</b></div><div class="meta">Paste from Apple Notes or an email, or add a photo or PDF</div></div><span class="chev"></span></button></div>' : ''}
     ${groups}
@@ -1831,7 +1834,9 @@ function viewSettings() {
   const signedIn = !!s.userId;
   const last = s.last ? new Date(s.last).toLocaleString(I18N.locale) : 'never';
   const dot = s.status === 'ok' || s.status === 'idle' ? 'ok' : s.status === 'busy' ? 'busy' : s.status === 'err' || s.status === 'signedout' ? 'err' : '';
+  const nDocs = signedIn ? MyDocs.all().length : 0;
   return `<h1 class="large" style="margin-top:8px">Settings</h1>
+  <div class="group" style="margin-top:12px"><a class="row" href="#/mydocs"><span class="lead">🛂</span><div class="grow"><div class="title"><b>My documents</b></div><div class="meta">${nDocs ? plural(nDocs, 'document') + ' · ' : ''}Passport, ID and insurance, kept once for every trip</div></div><span class="chev"></span></a></div>
   <h2 class="section">Sync & sharing</h2>
   <div class="group">
     ${c.url ? `<div class="row" style="cursor:default"><div class="grow"><div class="title"><span class="sync-dot ${dot}"></span>${signedIn ? esc(s.name || s.email || 'Guest') : 'Not signed in'}</div>

@@ -1,0 +1,183 @@
+/* My documents: passports, IDs, visas, licences and insurance kept ONCE per person and shown on every trip
+   whose travellers include the person they belong to, with their expiry or cover checked against that trip.
+   Each document is a personal row (kind 'template', no trip, data.type 'mydoc'): the database releases it only
+   to the person who added it, it follows them to their other devices, and it never reaches the trip, the
+   other members or Claude. A copy of the document itself (photo or PDF) can be linked from any trip's files. */
+'use strict';
+const MyDocs = (() => {
+  const KINDS = [['passport', '🛂', 'Passport'], ['id', '🪪', 'ID card'], ['visa', '📑', 'Visa or residence permit'], ['licence', '🚗', 'Driving licence'],
+    ['health', '🏥', 'Health insurance'], ['travel', '🛡', 'Travel insurance (yearly)'], ['other', '📎', 'Other document']];
+  const INSURANCE = ['health', 'travel'];
+  const kindOf = (k) => KINDS.find((x) => x[0] === k) || KINDS[KINDS.length - 1];
+  const day = (iso) => fmtDay(iso, { day: 'numeric', month: 'short', year: 'numeric' });
+  const low = (v) => String(v || '').trim().toLowerCase();
+
+  const all = () => [...store.docs.values()].filter((d) => d.kind === 'template' && !d.deleted && d.data?.type === 'mydoc' && isMineDoc(d))
+    .sort((a, b) => (low(a.data.person) || '~').localeCompare(low(b.data.person) || '~') || KINDS.findIndex((k) => k[0] === a.data.dtype) - KINDS.findIndex((k) => k[0] === b.data.dtype));
+  const personOf = (x) => (x.person || '').trim() || myName();
+  const people = (x) => personOf(x).split(/\s*[,&+]\s*|\s+and\s+/i).map((s) => s.trim()).filter(Boolean);
+  const title = (x) => x.name || kindOf(x.dtype)[2];
+
+  // The trip's name for one of the document's people, or null when that person is not travelling
+  function onTrip(t, name) {
+    const tr = t.data.travellers || [];
+    if (!tr.length) return low(name) === low(myName()) ? name : null;   // no traveller list yet: my own documents
+    const hit = travellerOf(t.id, name) || tr.find((p) => [p.name, p.full, ...(p.aka || [])].some((n) => n && low(n) === low(name)));
+    return hit ? hit.name : null;
+  }
+  const forTrip = (t, kinds) => all().filter((d) => (!kinds || kinds.includes(d.data.dtype)) && people(d.data).some((n) => onTrip(t, n)));
+
+  // { level: 'red' | 'orange' | 'ok' | '', text }
+  function check(t, x) {
+    const start = t.data.start || todayISO(), end = t.data.end || start;
+    if (INSURANCE.includes(x.dtype)) {
+      const until = x.expiry, from = x.from;
+      if (!until && !from) return { level: '', text: 'Add the cover dates to check them against this trip.' };
+      const who = people(x).map((n) => onTrip(t, n)).filter(Boolean).join(', ');
+      const span = Docs.coverSpan(t, { people: who });
+      const s = span.start || start, e = span.end || end;
+      const range = `${from ? day(from) : '…'} – ${until ? day(until) : '…'}`;
+      if (until && until < s) return { level: 'red', text: `Cover ended ${day(until)}, before ${span.who ? span.who + '’s travel' : 'the trip'}.` };
+      if ((from && from > s) || (until && until < e)) return { level: 'red', text: `Cover (${range}) does not span ${span.who ? span.who + '’s travel dates' : 'the whole trip'} (${fmtRange(s, e)}).` };
+      if (x.dtype === 'health' && x.abroad === 'no') return { level: 'orange', text: 'Covers the dates, but not care abroad. Consider travel insurance.' };
+      if (x.dtype === 'health' && x.abroad !== 'yes') return { level: 'orange', text: 'Covers the dates. Check with the insurer that it pays for care abroad.' };
+      return { level: 'ok', text: `✓ Covers ${span.who ? span.who + '’s travel dates' : 'the whole trip'}` };
+    }
+    if (!x.expiry) return { level: '', text: 'Add the expiry date to check it against this trip.' };
+    if (x.expiry < start) return { level: 'red', text: `Expired ${day(x.expiry)}, before the trip starts.` };
+    if (x.expiry <= end) return { level: 'red', text: `Expires ${day(x.expiry)}, during the trip.` };
+    const months = daysBetween(end, x.expiry) / 30.4;
+    if (x.dtype === 'passport' && months < 6) return { level: 'red', text: `Valid until ${day(x.expiry)}: only ${months < 1 ? 'days' : Math.floor(months) + ' month' + (Math.floor(months) === 1 ? '' : 's')} after the trip. Many countries refuse passports with less than 3–6 months left.` };
+    if (months < 12) return { level: 'orange', text: `Valid until ${day(x.expiry)}, ${months < 1 ? 'less than a month' : Math.floor(months) + ' month' + (Math.floor(months) === 1 ? '' : 's')} after the trip.` };
+    return { level: 'ok', text: `Valid until ${day(x.expiry)}` };
+  }
+  const COLOR = { red: 'var(--red)', orange: 'var(--orange)', ok: 'var(--green)', '': 'var(--muted, #8e8e93)' };
+  const fileChip = (id) => { const f = id && store.docs.get(id); return f && !f.deleted ? `<button class="chip small" data-act="open-file" data-file="${f.id}">${isPrivate(f) ? '🔒' : '📎'} ${esc(f.data.title || f.data.name)}</button>` : ''; };
+  const numberLine = (x) => x.number ? `<div class="conf"><code>${esc(x.number)}</code><button class="copy-btn" data-act="copy" data-text="${esc(x.number)}">Copy</button></div>` : '';
+
+  function card(d, t) {
+    const x = d.data, [, icon] = kindOf(x.dtype), c = t ? check(t, x) : null;
+    const who = t ? people(x).map((n) => onTrip(t, n) || n).join(', ') : personOf(x);
+    const dates = INSURANCE.includes(x.dtype) ? (x.from || x.expiry ? `Cover ${fmtRange(x.from, x.expiry)}` : '') : x.expiry ? `Expires ${day(x.expiry)}` : '';
+    return `<div class="row" data-act="mydoc-edit" data-item="${d.id}" role="button" tabindex="0"><span class="lead">${icon}</span><div class="grow">
+      <div class="title"><b>${esc(title(x))}</b> <span class="muted small">· ${esc(who)}</span></div>
+      ${numberLine(x)}
+      ${c ? `<div class="meta" style="color:${COLOR[c.level]}">${c.level === 'red' || c.level === 'orange' ? '⚠️ ' : ''}${esc(c.text)}</div>` : dates ? `<div class="meta">${esc(dates)}</div>` : ''}
+      ${x.phone ? `<div class="meta"><a href="tel:${esc(x.phone.replace(/[^\d+]/g, ''))}" onclick="event.stopPropagation()">📞 ${esc(x.phone)}</a></div>` : ''}
+      ${x.notes ? `<div class="meta" style="white-space:pre-line">${linkify(x.notes)}</div>` : ''}
+      <div class="meta">${fileChip(x.fileId)} 🔒 only you</div></div></div>`;
+  }
+
+  // The block at the top of a trip's Documents or Health & insurance section
+  function tripHTML(t, kinds, heading) {
+    if (!Sync.state.userId) return '';
+    const list = forTrip(t, kinds);
+    return `<h2 class="section">${esc(heading)}</h2>
+      <div class="group">${list.map((d) => card(d, t)).join('') || `<div class="row muted small" style="cursor:default">None of your saved documents belong to this trip’s travellers yet.</div>`}
+        <a class="row add" href="#/mydocs">${list.length ? 'Open My documents' : '＋ Add to My documents'}</a></div>
+      <p class="hint">From <a href="#/mydocs">My documents</a>: kept once, shown on every trip of the person they belong to, and private to you.</p>`;
+  }
+  // Problems worth seeing on the trip's home page
+  function homeWarning(t) {
+    if (!Sync.state.userId) return '';
+    const bad = forTrip(t).map((d) => ({ d, c: check(t, d.data) })).filter((r) => r.c.level === 'red' || r.c.level === 'orange');
+    if (!bad.length) return '';
+    const sec = (d) => INSURANCE.includes(d.data.dtype) ? 'health' : 'documents';
+    return `<div class="group" style="margin-bottom:12px">${bad.map(({ d, c }) => `<a class="row" href="#/trip/${t.id}/${sec(d)}"><span class="lead">${kindOf(d.data.dtype)[1]}</span><div class="grow">
+      <div class="title"><b>${esc(title(d.data))}</b> <span class="muted small">· ${esc(people(d.data).map((n) => onTrip(t, n) || n).join(', '))}</span></div>
+      <div class="meta" style="color:${COLOR[c.level]}">⚠️ ${esc(c.text)}</div></div><span class="chev"></span></a>`).join('')}</div>`;
+  }
+
+  // The page itself (#/mydocs)
+  function view() {
+    if (!Sync.state.userId) return `<div class="topbar"><a class="back" href="#/settings">Settings</a></div><h1 class="large">My documents</h1>
+      <p class="hint">Sign in under Settings to keep your passport, ID and insurance once and see them on every trip.</p>`;
+    const list = all(), byWho = {};
+    list.forEach((d) => { const k = personOf(d.data); (byWho[k] = byWho[k] || []).push(d); });
+    const found = importable().length;
+    return `<div class="topbar"><a class="back" href="#/settings">Settings</a></div>
+      <h1 class="large" style="margin-top:8px">My documents</h1>
+      <p class="hint">Passports, IDs, visas, licences and insurance, kept once. Each shows up on every trip its person travels on, checked against that trip’s dates. Only you can see them: not the other people on a trip, and not Claude.</p>
+      ${Object.entries(byWho).map(([who, l]) => `<div class="sub" style="margin:12px 4px 6px">${esc(who)}</div><div class="group">${l.map((d) => card(d)).join('')}</div>`).join('')
+        || '<div class="group"><div class="row muted small" style="cursor:default">Nothing saved yet.</div></div>'}
+      <div class="toolbar"><button class="btn primary" data-act="mydoc-add">＋ Add a document</button>${found ? `<button class="btn" data-act="mydoc-import">Bring in ${found} from my trips</button>` : ''}</div>
+      <p class="hint">You can keep a relative’s documents here too (type their name as on the trip). They stay private to you; a relative with their own login keeps their own list.</p>`;
+  }
+
+  // My files on any trip, to link a scan or photo of the document
+  const myFiles = () => [...store.docs.values()].filter((f) => f.kind === 'file' && !f.deleted && isMineDoc(f))
+    .sort((a, b) => (b.data.added || 0) - (a.data.added || 0));
+  function editor(d, pre = {}) {
+    const x = d ? d.data : { dtype: 'passport', name: '', person: myName(), number: '', from: '', expiry: '', phone: '', abroad: '', notes: '', fileId: '', ...pre };
+    const names = [...new Set([myName(), ...(getPrefs().travellers || []).map((p) => p.name)])].filter(Boolean);
+    const files = myFiles();
+    const trip = (f) => getTrip(f.data.tripId)?.data.name || '';
+    sheet({
+      title: d ? title(x) : 'Add a document',
+      body: `<div class="group">
+          ${fld('Type', sel('dtype', KINDS.map(([k, i, l]) => [k, `${i} ${l}`]), x.dtype))}
+          ${fld('Name', inp('name', x.name, 'placeholder="Optional, e.g. Egyptian passport, or the insurer"'))}
+          ${fld('Whose', inp('person', x.person || myName(), 'list="mydoc-people" placeholder="Name as on your trips"') + `<datalist id="mydoc-people">${names.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>`)}
+          ${fld('Number', inp('number', x.number, 'placeholder="Document, policy or member number" autocapitalize="characters"'))}
+          ${fld('Valid from', inp('from', x.from, 'type="date"'))}
+          ${fld('Expires / cover ends', inp('expiry', x.expiry, 'type="date"'))}
+          <div data-ins>${fld('Phone', inp('phone', x.phone, 'type="tel" placeholder="Insurer’s 24/7 or international number"'))}
+          ${fld('Care abroad', sel('abroad', [['', 'Not sure'], ['yes', 'Covered'], ['no', 'Not covered']], x.abroad || ''))}</div>
+          ${fld('Copy', sel('fileId', [['', files.length ? 'None' : 'No files yet: add one on a trip first'], ...files.map((f) => [f.id, `${f.data.title || f.data.name}${trip(f) ? ' · ' + trip(f) : ''}`])], x.fileId || ''))}
+          ${fld('Notes', `<textarea name="notes" rows="2">${esc(x.notes || '')}</textarea>`)}
+        </div>
+        <p class="hint">Private to you. For insurance, “Valid from” and “Expires” are the cover dates. Several people on one policy: separate the names with commas.</p>`,
+      onOpen(form) {
+        const sync = () => { $('[data-ins]', form).style.display = INSURANCE.includes(form.elements.dtype.value) ? '' : 'none'; };
+        form.elements.dtype.addEventListener('change', sync); sync();
+      },
+      async onSave(v) {
+        const data = { type: 'mydoc', dtype: v.dtype, name: v.name.trim(), person: v.person.trim() || myName(), number: v.number.trim(), from: v.from || '', expiry: v.expiry || '',
+          phone: INSURANCE.includes(v.dtype) ? v.phone.trim() : '', abroad: v.dtype === 'health' ? v.abroad : '', notes: v.notes.trim(), fileId: v.fileId || '' };
+        if (v.from && v.expiry && v.from > v.expiry) { toast('“Valid from” is after the end date'); return false; }
+        if (d) await saveDoc({ ...store.docs.get(d.id), data: { ...d.data, ...data } });
+        else await saveDoc({ id: uid(), kind: 'template', deleted: false, data });
+        render();
+      },
+      onDelete: d ? async () => { await saveDoc({ ...store.docs.get(d.id), deleted: true }); render(); toast('Removed from My documents'); } : null,
+      deleteLabel: 'Remove',
+    });
+  }
+
+  // Documents and insurance I already typed into my trips, not yet in My documents
+  function importable() {
+    const have = new Set(all().map((d) => `${d.data.dtype}|${low(personOf(d.data))}|${low(d.data.number) || d.data.expiry}`));
+    const out = [];
+    for (const it of store.docs.values()) {
+      if (it.kind !== 'item' || it.deleted || !isMineDoc(it) || !getTrip(it.data?.tripId)) continue;
+      const x = it.data, t = getTrip(x.tripId);
+      let c = null;
+      if (x.section === 'doccheck' && (x.expiry || x.number)) {
+        const k = /passport|جواز/i.test(x.text) ? 'passport' : /\bvisa\b|residence|permit/i.test(x.text) ? 'visa' : /licen[cs]e|driving/i.test(x.text) ? 'licence' : /\bid\b|identity|national/i.test(x.text) ? 'id' : 'other';
+        c = { dtype: k, name: k === 'other' ? x.text : '', person: whoName(t.id, x.traveller || myName()), number: x.number || '', from: '', expiry: x.expiry || '', fileId: x.fileId || '', notes: '' };
+      } else if (x.section === 'health' && (x.htype === 'health' || x.htype === 'travel') && (x.to || x.from || x.member || x.policy)) {
+        // a travel policy bought for one trip only is not worth carrying over
+        if (x.htype === 'travel' && !(x.from && x.to && daysBetween(x.from, x.to) >= 300)) continue;
+        c = { dtype: x.htype, name: x.insurer || '', person: x.htype === 'health' ? whoName(t.id, x.traveller || myName()) : (x.people || myName()), number: x.member || x.policy || '',
+          from: x.from || '', expiry: x.to || '', phone: x.phone || '', abroad: x.abroad || '', fileId: x.fileId || '', notes: x.notes || '' };
+      }
+      if (!c) continue;
+      const key = `${c.dtype}|${low(c.person)}|${low(c.number) || c.expiry}`;
+      if (have.has(key)) continue;
+      have.add(key); out.push(c);
+    }
+    return out;
+  }
+  async function importAll() {
+    const list = importable();
+    for (const c of list) await saveDoc({ id: uid(), kind: 'template', deleted: false, data: { type: 'mydoc', phone: '', abroad: '', ...c } });
+    render(); toast(`${list.length} added to My documents. Check them, then remove copies from trips if you like.`, 5000);
+  }
+
+  Object.assign(ACTIONS, {
+    'mydoc-add': () => editor(null),
+    'mydoc-edit': (el) => { const d = store.docs.get(el.dataset.item); if (d && !d.deleted) editor(d); },
+    'mydoc-import': () => importAll(),
+  });
+  return { all, forTrip, check, tripHTML, homeWarning, view, importable, KINDS };
+})();

@@ -328,7 +328,7 @@ const Docs = (() => {
     if (picking && (picking.trip !== t.id || picking.hash !== location.hash)) picking = null;
     if (picking) for (const id of picking.ids) if (!files.some((f) => f.id === id)) picking.ids.delete(id);
     const groups = TYPES.map(([k, i, l]) => [k, i, l, files.filter((f) => (f.data.docType || 'other') === k)]).filter((g) => g[3].length);
-    return `${checklistHTML(t)}
+    return `${MyDocs.tripHTML(t, ['passport', 'id', 'visa', 'licence', 'other'], 'My documents')}${checklistHTML(t)}
       <h2 class="section">Files</h2>
       ${picking?.trip === t.id
         ? `<div class="toolbar pick-bar"><span class="grow small">${picking.ids.size ? `${picking.ids.size} selected` : 'Tap the documents to delete'}</span>${expired.length ? `<button class="btn" data-act="file-pick-expired" data-id="${t.id}">Select expired</button>` : ''}<button class="btn danger" data-act="file-pick-delete" ${picking.ids.size ? '' : 'disabled'}>🗑 Delete${picking.ids.size ? ' ' + picking.ids.size : ''}</button><button class="btn" data-act="file-pick-cancel">Cancel</button></div>`
@@ -406,7 +406,7 @@ const Docs = (() => {
     const byWho = {};
     hc.forEach((c) => { const k = whoFull(t.id, c.data.traveller || myName()); (byWho[k] = byWho[k] || []).push(c); });
     const kinds = { vaccination: '💉', medicine: '💊', prescription: '📄', other: '•' };
-    return `<h2 class="section">Travel insurance</h2>
+    return `${MyDocs.tripHTML(t, ['health', 'travel'], 'My insurance')}<h2 class="section">Travel insurance</h2>
       <div class="group">${ins.map(insCard).join('')}<button class="row add" data-act="health-add" data-id="${t.id}" data-h="travel">＋ Add travel insurance policy</button></div>
       <h2 class="section">Health insurance</h2>
       <div class="group">${hi.map(hiCard).join('')}<button class="row add" data-act="health-add" data-id="${t.id}" data-h="health">＋ Add health insurance</button></div>
