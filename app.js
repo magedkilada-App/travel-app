@@ -769,19 +769,30 @@ function travellerOf(tripId, v) {
 const lowS = (v) => String(v || '').trim().toLowerCase();
 const memberKeys = (m) => { const n = lowS(m.name), e = lowS(m.email); return [n, n.split(/\s+/)[0], e, e.split('@')[0]].filter(Boolean); };
 // "Maged" is magedkilada@gmail.com; "Potchanee" is potchanee.t@…: an email that starts with the name counts too
-const memberIs = (m, v) => { const k = lowS(v); if (!k) return false; if (memberKeys(m).includes(k)) return true;
-  const local = lowS(m.email).split('@')[0]; return k.length >= 3 && !!local && (local.startsWith(k) || local.split(/[._-]/).includes(k)); };
-const memberByName = (tripId, k) => { const hits = tripMembers(tripId).filter((m) => memberIs(m, k)); return hits.length === 1 ? hits[0] : null; };
+// How well a login fits a name: 3 exact, 2 the email starts with it, 1 the same but a "+" alias address
+// (name+claude@…), 0 not at all. The closest fit wins; a tie links no one.
+const memberFit = (m, v) => { const k = lowS(v); if (!k) return 0; if (memberKeys(m).includes(k)) return 3;
+  const local = lowS(m.email).split('@')[0]; if (k.length < 3 || !local) return 0;
+  return local.startsWith(k) || local.split(/[._+-]/).includes(k) ? (local.includes('+') ? 1 : 2) : 0; };
+const memberIs = (m, v) => memberFit(m, v) > 0;
+function bestFit(ms, names) {
+  const scored = ms.map((m) => [m, Math.max(0, ...names.map((n) => memberFit(m, n)))]).filter(([, f]) => f > 0);
+  const top = Math.max(0, ...scored.map(([, f]) => f)), best = scored.filter(([, f]) => f === top);
+  return best.length === 1 ? best[0][0] : null;
+}
+const memberByName = (tripId, k) => bestFit(tripMembers(tripId), [k]);
 function travellerUser(tripId, x) {
   if (!x) return null;
   const ms = tripMembers(tripId);
   if (x.uid) return ms.some((m) => m.user_id === x.uid) ? x.uid : null;
   const claimed = new Set(tripTravellers(tripId).map((y) => y.uid).filter((u) => u && u !== '-'));
-  const hits = ms.filter((m) => !claimed.has(m.user_id) && [x.name, x.full, ...(x.aka || [])].some((n) => memberIs(m, n)));
-  if (hits.length !== 1) return null;
-  // and no other traveller on the trip fits that login as well
-  const rivals = tripTravellers(tripId).filter((y) => y !== x && !y.uid && [y.name, y.full, ...(y.aka || [])].some((n) => memberIs(hits[0], n)));
-  return rivals.length ? null : hits[0].user_id;
+  const names = (y) => [y.name, y.full, ...(y.aka || [])];
+  const m = bestFit(ms.filter((z) => !claimed.has(z.user_id)), names(x));
+  if (!m) return null;
+  // and no other traveller on the trip fits that login as well or better
+  const mine = Math.max(...names(x).map((n) => memberFit(m, n)));
+  const rivals = tripTravellers(tripId).filter((y) => y !== x && !y.uid && Math.max(0, ...names(y).map((n) => memberFit(m, n))) >= mine);
+  return rivals.length ? null : m.user_id;
 }
 const travellerForUser = (tripId, uid) => uid ? tripTravellers(tripId).find((x) => travellerUser(tripId, x) === uid) || null : null;
 const whoName = (tripId, v) => travellerOf(tripId, v)?.name || v;                       // short name for lists
