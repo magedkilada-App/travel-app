@@ -7,7 +7,7 @@ const server = { docs: new Map(), members: [], invites: new Map(), clock: 0, blo
 const now = () => new Date(Date.UTC(2030, 0, 1) + ++server.clock * 20000).toISOString();
 const isMember = (uid, t) => server.members.some((m) => m.trip_id === t && m.user_id === uid);
 const isOwner = (uid, t) => server.members.some((m) => m.trip_id === t && m.user_id === uid && m.role === 'owner');
-const canSee = (uid, r) => (r.trip_id == null && r.user_id === uid) || (isMember(uid, r.trip_id) && (r.visibility !== 'private' || r.user_id === uid || r.for_user === uid));
+const canSee = (uid, r) => (r.trip_id == null && (r.user_id === uid || (r.for_user === uid && r.visibility === 'private'))) || (isMember(uid, r.trip_id) && (r.visibility !== 'private' || r.user_id === uid || r.for_user === uid));
 
 function fakeClient(uid) {
   const table = (name) => {
@@ -229,6 +229,18 @@ const edit = async (dev, id, fn) => { const d = dev.get(id); fn(d.data); await d
   assert(!X.get('zp1'), 'a stranger does not');
   const gz = G.get('zp1'); gz.data.title = 'changed by Zara'; await G.save(gz); await G.sync();
   assert(server.docs.get('zp1').data.title === undefined, 'the member it is for cannot change it');
+
+  // My documents: a passport kept by one traveller for another reaches that traveller only, read-only
+  await A.save({ id: 'md1', kind: 'template', deleted: false, visibility: 'private', for_user: 'guest', data: { type: 'mydoc', dtype: 'passport', person: 'Zara', number: 'TH1', expiry: '2030-01-01' } });
+  await A.save({ id: 'md2', kind: 'template', deleted: false, visibility: 'private', data: { type: 'mydoc', dtype: 'passport', person: 'Me', number: 'EG1', expiry: '2030-01-01' } });
+  await A.sync(); await G.sync(); await X.sync();
+  assert(G.get('md1')?.data.number === 'TH1', 'the traveller a document is kept for gets it');
+  assert(!G.get('md2') && !X.get('md1') && !X.get('md2'), 'nobody else gets my documents');
+  const gm = G.get('md1'); gm.data.number = 'changed'; await G.save(gm); await G.sync();
+  assert(server.docs.get('md1').data.number === 'TH1', 'the traveller it is kept for cannot change it');
+  await G.save({ id: 'md3', kind: 'template', deleted: false, visibility: 'private', data: { type: 'mydoc', dtype: 'passport', person: 'Zara', number: 'TH2', expiry: '2031-01-01' } });
+  await G.sync(); await A.sync();
+  assert(server.docs.get('md3')?.data.number === 'TH2' && !A.get('md3'), 'each traveller adds their own, private to them');
 
   // A ticked to-do stays on everyone's list as done; removing it removes it for everyone
   const td = (d) => d.get('t2')?.data.todo;

@@ -12,9 +12,25 @@ const MyDocs = (() => {
   const day = (iso) => fmtDay(iso, { day: 'numeric', month: 'short', year: 'numeric' });
   const low = (v) => String(v || '').trim().toLowerCase();
 
-  const all = () => [...store.docs.values()].filter((d) => d.kind === 'template' && !d.deleted && d.data?.type === 'mydoc' && isMineDoc(d))
+  // Mine, plus those another traveller keeps for me (the database lets me read them, never change them)
+  const all = () => [...store.docs.values()].filter((d) => d.kind === 'template' && !d.deleted && d.data?.type === 'mydoc' && (isMineDoc(d) || forMe(d)))
     .sort((a, b) => (low(a.data.person) || '~').localeCompare(low(b.data.person) || '~') || KINDS.findIndex((k) => k[0] === a.data.dtype) - KINDS.findIndex((k) => k[0] === b.data.dtype));
   const personOf = (x) => (x.person || '').trim() || myName();
+  const trips = () => [...store.docs.values()].filter((d) => d.kind === 'trip' && !d.deleted);
+  // A member of any of my trips, by user id or by name (as a member or as a traveller on that trip)
+  function userName(uid) { for (const t of trips()) { const m = Sync.membersOf(t.id).find((x) => x.user_id === uid); if (m) return memberName(m); } return 'another traveller'; }
+  function userOf(name) {
+    const n = low(name); if (!n || n === low(myName())) return null;
+    const ids = new Set();
+    for (const t of trips()) for (const m of Sync.membersOf(t.id)) {
+      if (m.user_id === Sync.state.userId) continue;
+      const tr = travellerOf(t.id, memberName(m));
+      if ([memberName(m), tr?.name, tr?.full, ...(tr?.aka || [])].some((v) => v && low(v) === n) || (travellerOf(t.id, name) && travellerOf(t.id, name) === tr)) ids.add(m.user_id);
+    }
+    return ids.size === 1 ? [...ids][0] : null;
+  }
+  // The one other person this document is for, so they can read it on their own devices
+  const forUser = (d) => { const p = people(d.data); return p.length === 1 ? userOf(p[0]) : null; };
   const people = (x) => personOf(x).split(/\s*[,&+]\s*|\s+and\s+/i).map((s) => s.trim()).filter(Boolean);
   const title = (x) => x.name || kindOf(x.dtype)[2];
 
@@ -53,6 +69,7 @@ const MyDocs = (() => {
   }
   const COLOR = { red: 'var(--red)', orange: 'var(--orange)', ok: 'var(--green)', '': 'var(--muted, #8e8e93)' };
   const fileChip = (id) => { const f = id && store.docs.get(id); return f && !f.deleted ? `<button class="chip small" data-act="open-file" data-file="${f.id}">${isPrivate(f) ? '🔒' : '📎'} ${esc(f.data.title || f.data.name)}</button>` : ''; };
+  const lockNote = (d) => !isMineDoc(d) ? `🔒 kept by ${esc(userName(d.user_id))} for you` : d.for_user ? `🔒 you and ${esc(userName(d.for_user))}` : '🔒 only you';
   const numberLine = (x) => x.number ? `<div class="conf"><code>${esc(x.number)}</code><button class="copy-btn" data-act="copy" data-text="${esc(x.number)}">Copy</button></div>` : '';
 
   function card(d, t) {
@@ -65,7 +82,7 @@ const MyDocs = (() => {
       ${c ? `<div class="meta" style="color:${COLOR[c.level]}">${c.level === 'red' || c.level === 'orange' ? '⚠️ ' : ''}${esc(c.text)}</div>` : dates ? `<div class="meta">${esc(dates)}</div>` : ''}
       ${x.phone ? `<div class="meta"><a href="tel:${esc(x.phone.replace(/[^\d+]/g, ''))}" onclick="event.stopPropagation()">📞 ${esc(x.phone)}</a></div>` : ''}
       ${x.notes ? `<div class="meta" style="white-space:pre-line">${linkify(x.notes)}</div>` : ''}
-      <div class="meta">${fileChip(x.fileId)} 🔒 only you</div></div></div>`;
+      <div class="meta">${fileChip(x.fileId)} ${lockNote(d)}</div></div></div>`;
   }
 
   // The block at the top of a trip's Documents or Health & insurance section
@@ -75,7 +92,7 @@ const MyDocs = (() => {
     return `<h2 class="section">${esc(heading)}</h2>
       <div class="group">${list.map((d) => card(d, t)).join('') || `<div class="row muted small" style="cursor:default">None of your saved documents belong to this trip’s travellers yet.</div>`}
         <a class="row add" href="#/mydocs">${list.length ? 'Open My documents' : '＋ Add to My documents'}</a></div>
-      <p class="hint">From <a href="#/mydocs">My documents</a>: kept once, shown on every trip of the person they belong to, and private to you.</p>`;
+      <p class="hint">From <a href="#/mydocs">My documents</a>: kept once, shown on every trip of the person they belong to. Only the person who added a document and the person it belongs to can see it.</p>`;
   }
   // Problems worth seeing on the trip's home page
   function homeWarning(t) {
@@ -97,17 +114,21 @@ const MyDocs = (() => {
     const found = importable().length;
     return `<div class="topbar"><a class="back" href="#/settings">Settings</a></div>
       <h1 class="large" style="margin-top:8px">My documents</h1>
-      <p class="hint">Passports, IDs, visas, licences and insurance, kept once. Each shows up on every trip its person travels on, checked against that trip’s dates. Only you can see them: not the other people on a trip, and not Claude.</p>
+      <p class="hint">Passports, IDs, visas, licences and insurance, kept once. Each shows up on every trip its person travels on, checked against that trip’s dates. Only the person who added a document and the person it belongs to can see it: not the other people on a trip, and not Claude.</p>
       ${Object.entries(byWho).map(([who, l]) => `<div class="sub" style="margin:12px 4px 6px">${esc(who)}</div><div class="group">${l.map((d) => card(d)).join('')}</div>`).join('')
         || '<div class="group"><div class="row muted small" style="cursor:default">Nothing saved yet.</div></div>'}
       <div class="toolbar"><button class="btn primary" data-act="mydoc-add">＋ Add a document</button>${found ? `<button class="btn" data-act="mydoc-import">Bring in ${found} from my trips</button>` : ''}</div>
-      <p class="hint">You can keep a relative’s documents here too (type their name as on the trip). They stay private to you; a relative with their own login keeps their own list.</p>`;
+      <p class="hint">Everyone on your trips can keep their own documents here. You can also add a relative’s (type their name as on the trip): if they have their own login on one of your trips, they see it too, but only you can change it.</p>`;
   }
 
   // My files on any trip, to link a scan or photo of the document
   const myFiles = () => [...store.docs.values()].filter((f) => f.kind === 'file' && !f.deleted && isMineDoc(f))
     .sort((a, b) => (b.data.added || 0) - (a.data.added || 0));
+  function readOnly(d) {
+    sheet({ title: title(d.data), body: `<div class="group">${card(d)}</div><p class="hint">${esc(userName(d.user_id).replace(/^./, (c) => c.toUpperCase()))} keeps this document for you. Ask them to change it, or add your own copy with ＋ Add a document.</p>` });
+  }
   function editor(d, pre = {}) {
+    if (d && !isMineDoc(d)) return readOnly(d);
     const x = d ? d.data : { dtype: 'passport', name: '', person: myName(), number: '', from: '', expiry: '', phone: '', abroad: '', notes: '', fileId: '', ...pre };
     const names = [...new Set([myName(), ...(getPrefs().travellers || []).map((p) => p.name)])].filter(Boolean);
     const files = myFiles();
@@ -135,8 +156,12 @@ const MyDocs = (() => {
         const data = { type: 'mydoc', dtype: v.dtype, name: v.name.trim(), person: v.person.trim() || myName(), number: v.number.trim(), from: v.from || '', expiry: v.expiry || '',
           phone: INSURANCE.includes(v.dtype) ? v.phone.trim() : '', abroad: v.dtype === 'health' ? v.abroad : '', notes: v.notes.trim(), fileId: v.fileId || '' };
         if (v.from && v.expiry && v.from > v.expiry) { toast('“Valid from” is after the end date'); return false; }
-        if (d) await saveDoc({ ...store.docs.get(d.id), data: { ...d.data, ...data } });
-        else await saveDoc({ id: uid(), kind: 'template', deleted: false, data });
+        const doc = d ? { ...store.docs.get(d.id), data: { ...d.data, ...data } } : { id: uid(), kind: 'template', deleted: false, data };
+        doc.visibility = 'private'; doc.for_user = forUser(doc);
+        await saveDoc(doc);
+        // a linked scan of someone else's document: file it under their name so they can open it too
+        const f = data.fileId && store.docs.get(data.fileId);
+        if (doc.for_user && f && !f.deleted && isMineDoc(f) && isPrivate(f) && !f.data.traveller) await saveDoc({ ...f, data: { ...f.data, traveller: people(data)[0] } });
         render();
       },
       onDelete: d ? async () => { await saveDoc({ ...store.docs.get(d.id), deleted: true }); render(); toast('Removed from My documents'); } : null,
@@ -146,7 +171,7 @@ const MyDocs = (() => {
 
   // Documents and insurance I already typed into my trips, not yet in My documents
   function importable() {
-    const have = new Set(all().map((d) => `${d.data.dtype}|${low(personOf(d.data))}|${low(d.data.number) || d.data.expiry}`));
+    const have = new Set(all().filter(isMineDoc).map((d) => `${d.data.dtype}|${low(personOf(d.data))}|${low(d.data.number) || d.data.expiry}`));
     const out = [];
     for (const it of store.docs.values()) {
       if (it.kind !== 'item' || it.deleted || !isMineDoc(it) || !getTrip(it.data?.tripId)) continue;
@@ -170,7 +195,7 @@ const MyDocs = (() => {
   }
   async function importAll() {
     const list = importable();
-    for (const c of list) await saveDoc({ id: uid(), kind: 'template', deleted: false, data: { type: 'mydoc', phone: '', abroad: '', ...c } });
+    for (const c of list) { const doc = { id: uid(), kind: 'template', deleted: false, visibility: 'private', data: { type: 'mydoc', phone: '', abroad: '', ...c } }; doc.for_user = forUser(doc); await saveDoc(doc); }
     render(); toast(`${list.length} added to My documents. Check them, then remove copies from trips if you like.`, 5000);
   }
 
@@ -179,5 +204,13 @@ const MyDocs = (() => {
     'mydoc-edit': (el) => { const d = store.docs.get(el.dataset.item); if (d && !d.deleted) editor(d); },
     'mydoc-import': () => importAll(),
   });
-  return { all, forTrip, check, tripHTML, homeWarning, view, importable, KINDS };
+  // Keep my documents pointed at the right person (they may join a trip after the document was added)
+  async function relink() {
+    for (const d of all()) {
+      if (!isMineDoc(d)) continue;
+      const want = forUser(d);
+      if ((d.for_user || null) !== want || d.visibility !== 'private') await saveDoc({ ...d, visibility: 'private', for_user: want }, true);
+    }
+  }
+  return { all, forTrip, check, tripHTML, homeWarning, view, importable, relink, KINDS };
 })();

@@ -2312,6 +2312,7 @@ window.addEventListener('hashchange', (e) => Trail.moved(e));
 window.addEventListener('docs-changed', async () => {
   await loadAll();
   await linkForPeople().catch((e) => console.warn('link', e));
+  await MyDocs.relink().catch((e) => console.warn('mydocs link', e));
   const busy = $('.sheet-bg') || $('.viewer') || document.activeElement?.closest?.('[data-form]') || document.activeElement?.closest?.('.conv');
   if (!busy) render();
 });

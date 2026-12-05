@@ -1356,5 +1356,11 @@ Object.assign(window.TH, {
 });
 Object.assign(window.TH, {
   "This trip is {0} days long: {1} to {2}. Check the years. Save anyway?": "ทริปนี้ยาว {0} วัน: {1} ถึง {2} โปรดตรวจสอบปี บันทึกต่อไหม?",
-  "These dates are in the past ({0}). Check the year. Save anyway?": "วันที่เหล่านี้ผ่านไปแล้ว ({0}) โปรดตรวจสอบปี บันทึกต่อไหม?"
+  "These dates are in the past ({0}). Check the year. Save anyway?": "วันที่เหล่านี้ผ่านไปแล้ว ({0}) โปรดตรวจสอบปี บันทึกต่อไหม?",
+  "🔒 kept by {0} for you": "🔒 {0} เก็บไว้ให้คุณ",
+  "🔒 you and {0}": "🔒 คุณและ {0}",
+  ": kept once, shown on every trip of the person they belong to. Only the person who added a document and the person it belongs to can see it.": ": บันทึกครั้งเดียว แสดงในทุกทริปของเจ้าของเอกสาร เห็นได้เฉพาะคนที่เพิ่มและเจ้าของเอกสาร",
+  "Passports, IDs, visas, licences and insurance, kept once. Each shows up on every trip its person travels on, checked against that trip’s dates. Only the person who added a document and the person it belongs to can see it: not the other people on a trip, and not Claude.": "หนังสือเดินทาง บัตรประชาชน วีซ่า ใบขับขี่ และประกัน บันทึกครั้งเดียว แต่ละรายการจะแสดงในทุกทริปที่เจ้าของเดินทาง และตรวจสอบกับวันที่ของทริปนั้น เห็นได้เฉพาะคนที่เพิ่มและเจ้าของเอกสาร: คนอื่นในทริปและ Claude มองไม่เห็น",
+  "Everyone on your trips can keep their own documents here. You can also add a relative’s (type their name as on the trip): if they have their own login on one of your trips, they see it too, but only you can change it.": "ทุกคนในทริปของคุณเก็บเอกสารของตัวเองไว้ที่นี่ได้ คุณยังเพิ่มเอกสารของญาติได้ (พิมพ์ชื่อให้ตรงกับในทริป): ถ้าญาติมีบัญชีของตัวเองในทริปใดทริปหนึ่งของคุณ เขาจะเห็นด้วย แต่มีเพียงคุณที่แก้ไขได้",
+  "{0} keeps this document for you. Ask them to change it, or add your own copy with ＋ Add a document.": "{0} เก็บเอกสารนี้ไว้ให้คุณ ขอให้เขาแก้ไข หรือเพิ่มสำเนาของคุณเองด้วย ＋ เพิ่มเอกสาร",
 });
