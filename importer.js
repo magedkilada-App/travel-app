@@ -63,8 +63,9 @@ const Parse = (() => {
     return out.sort((a, b) => a.index - b.index).filter((d) => { const k = d.iso + '@' + Math.floor(d.index / 3); if (seen.has(k)) return false; seen.add(k); return true; });
   }
 
+  // A number followed by a unit ("9.26 km", "12.50 €", "1.30 hours") is a distance, price or length, not a clock time.
   function time(text) {
-    let m = /(?<![\d/.])([01]?\d|2[0-3])[:.h]([0-5]\d)(?![./]\d)\s*(am|pm)?\b/i.exec(text);
+    let m = /(?<![\d/.])([01]?\d|2[0-3])[:.h]([0-5]\d)(?![./]\d)(?!\s*(?:(?:kms?|km\/h|mi|miles?|m|metres?|meters?|ft|feet|kg|g|lbs?|hours?|hrs?|mins?|eur|euros?)\b|[%°€$£]))\s*(am|pm)?\b/i.exec(text);
     let h, min, ap;
     if (m) { h = +m[1]; min = +m[2]; ap = (m[3] || '').toLowerCase(); }
     else {
@@ -258,7 +259,7 @@ const Extract = (() => {
   const AIRLINES = { MS: 'EgyptAir', TK: 'Turkish Airlines', TG: 'Thai Airways', EK: 'Emirates', QR: 'Qatar Airways', EY: 'Etihad', CX: 'Cathay Pacific', SQ: 'Singapore Airlines', LH: 'Lufthansa', BA: 'British Airways', AF: 'Air France', KL: 'KLM', SV: 'Saudia', RJ: 'Royal Jordanian', FZ: 'flydubai', G9: 'Air Arabia', NE: 'Nesma', SM: 'Air Cairo', UO: 'HK Express', HX: 'Hong Kong Airlines', FD: 'Thai AirAsia', AK: 'AirAsia', EI: 'Aer Lingus', AZ: 'ITA Airways', OS: 'Austrian', LX: 'Swiss', PC: 'Pegasus', A3: 'Aegean', W6: 'Wizz Air', FR: 'Ryanair', U2: 'easyJet' };
   const CITY = { CAI: 'Cairo', HRG: 'Hurghada', SSH: 'Sharm El Sheikh', LXR: 'Luxor', ASW: 'Aswan', HBE: 'Alexandria', IST: 'Istanbul', SAW: 'Istanbul Sabiha', HKG: 'Hong Kong', BKK: 'Bangkok', DMK: 'Bangkok Don Mueang', HKT: 'Phuket', DXB: 'Dubai', AUH: 'Abu Dhabi', DOH: 'Doha', RUH: 'Riyadh', JED: 'Jeddah', AMM: 'Amman', BEY: 'Beirut', LHR: 'London Heathrow', LGW: 'London Gatwick', CDG: 'Paris', FCO: 'Rome', MXP: 'Milan', FRA: 'Frankfurt', MUC: 'Munich', AMS: 'Amsterdam', ZRH: 'Zurich', VIE: 'Vienna', ATH: 'Athens', MAD: 'Madrid', BCN: 'Barcelona', JFK: 'New York JFK', SIN: 'Singapore', KUL: 'Kuala Lumpur', NRT: 'Tokyo Narita', HND: 'Tokyo Haneda', ICN: 'Seoul', PEK: 'Beijing', PVG: 'Shanghai', TPE: 'Taipei', MNL: 'Manila', DEL: 'Delhi', BOM: 'Mumbai', SYD: 'Sydney', MFM: 'Macau', CNX: 'Chiang Mai' };
   const TICKET_PREFIX = { '077': 'EgyptAir', '235': 'Turkish Airlines', '217': 'Thai Airways', '176': 'Emirates', '157': 'Qatar Airways', '607': 'Etihad', '160': 'Cathay Pacific', '618': 'Singapore Airlines', '220': 'Lufthansa', '125': 'British Airways', '057': 'Air France', '074': 'KLM', '065': 'Saudia', '512': 'Royal Jordanian' };
-  const times = (t) => { const out = []; const re = /(?<![\d/.])([01]?\d|2[0-3])[:.h]([0-5]\d)(?![./]\d)\s*(am|pm)?/gi; let m; while ((m = re.exec(t))) { let h = +m[1]; const ap = (m[3] || '').toLowerCase(); if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; out.push(`${String(h).padStart(2, '0')}:${m[2]}`); } return out; };
+  const times = (t) => { const out = []; const re = /(?<![\d/.])([01]?\d|2[0-3])[:.h]([0-5]\d)(?![./]\d)(?!\s*(?:(?:kms?|km\/h|mi|miles?|m|metres?|meters?|ft|feet|kg|g|lbs?|hours?|hrs?|mins?|eur|euros?)\b|[%°€$£]))\s*(am|pm)?/gi; let m; while ((m = re.exec(t))) { let h = +m[1]; const ap = (m[3] || '').toLowerCase(); if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0; out.push(`${String(h).padStart(2, '0')}:${m[2]}`); } return out; };
   const conf = (t) => {   // "Reservation confirmed … Confirmation #2110045678": the first one that really is a reference
     const re = new RegExp(CONF_RE.source, 'gi'); let m;
     while ((m = re.exec(t))) { if (/\d/.test(m[1]) || /^[A-Z]{6}$/.test(m[1])) return m[1].toUpperCase(); re.lastIndex = m.index + 4; }
