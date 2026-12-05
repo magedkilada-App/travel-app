@@ -18,13 +18,17 @@ const MyDocs = (() => {
   const personOf = (x) => (x.person || '').trim() || myName();
   // The names I go by: my login name (and its first word) and my name as a member of each of my trips
   function myNames() {
-    const out = new Set([low(myName()), low(myName()).split(/\s+/)[0]]);
-    for (const t of [...store.docs.values()]) if (t.kind === 'trip' && !t.deleted) { const m = Sync.membersOf(t.id).find((x) => x.user_id === Sync.state.userId); if (m) out.add(low(memberName(m))); }
+    const out = new Set([low(myName()), low(myName()).split(/\s+/)[0], low(Sync.state.email), low(Sync.state.email).split('@')[0]]);
+    for (const t of trips()) {
+      const m = Sync.membersOf(t.id).find((x) => x.user_id === Sync.state.userId); if (m) out.add(low(memberName(m)));
+      const tr = travellerForUser(t.id, Sync.state.userId); if (tr) [tr.name, tr.full].forEach((n) => n && out.add(low(n)));
+    }
     out.delete(''); return out;
   }
   const isMe = (name) => myNames().has(low(name));
   // Which of a trip's travellers is me
   function meOn(t) {
+    const linked = travellerForUser(t.id, Sync.state.userId); if (linked) return linked;
     const tr = t.data.travellers || [], mine = myNames();
     const hit = tr.find((p) => [p.name, p.full, ...(p.aka || [])].some((n) => n && mine.has(low(n))));
     if (hit) return hit;
@@ -40,8 +44,8 @@ const MyDocs = (() => {
     const ids = new Set();
     for (const t of trips()) for (const m of Sync.membersOf(t.id)) {
       if (m.user_id === Sync.state.userId) continue;
-      const tr = travellerOf(t.id, memberName(m));
-      if ([memberName(m), tr?.name, tr?.full, ...(tr?.aka || [])].some((v) => v && low(v) === n) || (travellerOf(t.id, name) && travellerOf(t.id, name) === tr)) ids.add(m.user_id);
+      const tr = travellerForUser(t.id, m.user_id) || travellerOf(t.id, memberName(m));
+      if ([...memberKeys(m), tr?.name, tr?.full, ...(tr?.aka || [])].some((v) => v && low(v) === n) || (travellerOf(t.id, name) && travellerOf(t.id, name) === tr)) ids.add(m.user_id);
     }
     return ids.size === 1 ? [...ids][0] : null;
   }

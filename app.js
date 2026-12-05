@@ -160,7 +160,7 @@ function forUserOf(d) {
   if (!others.length) return null;
   const same = (a, b) => { const x = String(a || '').trim().toLowerCase(), y = String(b || '').trim().toLowerCase(); if (!x || !y) return false;
     if (x === y) return true; const tx = travellerOf(d.data.tripId, x), ty = travellerOf(d.data.tripId, y); return !!tx && tx === ty; };
-  const names = (m) => { const t = travellerOf(d.data.tripId, memberName(m)); return [memberName(m), t?.name, t?.full].filter(Boolean); };
+  const names = (m) => { const t = travellerForUser(d.data.tripId, m.user_id) || travellerOf(d.data.tripId, memberName(m)); return [memberName(m), t?.name, t?.full].filter(Boolean); };
   if (d.data.traveller) return others.find((m) => names(m).some((n) => same(n, d.data.traveller)))?.user_id || null;
   const title = ` ${[d.data.title || d.data.name || d.data.insurer, d.data.people].filter(Boolean).join(' · ').toLowerCase()} `;   // travel insurance names its People
   const hit = others.filter((m) => names(m).some((n) => new RegExp(`[^\\p{L}\\p{M}]${n.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:'s|’s)?[^\\p{L}\\p{M}]`, 'u').test(title)));
@@ -757,8 +757,29 @@ const shareSwitch = (on, label, hint) => `<div class="group" style="margin-top:1
 const tripTravellers = (tripId) => getTrip(tripId)?.data.travellers || [];
 function travellerOf(tripId, v) {
   const k = String(v || '').trim().toLowerCase(); if (!k) return null;
-  return tripTravellers(tripId).find((x) => x.name.toLowerCase() === k || (x.full || '').toLowerCase() === k || `${x.name} (${x.full})`.toLowerCase() === k) || null;
+  return tripTravellers(tripId).find((x) => x.name.toLowerCase() === k || (x.full || '').toLowerCase() === k || `${x.name} (${x.full})`.toLowerCase() === k)
+    || travellerForUser(tripId, memberByName(tripId, k)?.user_id);   // a login's name or email stands for its traveller
 }
+// Each traveller is one login (email). Set under Travellers ("Login"), or found by name: the traveller's name
+// matches the member's name, its first word, or their email (before the @).
+const lowS = (v) => String(v || '').trim().toLowerCase();
+const memberKeys = (m) => { const n = lowS(m.name), e = lowS(m.email); return [n, n.split(/\s+/)[0], e, e.split('@')[0]].filter(Boolean); };
+// "Maged" is magedkilada@gmail.com; "Potchanee" is potchanee.t@…: an email that starts with the name counts too
+const memberIs = (m, v) => { const k = lowS(v); if (!k) return false; if (memberKeys(m).includes(k)) return true;
+  const local = lowS(m.email).split('@')[0]; return k.length >= 3 && !!local && (local.startsWith(k) || local.split(/[._-]/).includes(k)); };
+const memberByName = (tripId, k) => { const hits = tripMembers(tripId).filter((m) => memberIs(m, k)); return hits.length === 1 ? hits[0] : null; };
+function travellerUser(tripId, x) {
+  if (!x) return null;
+  const ms = tripMembers(tripId);
+  if (x.uid) return ms.some((m) => m.user_id === x.uid) ? x.uid : null;
+  const claimed = new Set(tripTravellers(tripId).map((y) => y.uid).filter((u) => u && u !== '-'));
+  const hits = ms.filter((m) => !claimed.has(m.user_id) && [x.name, x.full, ...(x.aka || [])].some((n) => memberIs(m, n)));
+  if (hits.length !== 1) return null;
+  // and no other traveller on the trip fits that login as well
+  const rivals = tripTravellers(tripId).filter((y) => y !== x && !y.uid && [y.name, y.full, ...(y.aka || [])].some((n) => memberIs(hits[0], n)));
+  return rivals.length ? null : hits[0].user_id;
+}
+const travellerForUser = (tripId, uid) => uid ? tripTravellers(tripId).find((x) => travellerUser(tripId, x) === uid) || null : null;
 const whoName = (tripId, v) => travellerOf(tripId, v)?.name || v;                       // short name for lists
 const whoFull = (tripId, v) => { const x = travellerOf(tripId, v); return x ? (x.full ? `${x.name} (${x.full})` : x.name) : v; };
 // My travellers: one personal list of the people I travel with, to pick from on every trip. It is kept in
@@ -775,7 +796,9 @@ const Travellers = (() => {
     const list = structuredClone(getPrefs().travellers || []);
     const add = (x) => { const y = find(list, x); if (!y) list.push({ id: x.id || uid(), name: x.name, full: x.full || '' }); else if (!y.full && x.full && low(x.full) !== low(y.name)) y.full = x.full; };
     for (const d of store.docs.values()) if (d.kind === 'trip' && !d.deleted) (d.data.travellers || []).forEach(add);
-    if (myName() !== 'Me') add({ id: 'me', name: myName() });
+    // me, unless a traveller on one of my trips already is my login ("Maged" = magedkilada@…)
+    const trips = [...store.docs.values()].filter((d) => d.kind === 'trip' && !d.deleted);
+    if (myName() !== 'Me' && !trips.some((t) => travellerForUser(t.id, Sync.state.userId))) add({ id: 'me', name: myName() });
     return list;
   }
   const all = () => everyone().filter((x) => !x.hidden).sort(byName);
@@ -825,8 +848,22 @@ const Travellers = (() => {
     const t = getTrip(tripId); if (!t) return;
     const before = t.data.travellers; let pick;
     if (!canEditTrip(tripId)) return sheet({ title: 'Travellers', body: `<div class="group">${before.map((x) => `<div class="row">${`<div class="grow">${label(x)}</div>`}</div>`).join('')}</div>` });
-    sheet({ title: 'Travellers', body: pickerHTML(), onOpen(form) { pick = wire(form, before); },
-      async onSave() { const after = pick.value(); await remember(after); await updateTrip(tripId, (d) => apply(d, before, after)); render(); } });
+    const ms = tripMembers(tripId);
+    const logins = ms.length && before.length ? `<div class="sub" style="margin:14px 4px 6px">Login</div><div class="group">${before.map((x) => fld(esc(x.name),
+        sel('uid-' + x.id, [['', 'Not on the app'], ...ms.map((m) => [m.user_id, `${memberName(m)}${m.email ? ' · ' + m.email : ''}${m.user_id === Sync.state.userId ? ' (me)' : ''}`])], travellerUser(tripId, x) || ''))).join('')}</div>
+      <p class="hint">Each traveller’s login (their email on the app). Their documents and private files follow them by it. Found by name when you leave it.</p>` : '';
+    sheet({ title: 'Travellers', body: pickerHTML() + logins, onOpen(form) { pick = wire(form, before); },
+      async onSave(v) {
+        const after = pick.value(); await remember(after);
+        const shown = Object.fromEntries(before.map((x) => [x.id, travellerUser(tripId, x) || '']));
+        await updateTrip(tripId, (d) => {
+          apply(d, before, after);
+          for (const x of d.travellers) { const k = 'uid-' + x.id; if (!(k in v)) continue;
+            if (v[k] === shown[x.id]) continue;   // unchanged: a link found by name stays found by name
+            if (v[k]) { d.travellers.forEach((y) => { if (y !== x && y.uid === v[k]) delete y.uid; }); x.uid = v[k]; } else x.uid = '-'; }   // '-': not on the app
+        });
+        render();
+      } });
   }
   // Settings: the list itself
   function manage() {
