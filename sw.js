@@ -1,6 +1,6 @@
 // Bump VERSION on every change to an app file so devices pick up the update
 // (they show a "new version ready" banner with a Reload button).
-const VERSION = 'trips-v61';
+const VERSION = 'trips-v62';
 const SHELL = [
   './', 'index.html', 'app.css', 'app.js', 'sec-money.js', 'sec-docs.js', 'sec-places.js', 'sec-extra.js', 'sec-pics.js', 'clean.js', 'main.js', 'db.js', 'merge.js', 'sync.js', 'importer.js', 'i18n.js', 'i18n-th.js', 'thai-en.js',
   'vendor/supabase.js', 'vendor/leaflet.js', 'vendor/leaflet.css', 'manifest.webmanifest',

@@ -1313,3 +1313,7 @@ Object.assign(window.TH, {
   "Your address is kept: the picture only differs in the number. It reads:": "เก็บที่อยู่เดิมของคุณไว้ เพราะในรูปต่างกันเพียงเลขที่ ในรูปอ่านได้ว่า:",
   "Use the picture’s address": "ใช้ที่อยู่จากรูป"
 });
+Object.assign(window.TH, {
+  "This trip is {0} days long: {1} to {2}. Check the years. Save anyway?": "ทริปนี้ยาว {0} วัน: {1} ถึง {2} โปรดตรวจสอบปี บันทึกต่อไหม?",
+  "These dates are in the past ({0}). Check the year. Save anyway?": "วันที่เหล่านี้ผ่านไปแล้ว ({0}) โปรดตรวจสอบปี บันทึกต่อไหม?"
+});

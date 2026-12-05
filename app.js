@@ -890,6 +890,9 @@ function tripForm(t) {
     async onSave(v) {
       if (!v.name.trim()) { toast('Give the trip a name'); return false; }
       if (v.end && v.start && v.end < v.start) { toast('“To” is before “From”'); return false; }
+      // A wrong year typed in a date makes a trip of hundreds of days: ask before saving it
+      if (v.start && v.end && daysBetween(v.start, v.end) > 60 && !confirm(`This trip is ${daysBetween(v.start, v.end) + 1} days long: ${fmtDay(v.start, { day: 'numeric', month: 'short', year: 'numeric' })} to ${fmtDay(v.end, { day: 'numeric', month: 'short', year: 'numeric' })}. Check the years. Save anyway?`)) return false;
+      if (!t && v.start && (v.end || v.start) < todayISO() && !confirm(`These dates are in the past (${fmtDay(v.end || v.start, { month: 'short', year: 'numeric' })}). Check the year. Save anyway?`)) return false;
       const f = { name: v.name.trim(), destination: v.destination.trim(), start: v.start, end: v.end || v.start, emoji: v.emoji }, who = pick.value();
       await Travellers.remember(who);
       if (t) await updateTrip(t.id, (x) => {
