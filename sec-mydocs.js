@@ -16,6 +16,22 @@ const MyDocs = (() => {
   const all = () => [...store.docs.values()].filter((d) => d.kind === 'template' && !d.deleted && d.data?.type === 'mydoc' && (isMineDoc(d) || forMe(d)))
     .sort((a, b) => (low(a.data.person) || '~').localeCompare(low(b.data.person) || '~') || KINDS.findIndex((k) => k[0] === a.data.dtype) - KINDS.findIndex((k) => k[0] === b.data.dtype));
   const personOf = (x) => (x.person || '').trim() || myName();
+  // The names I go by: my login name (and its first word) and my name as a member of each of my trips
+  function myNames() {
+    const out = new Set([low(myName()), low(myName()).split(/\s+/)[0]]);
+    for (const t of [...store.docs.values()]) if (t.kind === 'trip' && !t.deleted) { const m = Sync.membersOf(t.id).find((x) => x.user_id === Sync.state.userId); if (m) out.add(low(memberName(m))); }
+    out.delete(''); return out;
+  }
+  const isMe = (name) => myNames().has(low(name));
+  // Which of a trip's travellers is me
+  function meOn(t) {
+    const tr = t.data.travellers || [], mine = myNames();
+    const hit = tr.find((p) => [p.name, p.full, ...(p.aka || [])].some((n) => n && mine.has(low(n))));
+    if (hit) return hit;
+    // one traveller who is none of the trip's other members: on my own trip, that is me
+    const others = new Set(Sync.membersOf(t.id).filter((m) => m.user_id !== Sync.state.userId).map((m) => low(memberName(m))));
+    return tr.length === 1 && ![tr[0].name, tr[0].full].some((n) => n && others.has(low(n))) ? tr[0] : null;
+  }
   const trips = () => [...store.docs.values()].filter((d) => d.kind === 'trip' && !d.deleted);
   // A member of any of my trips, by user id or by name (as a member or as a traveller on that trip)
   function userName(uid) { for (const t of trips()) { const m = Sync.membersOf(t.id).find((x) => x.user_id === uid); if (m) return memberName(m); } return 'another traveller'; }
@@ -37,8 +53,8 @@ const MyDocs = (() => {
   // The trip's name for one of the document's people, or null when that person is not travelling
   function onTrip(t, name) {
     const tr = t.data.travellers || [];
-    if (!tr.length) return low(name) === low(myName()) ? name : null;   // no traveller list yet: my own documents
-    const hit = travellerOf(t.id, name) || tr.find((p) => [p.name, p.full, ...(p.aka || [])].some((n) => n && low(n) === low(name)));
+    if (!tr.length) return isMe(name) ? name : null;   // no traveller list yet: my own documents
+    const hit = travellerOf(t.id, name) || tr.find((p) => [p.name, p.full, ...(p.aka || [])].some((n) => n && low(n) === low(name))) || (isMe(name) ? meOn(t) : null);
     return hit ? hit.name : null;
   }
   const forTrip = (t, kinds) => all().filter((d) => (!kinds || kinds.includes(d.data.dtype)) && people(d.data).some((n) => onTrip(t, n)));
@@ -74,7 +90,7 @@ const MyDocs = (() => {
 
   function card(d, t) {
     const x = d.data, [, icon] = kindOf(x.dtype), c = t ? check(t, x) : null;
-    const who = t ? people(x).map((n) => onTrip(t, n) || n).join(', ') : personOf(x);
+    const who = t ? people(x).map((n) => onTrip(t, n) || n).join(', ') : people(x).map((n) => isMe(n) ? 'You' : n).join(', ');
     const dates = INSURANCE.includes(x.dtype) ? (x.from || x.expiry ? `Cover ${fmtRange(x.from, x.expiry)}` : '') : x.expiry ? `Expires ${day(x.expiry)}` : '';
     return `<div class="row" data-act="mydoc-edit" data-item="${d.id}" role="button" tabindex="0"><span class="lead">${icon}</span><div class="grow">
       <div class="title"><b>${esc(title(x))}</b> <span class="muted small">· ${esc(who)}</span></div>
@@ -90,7 +106,7 @@ const MyDocs = (() => {
     if (!Sync.state.userId) return '';
     const list = forTrip(t, kinds), more = offer(t).filter((c) => kinds.includes(c.dtype));
     return `<h2 class="section">${esc(heading)}</h2>
-      <div class="group">${list.map((d) => card(d, t)).join('')}${more.length ? `<button class="row add" data-act="mydoc-import" data-trip="${t.id}">＋ Bring in ${esc(whoList(more))}’s from your other trips</button>` : ''}${'' || `<div class="row muted small" style="cursor:default">None of your saved documents belong to this trip’s travellers yet.</div>`}
+      <div class="group">${list.map((d) => card(d, t)).join('')}${more.length ? `<button class="row add" data-act="mydoc-import" data-trip="${t.id}">＋ Bring in ${esc(whoList(more))}’s from your other trips</button>` : ''}${list.length || more.length ? '' : `<div class="row muted small" style="cursor:default">None of your saved documents belong to this trip’s travellers yet.</div>`}
         <a class="row add" href="#/mydocs">${list.length ? 'Open My documents' : '＋ Add to My documents'}</a></div>
       <p class="hint">From <a href="#/mydocs">My documents</a>: kept once, shown on every trip of the person they belong to. Only the person who added a document and the person it belongs to can see it.</p>`;
   }
@@ -110,7 +126,7 @@ const MyDocs = (() => {
     if (!Sync.state.userId) return `<div class="topbar"><a class="back" href="#/settings">Settings</a></div><h1 class="large">My documents</h1>
       <p class="hint">Sign in under Settings to keep your passport, ID and insurance once and see them on every trip.</p>`;
     const list = all(), byWho = {};
-    list.forEach((d) => { const k = personOf(d.data); (byWho[k] = byWho[k] || []).push(d); });
+    list.forEach((d) => { const k = people(d.data).map((n) => isMe(n) ? 'You' : n).join(', '); (byWho[k] = byWho[k] || []).push(d); });
     const others = offer();
     return `<div class="topbar"><a class="back" href="#/settings">Settings</a></div>
       <h1 class="large" style="margin-top:8px">My documents</h1>
@@ -183,6 +199,7 @@ const MyDocs = (() => {
       let c = null;
       if (x.section === 'doccheck' && (x.expiry || x.number)) {
         const k = /passport|جواز/i.test(x.text) ? 'passport' : /\bvisa\b|residence|permit/i.test(x.text) ? 'visa' : /licen[cs]e|driving/i.test(x.text) ? 'licence' : /\bid\b|identity|national/i.test(x.text) ? 'id' : 'other';
+        if (k === 'visa' || k === 'other') continue;   // a visa or entry paper belongs to one trip: it stays there
         c = { dtype: k, name: k === 'other' ? x.text : '', person: whoName(t.id, x.traveller || myName()), number: x.number || '', from: '', expiry: x.expiry || '', fileId: x.fileId || '', notes: '' };
       } else if (x.section === 'health' && (x.htype === 'health' || x.htype === 'travel') && (x.to || x.from || x.member || x.policy || x.insurer)) {
         // a travel policy bought for one trip only is not worth carrying over
@@ -197,7 +214,7 @@ const MyDocs = (() => {
     }
     // a photo or PDF of a passport, ID or visa saved under a trip's Documents, with nothing typed for it
     for (const f of store.docs.values()) {
-      if (f.kind !== 'file' || f.deleted || !isMineDoc(f) || !['passport', 'id', 'visa'].includes(f.data?.docType) || linked.has(f.id) || !getTrip(f.data.tripId)) continue;
+      if (f.kind !== 'file' || f.deleted || !isMineDoc(f) || !['passport', 'id'].includes(f.data?.docType) || linked.has(f.id) || !getTrip(f.data.tripId)) continue;
       const c = { dtype: f.data.docType, name: '', person: whoName(f.data.tripId, f.data.traveller || myName()), number: '', from: '', expiry: f.data.expires || '', fileId: f.id, notes: '' };
       const k = `${c.dtype}|${low(c.person)}`;
       if (kinds.has(k) && !c.expiry) continue;   // already have this person's passport; an undated copy adds nothing
@@ -207,7 +224,6 @@ const MyDocs = (() => {
     }
     return out;
   }
-  const isMe = (name) => low(name) === low(myName());
   const whoList = (l) => [...new Set(l.map((c) => c.person))].join(', ');
   async function add(list, quiet) {
     for (const c of list) { const doc = { id: uid(), kind: 'template', deleted: false, visibility: 'private', data: { type: 'mydoc', phone: '', abroad: '', ...c } }; doc.for_user = forUser(doc); await saveDoc(doc, quiet); }
@@ -226,8 +242,26 @@ const MyDocs = (() => {
     'mydoc-import': (el) => importAll(el.dataset.trip),
   });
   // Keep my documents pointed at the right person (they may join a trip after the document was added)
+  // Visas and other one-trip papers copied in from a trip (v66 "Bring in", v68): the trip keeps the original
+  async function tidy() {
+    const flag = 'travel.mydocs.tidy1.' + Sync.state.userId;
+    if (localStorage.getItem(flag)) return;
+    const files = new Set(), keys = new Set();
+    for (const it of store.docs.values()) {
+      if (it.deleted || !isMineDoc(it)) continue;
+      if (it.kind === 'file') files.add(it.id);
+      if (it.kind === 'item' && it.data?.section === 'doccheck') keys.add(`${low(it.data.number)}|${it.data.expiry || ''}|${it.data.fileId || ''}`);
+    }
+    for (const d of all()) {
+      const x = d.data;
+      if (!isMineDoc(d) || !['visa', 'other'].includes(x.dtype) || !(x.number || x.expiry || x.fileId)) continue;
+      if (keys.has(`${low(x.number)}|${x.expiry || ''}|${x.fileId || ''}`) || (x.fileId && files.has(x.fileId) && !x.number)) await saveDoc({ ...d, deleted: true }, true);
+    }
+    localStorage.setItem(flag, '1');
+  }
   async function relink() {
     if (!Sync.state.userId) return;
+    await tidy();
     const mine = importable().filter((c) => isMe(c.person));
     if (mine.length) await add(mine, true);
     for (const d of all()) {

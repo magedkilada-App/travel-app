@@ -1159,6 +1159,7 @@ window.TH = {
 "the whole trip": "ทั้งทริป",
 "Passports, IDs, visas, licences and insurance, kept once. Each shows up on every trip its person travels on, checked against that trip’s dates. Only you can see them: not the other people on a trip, and not Claude.": "หนังสือเดินทาง บัตรประชาชน วีซ่า ใบขับขี่ และประกัน บันทึกครั้งเดียว แต่ละรายการจะแสดงในทุกทริปที่เจ้าของเดินทาง และตรวจสอบกับวันที่ของทริปนั้น เห็นได้เฉพาะคุณ: คนอื่นในทริปและ Claude มองไม่เห็น",
 "Nothing saved yet.": "ยังไม่มีการบันทึก",
+"You": "คุณ",
 "Add a document": "เพิ่มเอกสาร",
 "Bring in {0} from my trips": "นำเข้า {0} รายการจากทริปของฉัน",
 "Bring in {0}’s ({1}) from my trips": "นำเข้าของ {0} ({1} รายการ) จากทริปของฉัน",
