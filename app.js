@@ -3,6 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
+const BUILD = 76;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -2441,8 +2442,9 @@ Sync.on(() => {
 // The version this device runs (its cache name, trips-vNN), shown in Settings
 async function showBuild() {
   const el = $('[data-build]'); if (!el || !('caches' in window)) return;
+  // the code running now; when the saved copy for next time is older, say so (Update now replaces it)
   const v = (await caches.keys()).filter((k) => /^trips-v\d+$/.test(k)).map((k) => +k.slice(7)).sort((a, b) => b - a)[0];
-  if (v) el.textContent = `(v${v})`;
+  el.textContent = v && v < BUILD ? `(v${BUILD}, saved copy v${v}: tap Update now)` : `(v${BUILD})`;
 }
 // Get the newest version now: drop this device's cached copy of the app and load it again (trips and data stay)
 ACTIONS['force-update'] = async () => {

@@ -271,3 +271,11 @@ const edit = async (dev, id, fn) => { const d = dev.get(id); fn(d.data); await d
   const mg = M.merge3(base, mine, cloud, true);
   assert(mg.todo.length === 1 && mg.todo[0].id === 'b' && mg.todo[0].done === true, 'an item I deleted stays deleted while the other person\'s tick is kept');
 })();
+
+// The version shown in Settings matches the service worker's
+{
+  const fs = require('fs'), path = require('path'), root = path.join(__dirname, '..');
+  const b = +/const BUILD = (\d+)/.exec(fs.readFileSync(path.join(root, 'app.js'), 'utf8'))[1];
+  const v = +/const VERSION = 'trips-v(\d+)'/.exec(fs.readFileSync(path.join(root, 'sw.js'), 'utf8'))[1];
+  if (b !== v) { console.log(`FAIL BUILD ${b} in app.js differs from sw.js trips-v${v}`); process.exitCode = 1; } else console.log('ok BUILD matches sw.js');
+}
