@@ -682,7 +682,7 @@ function itemCard(t, sec, x) {
     ${x.details ? `<div class="meta">${linkify(x.details)}</div>` : ''}
     ${x.conf ? `<div class="conf"><code>${esc(x.conf)}</code><button class="copy-btn" data-act="copy" data-text="${esc(x.conf)}">Copy</button></div>` : ''}
     ${x.phone ? `<div class="meta"><a href="tel:${esc(x.phone.replace(/[^\d+]/g, ''))}" onclick="event.stopPropagation()">📞 ${esc(x.phone)}</a></div>` : ''}
-    ${x.link ? `<div class="meta"><a href="${esc(x.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Open link ↗</a></div>` : ''}
+    ${x.link ? `<div class="meta"><a href="${esc(x.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${/(^|\.)alltrails\.com$/i.test((() => { try { return new URL(x.link).hostname; } catch { return ''; } })()) ? '🥾 Open in AllTrails ↗' : 'Open link ↗'}</a></div>` : ''}
     ${nav ? `<div class="meta">${nav}</div>` : ''}
     ${sec === 'car' && x.type === 'rental' ? licenceChip(t) : ''}
     ${x.price ? `<div class="meta">${fmtMoney(+x.price, x.currency || settings.home)} ${x.expenseId ? '· ✓ in Expenses' : `<button class="copy-btn" data-act="item-expense" data-id="${t.id}" data-sec="${sec}" data-item="${x.id}">Add to Expenses</button>`}</div>` : ''}

@@ -538,6 +538,7 @@ window.TH = {
 "Open in {4}": "เปิดใน {4}",
 "Open it in this same browser": "เปิดในเบราว์เซอร์เดียวกันนี้",
 "Open link ↗": "เปิดลิงก์ ↗",
+"🥾 Open in AllTrails ↗": "🥾 เปิดใน AllTrails ↗",
 "Open places in": "เปิดสถานที่ใน",
 "Open places in…": "เปิดสถานที่ใน…",
 "Open this page in": "เปิดหน้านี้ใน",
