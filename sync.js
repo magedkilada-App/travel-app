@@ -181,7 +181,7 @@ const Sync = (() => {
   }
   function unsubscribe() { if (channel && client) client.removeChannel(channel); channel = null; }
 
-  function schedule(ms = 1500) { clearTimeout(timer); timer = setTimeout(run, ms); }
+  function schedule(ms = 1500) { clearTimeout(timer); timer = setTimeout(() => { timer = null; run(); }, ms); }
 
   async function run() {
     if (running) { again = true; return; }
@@ -415,7 +415,11 @@ const Sync = (() => {
   }
 
   window.addEventListener('online', () => schedule(500));
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') schedule(300); });
+  // Leaving the app (switching apps, locking the phone) pauses the page within a second or two on iPhone and iPad,
+  // so a change made just before (e.g. Apply on Claude's suggestions) would wait for the next visit. Sync at once instead.
+  const flush = () => { if (timer) { clearTimeout(timer); timer = null; run(); } };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') schedule(300); else flush(); });
+  window.addEventListener('pagehide', flush);
   setInterval(() => { if (document.visibilityState === 'visible') run(); }, 45000);
 
   return {
