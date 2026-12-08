@@ -38,16 +38,33 @@ const Docs = (() => {
       return new File([blob], (f.name || 'photo').replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
     } catch { return f; }   // a format this browser cannot draw: keep the original
   }
+  // Is this picture a passport photo page? Read on this device (the picture never leaves it): its machine-readable
+  // code lines or the word PASSPORT. Used before a picture is SHARED with the trip, so a passport photo saved as
+  // "other" or "booking", or pasted into a note, stays private. Unsure (offline, slow) = false: saved as chosen.
+  // (tickets and bookings often print "Passport no." on them: for those, only the code lines count)
+  async function looksLikePassport(f, docType) {
+    if (!/^image\//.test(f.type || '')) return false;
+    try {
+      const text = await Promise.race([Ocr.read(f), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 25000))]);
+      const flat = String(text || '').toUpperCase().replace(/\s+/g, '');
+      return !!MyDocs.mrz(text) || /P[<«][A-Z]{3}[A-Z<«]{8,}/.test(flat) || (!['ticket', 'boarding', 'booking'].includes(docType) && /PASSPORT|PASSEPORT|PASAPORTE|REISEPASS|หนังสือเดินทาง|جواز/.test(String(text || '').toUpperCase()));
+    } catch { return false; }
+  }
   async function saveFiles(tripId, files, { docType = 'other', shared = false, title = '', traveller = '', ids: fixedIds = null } = {}) {
     const ids = [];
-    for (const [n, orig] of files.entries()) {
+    for (const [n, orig0] of files.entries()) {
+      let orig = orig0, type = docType, share = shared;
+      if (share && !PRIVATE_TYPES.includes(type) && await looksLikePassport(orig, type)) {
+        type = 'passport'; share = false;
+        toast('This looks like a passport, so it was kept private to you (not shared with the trip).', 6000);
+      }
       if (orig.size > 50 * 1024 * 1024) { toast(`${orig.name} is over 50 MB — skipped`); continue; }
       const id = fixedIds?.[n] || uid();
       if (store.docs.get(id) && !store.docs.get(id).deleted) { ids.push(id); continue; }   // already saved (a fixed id seen before)
-      const f = await compress(orig, docType);
+      const f = await compress(orig, type);
       await DB.put('blobs', { id, blob: await DB.ownBytes(f), uploaded: false });
-      await saveDoc({ id, kind: 'file', deleted: false, visibility: shared ? 'trip' : 'private',
-        data: { tripId, name: f.name || 'photo.jpg', type: f.type || 'application/octet-stream', size: f.size, added: Date.now(), docType, title: files.length === 1 ? title : '', traveller } });
+      await saveDoc({ id, kind: 'file', deleted: false, visibility: share ? 'trip' : 'private',
+        data: { tripId, name: f.name || 'photo.jpg', type: f.type || 'application/octet-stream', size: f.size, added: Date.now(), docType: type, title: files.length === 1 ? title : '', traveller } });
       ids.push(id);
     }
     return ids;
@@ -131,6 +148,7 @@ const Docs = (() => {
       async onSave(v, form) {
         const files = [...pasted];
         if (!files.length) { toast('Choose a photo or PDF first'); return false; }
+        if (form.elements.shared.checked && files.some((f) => /^image\//.test(f.type || ''))) toast('Checking the picture…', 6000);
         const ids = await saveFiles(tripId, files, { docType: type, shared: form.elements.shared.checked, title: v.title.trim(), traveller: v.traveller.trim() });
         toast(ids.length === 1 ? 'Document added' : `${ids.length} documents added`);
         if (done) { done(ids); return; }

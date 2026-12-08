@@ -29,8 +29,10 @@ const ThaiEn = (() => {
   }
 
   function skip(el) { return !el || SKIP.has(el.tagName) || el.closest('[data-no-tr],[contenteditable="true"]'); }
+  // Passports, IDs, insurance and My documents: their text is never sent out to be translated
+  const privatePage = () => /^#\/mydocs|^#\/trip\/[^/]+\/(documents|health)(\/|$)/.test(location.hash);
   function doText(n) {
-    const p = n.parentElement; if (!active() || skip(p)) return;
+    const p = n.parentElement; if (!active() || skip(p) || privatePage()) return;
     const raw = orig.get(n) ?? n.nodeValue;
     if (!THAI.test(raw)) return;
     const k = norm(raw); if (!k || k.length > MAX_ONE) return;

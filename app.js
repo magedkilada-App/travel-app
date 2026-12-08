@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 78;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 79;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -539,7 +539,7 @@ function tripRow(t) {
     ${Cover.thumb(t)}
     <div class="grow"><div class="title"><b>${esc(t.data.name)}</b></div>
     <div class="meta">${esc(t.data.destination ? t.data.destination + ' · ' : '')}${esc(fmtRange(t.data.start, t.data.end))}${n > 1 ? ` · 👥 ${n}` : ''}</div></div>
-    <span class="pill ${s.cls}">${esc(s.label)}</span></div></a>`;
+    ${Unseen.dot(Unseen.anyIn(t.id))}<span class="pill ${s.cls}">${esc(s.label)}</span></div></a>`;
 }
 function viewTrips() {
   const all = trips();
@@ -620,8 +620,8 @@ function viewTripHome(t) {
     const open = keys.filter((k) => !col.has(k)), shut = keys.filter((k) => col.has(k));
     return `<div class="tgroup"><button class="tg-head" data-act="collapse" data-id="${t.id}" data-key="g:${g}" aria-expanded="${!gc}"><span>${esc(title)}</span><span class="tg-chev">${gc ? '▸' : '▾'}</span></button>
       ${gc ? `<div class="small muted" style="margin:-4px 4px 10px">${keys.length} sections hidden — tap the heading to show</div>` : `
-      <div class="tiles">${open.map((k) => { const [, l, i] = name(k); const st = tileStatus(t, k); return `<div class="tile-wrap"><a class="tile" href="#/trip/${t.id}/${k}"><span class="ti-i">${i}</span><span class="ti-l">${esc(l)}</span><span class="ti-s">${esc(st || '—')}</span></a><button class="ti-x" data-act="collapse" data-id="${t.id}" data-key="${k}" aria-label="Collapse ${esc(l)}">–</button></div>`; }).join('')}</div>
-      ${shut.length ? `<div class="group slim">${shut.map((k) => { const [, l, i] = name(k); return `<button class="row" data-act="collapse" data-id="${t.id}" data-key="${k}"><span class="lead small">${i}</span><div class="grow small">${esc(l)} <span class="muted">· ${esc(tileStatus(t, k) || '—')}</span></div><span class="small muted">Show</span></button>`; }).join('')}</div>` : ''}`}</div>`;
+      <div class="tiles">${open.map((k) => { const [, l, i] = name(k); const st = tileStatus(t, k); return `<div class="tile-wrap"><a class="tile" href="#/trip/${t.id}/${k}">${Unseen.dot(Unseen.has(t.id, k))}<span class="ti-i">${i}</span><span class="ti-l">${esc(l)}</span><span class="ti-s">${esc(st || '—')}</span></a><button class="ti-x" data-act="collapse" data-id="${t.id}" data-key="${k}" aria-label="Collapse ${esc(l)}">–</button></div>`; }).join('')}</div>
+      ${shut.length ? `<div class="group slim">${shut.map((k) => { const [, l, i] = name(k); return `<button class="row" data-act="collapse" data-id="${t.id}" data-key="${k}"><span class="lead small">${i}</span>${Unseen.dot(Unseen.has(t.id, k))}<div class="grow small">${esc(l)} <span class="muted">· ${esc(tileStatus(t, k) || '—')}</span></div><span class="small muted">Show</span></button>`; }).join('')}</div>` : ''}`}</div>`;
   }).join('');
   return `<div class="topbar"><a class="back" href="#/">Trips</a><div class="right">
       <a class="icon-btn lb" href="#/trip/${t.id}/calendar" aria-label="Calendar — every day of the trip"><span class="ib-i">📅</span><span class="ib-l">Calendar</span></a>
@@ -656,6 +656,7 @@ function nextUp(t) {
     ${e.x.conf ? `<div class="conf"><code>${esc(e.x.conf)}</code><button class="copy-btn" data-act="copy" data-text="${esc(e.x.conf)}">Copy</button></div>` : ''}</div><span class="chev"></span></div></div>`;
 }
 function viewSection(t, sec) {
+  Unseen.seen(t.id, sec);
   const body = SEC[sec] ? tabSection(t, sec) : VIEWS[sec] ? VIEWS[sec](t) : '<div class="empty">Unknown section</div>';
   const short = t.data.name.length > 18 ? t.data.name.slice(0, 17) + '…' : t.data.name;
   return `<div class="topbar"><a class="back" href="#/trip/${t.id}">${esc(short)}</a><div class="right">
@@ -1365,9 +1366,11 @@ const IMP_SECS = {
 // Only the reader itself (~5 MB, once, then cached by the browser) comes from the internet; the picture never leaves.
 const Ocr = (() => {
   const SRC = 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';
+  const SRI = 'sha384-r1ru3tcf6FhnCFR4B7pIFG+BhFF9LlFtz/P1y4pblWn3AGs9y3lBx5SKLNf4+rED';
   let loading = null;
   const script = () => window.Tesseract ? Promise.resolve() : new Promise((ok, no) => {
-    const el = document.createElement('script'); el.src = SRC; el.onload = ok;
+    // Subresource Integrity: the browser refuses this script if the CDN ever serves anything but this exact file
+    const el = document.createElement('script'); el.src = SRC; el.integrity = SRI; el.crossOrigin = 'anonymous'; el.onload = ok;
     el.onerror = () => { el.remove(); no(new Error('Could not download the text reader. Check the internet connection and try again.')); };
     document.head.appendChild(el);
   });
@@ -2397,6 +2400,50 @@ function describeTripChanges(before, after) {
   if (['name', 'start', 'end', 'destination'].some((k) => !Merge.eq(before?.[k], after?.[k]))) out.push('changed the trip name or dates');
   return out;
 }
+// ---------------------------------------------------------------- green dots: what others added since I last looked
+// A sync that brings in someone else's additions or changes lights a green dot on that section's tile (and on the
+// trip in the trips list) until I open the section. Kept per person on each device (not synced between devices).
+const Unseen = (() => {
+  const key = () => 'travel.unseen.' + (Sync.state.userId || 'local');
+  const read = () => { try { return JSON.parse(localStorage.getItem(key()) || '{}') || {}; } catch { return {}; } };
+  const write = (o) => { try { localStorage.setItem(key(), JSON.stringify(o)); } catch {} };
+  const TRIP_TILE = { transport: 'transport', car: 'car', housing: 'housing', activities: 'activities', food: 'food', todo: 'todo', packing: 'packing', shopping: 'shopping',
+    expenses: 'expenses', settlements: 'expenses', itinerary: 'itinerary', notebook: 'notes', tips: 'tips', phrases: 'tips' };
+  const ITEM_TILE = { doccheck: 'documents', health: 'health', suggest: 'suggest' };
+  function tilesOf(c) {
+    const out = new Set();
+    if (c.deleted) return out;
+    if (c.kind === 'file') out.add('documents');
+    else if (c.kind === 'item') { if (ITEM_TILE[c.after?.section]) out.add(ITEM_TILE[c.after.section]); }
+    else if (c.kind === 'trip') for (const [k, tile] of Object.entries(TRIP_TILE)) {
+      const was = new Map((c.before?.[k] || []).map((x) => [x.id, x]));
+      for (const x of c.after?.[k] || []) {
+        if (was.has(x.id) && Merge.eq(was.get(x.id), x)) continue;
+        out.add(tile);
+        if (SEC_KEYS.includes(k) && x.date) out.add('itinerary');   // a dated booking shows on the itinerary too
+        if (k === 'transport' && x.type === 'flight') out.add('flights');
+      }
+    }
+    return out;
+  }
+  function note(list) {
+    const o = read(), r = route(); let n = 0;
+    for (const c of list) {
+      if (!c.tripId || !c.by || c.by === Sync.state.userId) continue;
+      for (const s of tilesOf(c)) {
+        if (r.view === 'trip' && r.id === c.tripId && r.sec === s) continue;   // already looking at it
+        (o[c.tripId] ||= {})[s] = Date.now(); n++;
+      }
+    }
+    if (n) write(o);
+    return n;
+  }
+  const has = (tripId, sec) => !!read()[tripId]?.[sec];
+  const anyIn = (tripId) => Object.keys(read()[tripId] || {}).length > 0;
+  function seen(tripId, sec) { const o = read(); if (!o[tripId]?.[sec]) return; delete o[tripId][sec]; if (!Object.keys(o[tripId]).length) delete o[tripId]; write(o); }
+  const dot = (on) => on ? '<span class="ti-dot" role="img" aria-label="New"></span>' : '';
+  return { note, has, anyIn, seen, dot };
+})();
 // While a form or document is open the notice waits, so it never covers what is being filled in
 let heldChanges = [], heldTimer = null;
 function showRemoteChanges(list) {
@@ -2431,7 +2478,7 @@ function showRemoteChanges(list) {
   }
 }
 window.addEventListener('lang-changed', () => render()); // dates and numbers are drawn in the chosen language
-window.addEventListener('remote-changes', async (e) => { await loadAll(); showRemoteChanges(e.detail || []); Suggest.reconcile().then((n) => { if (n && !$('.sheet-bg')) render(); }).catch(() => {}); });
+window.addEventListener('remote-changes', async (e) => { await loadAll(); showRemoteChanges(e.detail || []); if (Unseen.note(e.detail || []) && !$('.sheet-bg') && !$('.viewer')) render(); Suggest.reconcile().then((n) => { if (n && !$('.sheet-bg')) render(); }).catch(() => {}); });
 window.addEventListener('blob-ready', () => { const s = route().sec; if ((s === 'documents' || s === 'health') && !$('.sheet-bg') && !$('.viewer')) render(); });
 Sync.on(() => {
   Countdown.badge();

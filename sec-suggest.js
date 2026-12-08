@@ -8,11 +8,16 @@ const Suggest = (() => {
   const list = (tripId) => tripItems(tripId, 'suggest');
   const me = () => Sync.state.userId || 'local';
   const isOpen = (s) => !s.data.status || s.data.status === 'open';
-  // who has to agree: every owner and editor (viewers cannot change the trip, so they do not vote)
+  // Who has to agree: the people GOING — members whose login is one of the trip's travellers. Members who only
+  // follow the trip (on it, but not a traveller) do not vote. Viewers cannot save a vote, so they are left out too.
+  // A trip with no traveller linked to a login yet falls back to every owner and editor.
   function voters(tripId) {
     const ms = Sync.membersOf(tripId).filter((m) => m.role !== 'viewer');
-    return ms.length ? ms.map((m) => ({ id: m.user_id, name: m.user_id === Sync.state.userId ? 'You' : memberName(m) })) : [{ id: me(), name: 'You' }];
+    if (!ms.length) return [{ id: me(), name: 'You' }];
+    const going = ms.filter((m) => travellerForUser(tripId, m.user_id));
+    return (going.length ? going : ms).map((m) => ({ id: m.user_id, name: m.user_id === Sync.state.userId ? 'You' : travellerForUser(tripId, m.user_id)?.name || memberName(m) }));
   }
+  const goingOnly = (tripId) => Sync.membersOf(tripId).some((m) => m.role !== 'viewer' && travellerForUser(tripId, m.user_id));
   function tally(tripId, s) {
     const v = s.data.votes || {}, vs = voters(tripId);
     const yes = vs.filter((p) => v[p.id]?.v === 'yes'), no = vs.filter((p) => v[p.id]?.v === 'no'), wait = vs.filter((p) => !v[p.id]);
@@ -45,7 +50,7 @@ const Suggest = (() => {
     const s = store.docs.get(id); if (!s || s.deleted || !isOpen(s)) return;
     const cur = (s.data.votes || {})[me()]?.v;
     let why = '';
-    if (v === 'no' && cur !== 'no') { why = prompt('Not for you? Say why, if you like (everyone on the trip sees it):', ''); if (why === null) return; }
+    if (v === 'no' && cur !== 'no') { why = prompt('Disagree? Say why, if you like (everyone on the trip sees it):', ''); if (why === null) return; }
     await updateItem(id, (d) => {
       d.votes = d.votes || {};
       if (cur === v) delete d.votes[me()];   // tapping your vote again takes it back
@@ -66,7 +71,7 @@ const Suggest = (() => {
         ${fld('Day', sel('date', [['', 'Any day'], ...tripDays(t.data).map((iso, i) => [iso, `Day ${i + 1} · ${fmtDay(iso)}`])], x.date || ''))}
         ${fld('Time', inp('time', x.time, 'type="time"'))}${fld('Where', inp('place', x.place, 'placeholder="Address or Maps link (optional)"'))}
         ${fld('Why / details', `<textarea name="note" rows="3" placeholder="Price, link, why it’s worth it…">${esc(x.note || '')}</textarea>`, 'stack')}</div>
-        <p class="hint">${s ? 'Changing what, when or where asks everyone to agree again.' : 'Everyone on the trip is asked to agree. Once all agree, it is added to the itinerary.'}</p>`,
+        <p class="hint">${s ? 'Changing what, when or where asks everyone to agree again.' : 'Everyone going on the trip is asked to agree. Once all agree, it is added to the itinerary by itself.'}</p>`,
       async onSave(v) {
         const text = v.text.trim(); if (!text) { toast('Say what you suggest'); return false; }
         const data = { text, date: v.date, time: v.time, place: v.place.trim(), note: v.note.trim() };
@@ -90,7 +95,7 @@ const Suggest = (() => {
   let tripRef = null;
   const dayNo = (x) => tripRef ? tripDays(tripRef.data).indexOf(x.date) + 1 || '' : '';
   function card(t, s) {
-    const x = s.data, c = tally(t.id, s), v = x.votes || {}, mine = v[me()]?.v, edit = canEditTrip(t.id);
+    const x = s.data, c = tally(t.id, s), v = x.votes || {}, mine = v[me()]?.v, edit = canEditTrip(t.id), voter = c.vs.some((p) => p.id === me());
     const people = (ps, mark) => ps.map((p) => `${mark} ${esc(p.name)}${v[p.id]?.why ? ` <span class="muted">(“${esc(v[p.id].why)}”)</span>` : ''}`).join(' · ');
     return `<div class="group"><div class="row" style="cursor:default;flex-wrap:wrap"><span class="lead">💡</span><div class="grow">
         <div class="title"><b>${esc(x.text)}</b></div>
@@ -99,7 +104,7 @@ const Suggest = (() => {
         <div class="meta">Suggested by ${esc(x.by === me() ? 'you' : Sync.membersOf(t.id).some((m) => m.user_id === x.by) ? nameOfUser(t.id, x.by) : x.byName || 'someone')}</div>
         <div class="meta" style="margin-top:4px">${[c.yes.length && people(c.yes, '✅'), c.no.length && people(c.no, '❌'), c.wait.length && `⏳ waiting for ${c.wait.map((p) => esc(p.name)).join(', ')}`].filter(Boolean).join('<br>')}</div>
         ${c.no.length ? '<div class="meta" style="color:var(--orange)">Not everyone agrees yet, so it is not on the itinerary.</div>' : ''}
-        ${edit ? `<div class="chips" style="padding-top:8px"><button class="chip ${mine === 'yes' ? 'on' : ''}" data-act="sg-vote" data-item="${s.id}" data-v="yes" aria-pressed="${mine === 'yes'}">👍 Agree</button><button class="chip ${mine === 'no' ? 'on' : ''}" data-act="sg-vote" data-item="${s.id}" data-v="no" aria-pressed="${mine === 'no'}">👎 Not for me</button>${x.by === me() || myRole(t.id) === 'owner' ? `<button class="chip" data-act="sg-edit" data-item="${s.id}">Edit</button>` : ''}</div>` : ''}
+        ${edit ? `<div class="chips" style="padding-top:8px;align-items:center">${voter ? `<span class="small muted" style="margin-right:4px">Your vote:</span><button class="chip ${mine === 'yes' ? 'on' : ''}" data-act="sg-vote" data-item="${s.id}" data-v="yes" aria-pressed="${mine === 'yes'}">👍 Agree</button><button class="chip ${mine === 'no' ? 'on' : ''}" data-act="sg-vote" data-item="${s.id}" data-v="no" aria-pressed="${mine === 'no'}">👎 Disagree</button>` : '<span class="small muted">Only the people going vote.</span>'}${x.by === me() || myRole(t.id) === 'owner' ? `<button class="chip" data-act="sg-edit" data-item="${s.id}">Edit</button>` : ''}</div>` : ''}
       </div></div></div>`;
   }
   VIEWS.suggest = (t) => {
@@ -110,7 +115,7 @@ const Suggest = (() => {
       <h2 class="section">Waiting for votes</h2>
       ${open.length ? open.map((s) => card(t, s)).join('') : '<div class="group"><div class="row muted small" style="cursor:default">No suggestions waiting. Have an idea for the trip? Suggest it and everyone gets to agree.</div></div>'}
       ${done.length ? `<h2 class="section">Agreed and added</h2><div class="group">${done.map((s) => `<a class="row" href="#/trip/${t.id}/itinerary"><span class="lead">✅</span><div class="grow"><div class="title">${esc(s.data.text)}</div><div class="meta">${esc(when(s.data) || 'Not on a day yet')}</div></div><span class="chev"></span></a>`).join('')}</div>` : ''}
-      <p class="hint">A suggestion goes onto the itinerary once all ${vs.length} ${vs.length === 1 ? 'person' : 'people'} who can edit this trip (${vs.map((p) => esc(p.name)).join(', ')}) agree. Tap your vote again to take it back. Viewers can see suggestions but do not vote.</p>`;
+      <p class="hint">A suggestion goes onto the itinerary by itself once all ${vs.length} ${vs.length === 1 ? 'person' : 'people'} ${goingOnly(t.id) ? 'going on this trip' : 'who can edit this trip'} (${vs.map((p) => esc(p.name)).join(', ')}) agree. ${goingOnly(t.id) ? 'People who follow the trip without travelling can see and suggest, but do not vote.' : 'Link each traveller to their login (trip → Travellers) so only the people going vote.'} Tap your vote again to take it back.</p>`;
   };
   // the tile line, and a reminder on the trip page
   function tileLine(t) {
@@ -119,7 +124,7 @@ const Suggest = (() => {
   }
   function homeRow(t) {
     const n = needsMe(t.id).length; if (!n) return '';
-    return `<div class="group" style="margin-bottom:12px"><a class="row" href="#/trip/${t.id}/suggest"><span class="lead">🗳</span><div class="grow"><div class="title"><b>${n === 1 ? 'A suggestion is' : n + ' suggestions are'} waiting for your vote</b></div><div class="meta">Agree or say no — it goes on the itinerary once everyone agrees</div></div><span class="chev"></span></a></div>`;
+    return `<div class="group" style="margin-bottom:12px"><a class="row" href="#/trip/${t.id}/suggest"><span class="lead">🗳</span><div class="grow"><div class="title"><b>${n === 1 ? 'A suggestion is' : n + ' suggestions are'} waiting for your vote</b></div><div class="meta">Agree or disagree — it goes on the itinerary once everyone going agrees</div></div><span class="chev"></span></a></div>`;
   }
 
   Object.assign(ACTIONS, {
