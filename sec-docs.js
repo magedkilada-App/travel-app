@@ -189,6 +189,7 @@ const Docs = (() => {
   // ------------------------------------------------------------ viewer
   async function openFile(id) {
     const f = store.docs.get(id); if (!f || f.deleted) return;
+    if (Lock.guardsFile(f) && Lock.locked() && !(await Lock.unlock())) return;   // a private passport, ID or insurance file
     let b = await DB.get('blobs', id);
     if (b && !(b.blob?.size > 0)) b = null;   // a picture that lost its bytes on this device (see DB.ownBytes)
     if (!b) {

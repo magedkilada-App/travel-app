@@ -25,6 +25,7 @@
   }
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   await loadAll();
+  await Lock.init();
   await Places.init();
   await Cover.init();
   render();

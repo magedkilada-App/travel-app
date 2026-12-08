@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 80;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 81;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -489,10 +489,10 @@ function render() {
     app.innerHTML = (canEditTrip(t.id) ? '' : `<div class="view-only-bar" role="note">👀 <b>View only</b> — you can see everything on this trip, but only ${esc(memberName(Sync.membersOf(t.id).find((m) => m.role === 'owner')) || 'the owner')} and the people they allow can change it.</div>`)
       + (r.sec ? viewSection(t, r.sec) : viewTripHome(t));
     lastView = key;
-    if (r.sec && AFTER[r.sec]) AFTER[r.sec](t, same);
+    if (r.sec && AFTER[r.sec] && !(Lock.guards(r.sec) && Lock.locked())) AFTER[r.sec](t, same);
   } else if (r.view === 'search') { if (!same || !$('#q')) app.innerHTML = viewSearch(); runSearch(); }
   else if (r.view === 'settings') { app.innerHTML = viewSettings(); showBuild(); }
-  else if (r.view === 'mydocs') app.innerHTML = MyDocs.view(r.id);
+  else if (r.view === 'mydocs') app.innerHTML = Lock.locked() ? Lock.page() : MyDocs.view(r.id);
   document.body.classList.toggle('view-only', r.view === 'trip' && !!getTrip(r.id) && !canEditTrip(r.id));
   $('#fab').style.display = r.view === 'settings' || r.view === 'mydocs' ? 'none' : '';
   window.scrollTo(0, same ? y : 0);
@@ -657,7 +657,7 @@ function nextUp(t) {
 }
 function viewSection(t, sec) {
   Unseen.seen(t.id, sec);
-  const body = SEC[sec] ? tabSection(t, sec) : VIEWS[sec] ? VIEWS[sec](t) : '<div class="empty">Unknown section</div>';
+  const body = Lock.guards(sec) && Lock.locked() ? Lock.screen() : SEC[sec] ? tabSection(t, sec) : VIEWS[sec] ? VIEWS[sec](t) : '<div class="empty">Unknown section</div>';
   const short = t.data.name.length > 18 ? t.data.name.slice(0, 17) + '…' : t.data.name;
   return `<div class="topbar"><a class="back" href="#/trip/${t.id}">${esc(short)}</a><div class="right">
       <button class="icon-btn" data-act="people" data-id="${t.id}" aria-label="Share trip">${isShared(t.id) ? `👥 ${Sync.membersOf(t.id).length}` : 'Share'}</button></div></div>
@@ -1954,6 +1954,7 @@ function viewSettings() {
   <div class="group">
     <div class="field"><label>Open places in</label><select id="maps-app">${[['', Device.apple ? 'Ask me' : 'Google Maps (default)'], ['apple', 'Apple Maps'], ['google', 'Google Maps']].map(([v, l]) => `<option value="${v}" ${v === (getPrefs().maps || '') ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     ${'setAppBadge' in navigator ? `<button class="row" data-act="${getPrefs().badge ? 'badge-off' : 'badge-on'}"><span class="lead">🔢</span><div class="grow">Days-left on the app icon<div class="meta">${getPrefs().badge ? 'On — updates when you open the app. Tap to turn off.' : 'Off'}</div></div></button>` : ''}
+    ${Lock.settingsRow()}
     ${signedIn ? '<button class="row" data-act="my-people"><span class="lead">👥</span><div class="grow">My people<div class="meta">Rename, group, add to trips with one tap</div></div><span class="chev"></span></button>' : ''}
   </div>
   <p class="hint">${signedIn ? "Saved to your account, so your other devices use the same choices." : "Saved on this device (sign in to use them on your other devices too)."} Collapsed sections on trip pages are also just for you.</p>
