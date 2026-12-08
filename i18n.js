@@ -36,7 +36,9 @@ const I18N = (() => {
     if (t == null) {
       for (const p of pats) {
         const m = p.re.exec(k); if (!m) continue;
-        t = p.th.replace(/\{\d\}/g, (ph) => { const v = m[p.order.indexOf(ph) + 1] ?? ''; return exact.get(norm(v)) ?? v; });
+        // a part that changes is swapped too when it is app text — also each name in a list ("You, Mina" → "คุณ, Mina")
+        const part = (v) => exact.get(norm(v)) ?? (/,\s/.test(v) ? v.split(/,\s+/).map((x) => exact.get(norm(x)) ?? x).join(', ') : v);
+        t = p.th.replace(/\{\d\}/g, (ph) => part(m[p.order.indexOf(ph) + 1] ?? ''));
         break;
       }
     }
