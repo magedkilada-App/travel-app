@@ -1,6 +1,6 @@
 // Bump VERSION on every change to an app file so devices pick up the update
 // (they show a "new version ready" banner with a Reload button).
-const VERSION = 'trips-v76';
+const VERSION = 'trips-v77';
 const SHELL = [
   './', 'index.html', 'app.css', 'app.js', 'sec-money.js', 'sec-docs.js', 'sec-mydocs.js', 'sec-places.js', 'sec-extra.js', 'sec-pics.js', 'clean.js', 'main.js', 'db.js', 'merge.js', 'sync.js', 'importer.js', 'i18n.js', 'i18n-th.js', 'thai-en.js',
   'vendor/supabase.js', 'vendor/leaflet.js', 'vendor/leaflet.css', 'manifest.webmanifest',
@@ -16,7 +16,11 @@ self.addEventListener('activate', (e) => {
     await self.clients.claim();
   })());
 });
-self.addEventListener('message', (e) => { if (e.data === 'SKIP_WAITING') self.skipWaiting(); });
+self.addEventListener('message', (e) => {
+  if (e.data === 'SKIP_WAITING') self.skipWaiting();
+  // the page asks which version a waiting worker is, so it only offers a Reload for a NEWER one
+  if (e.data === 'VERSION') e.ports[0]?.postMessage(VERSION);
+});
 
 self.addEventListener('fetch', (e) => {
   const req = e.request;

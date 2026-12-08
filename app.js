@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 76;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 77;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -2454,15 +2454,47 @@ ACTIONS['force-update'] = async () => {
   for (const k of (await caches.keys())) if (/^trips-v/.test(k)) await caches.delete(k);
   location.reload();
 };
+// The version number of a waiting worker (0 when it does not answer: workers before v77, which are older anyway)
+function swVersion(w) {
+  return new Promise((res) => {
+    const ch = new MessageChannel();
+    const t = setTimeout(() => res(0), 3000);
+    ch.port1.onmessage = (e) => { clearTimeout(t); res(+String(e.data).replace(/\D/g, '') || 0); };
+    try { w.postMessage('VERSION', [ch.port2]); } catch { clearTimeout(t); res(0); }
+  });
+}
 function registerSW() {
   if (!('serviceWorker' in navigator)) return;
   navigator.serviceWorker.register('sw.js').then((reg) => {
-    const show = () => { if (reg.waiting && navigator.serviceWorker.controller) $('#update-banner').hidden = false; };
+    let offered = 0;
+    // A waiting worker is not always newer: a CDN edge can briefly serve an older sw.js, and iOS can keep a
+    // worker waiting after Reload. Offer the banner only for a newer version; take the same version quietly.
+    const show = async () => {
+      const w = reg.waiting;
+      if (!w || !navigator.serviceWorker.controller) return;
+      const v = await swVersion(w);
+      if (reg.waiting !== w) return;
+      if (v > BUILD) { offered = v; $('#update-banner').hidden = false; }
+      else if (v === BUILD) w.postMessage('SKIP_WAITING');
+    };
     show();
     reg.addEventListener('updatefound', () => { const w = reg.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed') show(); }); });
     setInterval(() => reg.update().catch(() => {}), 30 * 60e3);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
-    $('#update-reload').onclick = () => { if (reg.waiting) reg.waiting.postMessage('SKIP_WAITING'); else location.reload(); };
+    $('#update-reload').onclick = async () => {
+      $('#update-banner').hidden = true;
+      // tapped Reload for this same version a few minutes ago and it is still waiting (iOS): load it fresh instead
+      let last = {}; try { last = JSON.parse(localStorage.getItem('trips-upd-tap') || '{}'); } catch {}
+      try { localStorage.setItem('trips-upd-tap', JSON.stringify({ v: offered, at: Date.now() })); } catch {}
+      if (last.v === offered && Date.now() - last.at < 10 * 60e3) {
+        try { await Sync.run?.(); } catch {}
+        for (const r of (await navigator.serviceWorker.getRegistrations()) || []) await r.unregister();
+        for (const k of await caches.keys()) if (/^trips-v/.test(k)) await caches.delete(k);
+        return location.reload();
+      }
+      if (reg.waiting) reg.waiting.postMessage('SKIP_WAITING');
+      setTimeout(() => location.reload(), 2500); // iOS does not always fire controllerchange
+    };
   }).catch(() => {});
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloading) { reloading = true; location.reload(); } });
