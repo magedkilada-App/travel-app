@@ -148,7 +148,7 @@ const MyDocs = (() => {
       <p class="hint">Passports, IDs, visas, licences and insurance, kept once. Yours are brought in by themselves from any trip you typed or photographed them on. Each shows up on every trip its person travels on, checked against that trip’s dates. Only the person who added a document and the person it belongs to can see it: not the other people on a trip, and not Claude.</p>
       ${Object.entries(byWho).map(([who, l]) => `<div class="sub" style="margin:12px 4px 6px">${esc(who)}</div><div class="group">${l.map((d) => card(d)).join('')}</div>`).join('')
         || '<div class="group"><div class="row muted small" style="cursor:default">Nothing saved yet.</div></div>'}
-      <div class="toolbar"><button class="btn primary" data-act="mydoc-add">＋ Add a document</button>${others.length ? `<button class="btn" data-act="mydoc-import"${t ? ` data-trip="${t.id}"` : ''}>Bring in ${esc(whoList(others))}’s (${others.length}) from my trips</button>` : ''}</div>
+      <div class="toolbar"><button class="btn primary" data-act="mydoc-add">＋ Add a document</button>${unread(list).length ? `<button class="btn" data-act="mydoc-read-all"${t ? ` data-trip="${t.id}"` : ''}>🔍 Read ${unread(list).length} passport${unread(list).length === 1 ? '' : 's'} from the photo</button>` : ''}${others.length ? `<button class="btn" data-act="mydoc-import"${t ? ` data-trip="${t.id}"` : ''}>Bring in ${esc(whoList(others))}’s (${others.length}) from my trips</button>` : ''}</div>
       <p class="hint">Everyone on your trips can keep their own documents here. You can also add a relative’s (type their name as on the trip): if they have their own login on one of your trips, they see it too, but only you can change it.</p>`;
   }
 
@@ -177,6 +177,43 @@ const MyDocs = (() => {
     if (!b?.blob?.size) { try { b = await Sync.download(id); } catch { b = null; } }
     return b?.blob?.size ? b.blob : null;
   }
+  // Number and expiry from a passport photo, read on this device: { number, expiry } or null
+  // The check digit cannot tell apart characters whose values differ by a multiple of 10 (L/1, S/8, G/6, Z/5, U/0…),
+  // so a misread number can still pass it. The number is also printed in the page's text: when a word there matches
+  // character for character up to those look-alikes, that spelling is used and the number counts as confirmed.
+  // { number, expiry, sure } or null.
+  const same10 = (ch) => ch === '<' ? '<' : String((/\d/.test(ch) ? +ch : ch.charCodeAt(0) - 55) % 10);
+  async function readPassport(blob) {
+    let r = null;
+    for (const t of await Ocr.mrzTexts(blob)) { r = mrz(t); if (r) break; }
+    const page = await Ocr.read(blob).catch(() => '');
+    if (!r) r = mrz(page);
+    if (!r) return null;
+    const key = [...r.number].map(same10).join('');
+    const words = String(page).toUpperCase().match(/[A-Z0-9]{6,9}/g) || [];
+    const hit = words.find((w) => w === r.number) || words.find((w) => w.length === r.number.length && /[A-Z]/.test(w) && /\d/.test(w) && [...w].map(same10).join('') === key);
+    return { ...r, number: hit || r.number, sure: !!hit };
+  }
+  // My passports that have a photo but no number or expiry typed: read them and save what was read
+  const unread = (list) => list.filter((d) => isMineDoc(d) && d.data.dtype === 'passport' && (!d.data.number || !d.data.expiry)
+    && /^image\//.test(store.docs.get(d.data.fileId)?.data.type || ''));
+  async function fillFromPhoto(d) {
+    const blob = await blobOf(d.data.fileId); if (!blob) return null;
+    const r = await readPassport(blob); if (!r) return null;
+    const cur = store.docs.get(d.id), data = { ...cur.data };
+    if (!data.number) data.number = r.number;
+    if (!data.expiry) data.expiry = r.expiry;
+    if (!r.sure && !/check the number/i.test(data.notes || '')) data.notes = [data.notes, 'Number read from the photo: check it against the passport.'].filter(Boolean).join('\n');
+    await saveDoc({ ...cur, data });
+    return r;
+  }
+  async function readAll(list) {
+    const todo = unread(list); let ok = 0;
+    toast(`Reading ${todo.length} passport photo${todo.length === 1 ? '' : 's'} on this device…`, 60000);
+    for (const d of todo) { try { if (await fillFromPhoto(d)) ok++; } catch (e) { console.warn('passport read', e); } }
+    toast(ok ? `Filled in ${ok} of ${todo.length} from the photo${todo.length === 1 ? '' : 's'}. Compare each number with the passport: L and 1, S and 8 can be misread.` : 'Could not read the code lines on the photo. Open the passport and type the number and expiry, or link a sharper, straight photo.', 6000);
+    render();
+  }
   // Fill in the number and expiry from the linked photo (only empty fields; the person checks and saves)
   async function readPhoto(form, msg) {
     const f = store.docs.get(form.elements.fileId.value);
@@ -184,12 +221,12 @@ const MyDocs = (() => {
     msg.textContent = 'Reading the passport on this device…';
     try {
       const blob = await blobOf(f.id); if (!blob) { msg.textContent = 'The photo is not on this device yet. Open it once, then try again.'; return; }
-      const r = mrz(await Ocr.read(blob));
+      const r = await readPassport(blob);
       if (!r) { msg.textContent = 'Could not read the two code lines at the bottom of the photo page. Type the number and expiry, or try a sharper, straight photo.'; return; }
       const set = [];
       if (!form.elements.number.value.trim()) { form.elements.number.value = r.number; set.push('number'); }
       if (!form.elements.expiry.value) { form.elements.expiry.value = r.expiry; set.push('expiry'); }
-      msg.textContent = set.length ? `✓ Filled in the ${set.join(' and ')} from the photo. Check them, then Save.` : `Read ${r.number}, expiring ${day(r.expiry)}: already filled in.`;
+      msg.textContent = (set.length ? `✓ Filled in the ${set.join(' and ')} from the photo. Check them, then Save.` : `Read ${r.number}, expiring ${day(r.expiry)}: already filled in.`) + (r.sure ? '' : ` Compare the number with the passport: L and 1, S and 8, G and 6, Z and 5 can be misread.`);
     } catch (e) { msg.textContent = e.message || 'Could not read the photo.'; }
   }
   // My files on any trip, to link a scan or photo of the document
@@ -309,6 +346,7 @@ const MyDocs = (() => {
     'mydoc-add': () => editor(null),
     'mydoc-edit': (el) => { const d = store.docs.get(el.dataset.item); if (d && !d.deleted) editor(d); },
     'mydoc-import': (el) => importAll(el.dataset.trip),
+    'mydoc-read-all': (el) => { const t = el.dataset.trip && getTrip(el.dataset.trip); readAll(t ? forTrip(t) : all()); },
   });
   // Keep my documents pointed at the right person (they may join a trip after the document was added)
   // Visas and other one-trip papers copied in from a trip (v66 "Bring in", v68): the trip keeps the original
@@ -359,5 +397,5 @@ const MyDocs = (() => {
       if ((d.for_user || null) !== want || d.visibility !== 'private') await saveDoc({ ...d, visibility: 'private', for_user: want }, true);
     }
   }
-  return { all, forTrip, forTraveller, dtypeOf, mrz, blobOf, check, tripHTML, homeWarning, view, importable, relink, KINDS };
+  return { all, forTrip, forTraveller, dtypeOf, mrz, blobOf, readPassport, fillFromPhoto, unread, readAll, check, tripHTML, homeWarning, view, importable, relink, KINDS };
 })();

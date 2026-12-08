@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 79;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 80;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -1374,7 +1374,11 @@ const Ocr = (() => {
     el.onerror = () => { el.remove(); no(new Error('Could not download the text reader. Check the internet connection and try again.')); };
     document.head.appendChild(el);
   });
-  const worker = () => (loading ||= script().then(() => window.Tesseract.createWorker('eng')).catch((e) => { loading = null; throw e; }));
+  // A failed download inside the reader never settles by itself: give up after a while, so the next try starts afresh
+  const worker = () => (loading ||= script().then(() => Promise.race([
+    window.Tesseract.createWorker('eng', 1, { errorHandler: (e) => console.warn('ocr', e) }),
+    new Promise((_, no) => setTimeout(() => no(new Error('The text reader did not start. Check the internet connection and try again.')), 90000)),
+  ])).catch((e) => { loading = null; throw e; }));
   // A camera photo is far bigger than the reader needs; a smaller copy is read many times faster
   async function sized(file) {
     try {
@@ -1400,7 +1404,31 @@ const Ocr = (() => {
     const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(im, x, y, w, h, 0, 0, w, h);
     return c.toDataURL('image/png');
   }
-  return { scan, read: async (file) => (await scan(file)).text };
+  // The two code lines at the bottom of a passport photo page: read the lower part of the picture, enlarged, in
+  // grey, with only the letters those lines use. Upside-down photos are tried too. Returns the text of each try.
+  async function mrzTexts(file) {
+    const w = await worker(), bmp = await createImageBitmap(file), out = [];
+    const variants = [[0.55, 0], [0.55, 180], [0, 0]];   // [where the crop starts (share of height), rotation]
+    try {
+      await w.setParameters({ tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<', tessedit_pageseg_mode: '6' });
+      for (const [from, rot] of variants) {
+        const sy = rot ? 0 : Math.round(bmp.height * from), sh = bmp.height - (rot ? Math.round(bmp.height * from) : sy) || bmp.height;
+        const sc = Math.min(3, 2200 / bmp.width), c = document.createElement('canvas');
+        c.width = Math.round(bmp.width * sc); c.height = Math.round(sh * sc);
+        const g = c.getContext('2d'); g.filter = 'grayscale(1) contrast(1.4)';
+        if (rot) { g.translate(c.width, c.height); g.rotate(Math.PI); }
+        g.drawImage(bmp, 0, sy, bmp.width, sh, 0, 0, c.width, c.height);
+        const { data } = await w.recognize(c);
+        out.push(data.text || '');
+        if (typeof MyDocs !== 'undefined' && MyDocs.mrz(data.text)) break;
+      }
+    } finally {
+      bmp.close?.();
+      await w.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '3' }).catch(() => {});
+    }
+    return out;
+  }
+  return { scan, read: async (file) => (await scan(file)).text, mrzTexts };
 })();
 const imageFiles = (list) => [...(list || [])].filter((f) => /^image\//.test(f.type));
 // A file dropped anywhere must never make the browser leave Trips to show it; a picture opens Import.

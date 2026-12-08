@@ -45,7 +45,9 @@ const Docs = (() => {
   async function looksLikePassport(f, docType) {
     if (!/^image\//.test(f.type || '')) return false;
     try {
-      const text = await Promise.race([Ocr.read(f), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 25000))]);
+      const slow = (p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('slow')), 30000))]);
+      if (await slow(MyDocs.readPassport(f))) return true;
+      const text = await slow(Ocr.read(f));
       const flat = String(text || '').toUpperCase().replace(/\s+/g, '');
       return !!MyDocs.mrz(text) || /P[<«][A-Z]{3}[A-Z<«]{8,}/.test(flat) || (!['ticket', 'boarding', 'booking'].includes(docType) && /PASSPORT|PASSEPORT|PASAPORTE|REISEPASS|หนังสือเดินทาง|جواز/.test(String(text || '').toUpperCase()));
     } catch { return false; }
@@ -283,8 +285,11 @@ const Docs = (() => {
       return Object.keys(v).length ? [c, v] : null;
     }).filter(Boolean);
   }
+  // entries whose traveller's saved passport has only a photo: reading it first lets them fill
+  const toRead = (t) => !Sync.state.userId ? [] : MyDocs.unread(checks(t.id).filter((c) => isMineDoc(c) && (!c.data.number || !c.data.expiry) && MyDocs.dtypeOf(c.data.text) === 'passport')
+    .map((c) => MyDocs.forTraveller(t, c.data.traveller || myName(), 'passport')).filter(Boolean)).filter((d, i, a) => a.indexOf(d) === i);
   function checklistHTML(t) {
-    const list = checks(t.id), canFill = fillable(t).length;
+    const list = checks(t.id), canFill = fillable(t).length + toRead(t).length;
     const byWho = {};
     list.forEach((c) => { const k = whoFull(t.id, c.data.traveller || myName()); (byWho[k] = byWho[k] || []).push(c); });
     const row = (c) => {
@@ -330,10 +335,18 @@ const Docs = (() => {
         + (differs.length ? `<div class="small" style="margin-top:6px"><b>It says something different — your entry was kept:</b><div>${differs.join('</div><div>')}</div></div>` : '');
     };
     const fill = async (auto) => {
-      const me = ++turn, d = saved();
+      const me = ++turn, d = saved(); let photo = null;
+      if (d && kind() === 'passport' && MyDocs.unread([d]).length) {
+        btn.disabled = true; say('⏳ Reading the passport photo in My documents, on this device…');
+        try { const r = photo = await MyDocs.fillFromPhoto(d); if (me !== turn || !form.isConnected) return; if (!r) say('Could not read the code lines on the passport photo in My documents. Type the number and expiry, or link a sharper, straight photo there.'); }
+        catch (e) { if (me === turn) say(esc(e.message || 'Could not read the photo.')); }
+        finally { if (me === turn) btn.disabled = false; }
+        if (me !== turn || !form.isConnected) return;
+      }
       if (d) {
-        const x = d.data, linkable = x.fileId && [...form.elements.fileId.options].some((o) => o.value === x.fileId);
-        say(put([['number', x.number, 'number'], ['expiry', x.expiry, 'expiry', x.expiry && day(x.expiry)], ...(linkable ? [['fileId', x.fileId, 'scan', '']] : [])], 'from My documents'));
+        const x = store.docs.get(d.id).data, linkable = x.fileId && [...form.elements.fileId.options].some((o) => o.value === x.fileId);
+        say(put([['number', x.number, 'number'], ['expiry', x.expiry, 'expiry', x.expiry && day(x.expiry)], ...(linkable ? [['fileId', x.fileId, 'scan', '']] : [])], photo ? 'from the passport photo in My documents' : 'from My documents')
+          + (photo && !photo.sure ? '<div class="small" style="margin-top:6px;color:var(--orange)">⚠️ Compare the number with the passport: L and 1, S and 8, G and 6, Z and 5 can be misread.</div>' : ''));
         if (!(kind() === 'passport' && pic() && (!form.elements.number.value || !form.elements.expiry.value))) return;
       }
       const f = kind() === 'passport' && pic();
@@ -343,10 +356,10 @@ const Docs = (() => {
         const blob = await MyDocs.blobOf(f.id);
         if (me !== turn || !form.isConnected) return;
         if (!blob) { say('The photo is not on this device yet. Open it once, then try again.'); return; }
-        const r = MyDocs.mrz(await Ocr.read(blob));
+        const r = await MyDocs.readPassport(blob);
         if (me !== turn || !form.isConnected) return;
         if (!r) { say('Could not read the two code lines at the bottom of the photo page. Type the number and expiry, or add a sharper, straight photo.'); return; }
-        say(put([['number', r.number, 'number'], ['expiry', r.expiry, 'expiry', day(r.expiry)]], 'from the photo'));
+        say(put([['number', r.number, 'number'], ['expiry', r.expiry, 'expiry', day(r.expiry)]], 'from the photo') + (r.sure ? '' : '<div class="small" style="margin-top:6px;color:var(--orange)">⚠️ Compare the number with the passport: L and 1, S and 8, G and 6, Z and 5 can be misread.</div>'));
       } catch (e) { if (me === turn) say(esc(e.message || 'Could not read the photo.')); }
       finally { if (me === turn) btn.disabled = false; }
     };
@@ -663,9 +676,12 @@ const Docs = (() => {
     'dc-template': (el) => applyTemplate(el.dataset.id),
     'dc-add': (el) => checkForm(el.dataset.id),
     'dc-fill-all': async (el) => {
-      const list = fillable(getTrip(el.dataset.id)); if (!list.length) return;
+      const t = getTrip(el.dataset.id), photos = toRead(t);
+      if (photos.length) { toast('Reading the passport photo on this device…', 60000); for (const d of photos) await MyDocs.fillFromPhoto(d).catch((e) => console.warn('passport read', e)); }
+      const list = fillable(t);
+      if (!list.length) { toast('Could not read the code lines on the passport photo. Open the passport in My documents and type the number and expiry, or link a sharper, straight photo.', 6000); render(); return; }
       for (const [c, v] of list) await updateItem(c.id, (d) => Object.assign(d, v));
-      render(); toast(`Filled in ${list.length} from My documents — check the numbers and dates`, 4000);
+      render(); toast(`Filled in ${list.length} from My documents. Compare each number with the passport${photos.length ? ' (read from a photo: L and 1, S and 8 can be misread)' : ''}.`, 6000);
     },
     'dc-edit': (el) => { const c = store.docs.get(el.dataset.item); checkForm(c.data.tripId, c); },
     'dc-toggle': async (el, e) => { if (e.target.closest('.edit-mini, [data-act=open-file], a')) return; await updateItem(el.dataset.item, (d) => { d.packed = !d.packed; }); render(); },
