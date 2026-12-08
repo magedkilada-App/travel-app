@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 77;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 78;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -127,14 +127,14 @@ const SEC = {
 const SEC_KEYS = ['transport', 'car', 'housing', 'activities', 'food'];
 const fieldsOf = (sec, type) => SEC[sec].fieldsByType ? SEC[sec].fieldsByType[type] || Object.values(SEC[sec].fieldsByType)[0] : SEC[sec].fields;
 const SECTIONS = [
-  ['itinerary', 'Itinerary', '🗓'], ['transport', 'Transportation', '🚆'], ['car', 'Car rental & parking', '🚗'], ['flights', 'Flight tracking', '🛫'], ['housing', 'Housing', '🏨'],
+  ['itinerary', 'Itinerary', '🗓'], ['suggest', 'Suggestions', '💡'], ['transport', 'Transportation', '🚆'], ['car', 'Car rental & parking', '🚗'], ['flights', 'Flight tracking', '🛫'], ['housing', 'Housing', '🏨'],
   ['activities', 'Activities', '🎟'], ['food', 'Food', '🍽'], ['map', 'Map', '🗺'], ['weather', 'Weather', '⛅️'],
   ['todo', 'To-do list', '✅'], ['packing', 'Packing list', '🧳'], ['shopping', 'Shopping list', '🛍'], ['notes', 'Notes', '📝'], ['tips', 'Local tips & phrases', '💬'],
   ['documents', 'Documents', '🛂'], ['health', 'Health & insurance', '🩺'], ['expenses', 'Expenses', '💵'], ['currency', 'Currency', '💱'],
   ['calendar', 'Calendar', '📅'],
 ];
 const GROUPS = [
-  ['go', 'Getting around and staying', ['itinerary', 'transport', 'car', 'flights', 'housing', 'activities', 'food', 'map', 'weather']],
+  ['go', 'Getting around and staying', ['itinerary', 'suggest', 'transport', 'car', 'flights', 'housing', 'activities', 'food', 'map', 'weather']],
   ['lists', 'Lists', ['todo', 'packing', 'shopping', 'notes', 'tips']],
   ['papers', 'Paperwork and money', ['documents', 'health', 'expenses', 'currency']],
 ];
@@ -604,6 +604,7 @@ function tileStatus(t, k) {
     case 'health': { const h = tripItems(t.id, 'health'), m = MyDocs.forTrip(t, ['health', 'travel']);
       const gap = h.some((x) => x.data.htype === 'travel' && Docs.coverGap(t, x.data)) || m.some((x) => MyDocs.check(t, x.data).level === 'red');
       return h.length + m.length ? (gap ? '⚠️ Cover gap' : plural(h.length + m.length, 'item')) : ''; }
+    case 'suggest': return Suggest.tileLine(t);
     case 'expenses': return Money.totalLine(t);
     case 'currency': return Money.rateLine(t);
   }
@@ -628,6 +629,7 @@ function viewTripHome(t) {
       <button class="icon-btn lb" data-act="edit-trip" data-id="${t.id}" aria-label="Edit trip name, dates and places"><span class="ib-i">Edit</span></button></div></div>
     ${Cover.hero(t, s)}
     ${claudeBanner(t)}
+    ${Suggest.homeRow(t)}
     ${nextUp(t)}
     ${Docs.passesStrip(t)}
     ${MyDocs.homeWarning(t)}
@@ -2375,7 +2377,7 @@ window.addEventListener('view-only-reverted', (e) => toast(`👀 View only — $
 const CHANGE_NOUN = { transport: 'booking', car: 'car booking', housing: 'stay', activities: 'activity', food: 'restaurant', todo: 'to-do',
   packing: 'packing item', shopping: 'shopping item', expenses: 'expense', itinerary: 'itinerary entry', destinations: 'place',
   notebook: 'note', tips: 'tip', phrases: 'phrase', travellers: 'traveller' };
-const ITEM_NOUN = { doccheck: 'a documents checklist entry', health: 'health & insurance details', claude: 'suggestions from Claude' };
+const ITEM_NOUN = { doccheck: 'a documents checklist entry', health: 'health & insurance details', claude: 'suggestions from Claude', suggest: 'a suggestion' };
 function describeTripChanges(before, after) {
   const out = [], q = (s) => `“${String(s).length > 50 ? String(s).slice(0, 49) + '…' : s}”`;
   const name = (k, x) => x.title || x.text || x.name || (k === 'expenses' ? `${x.amount} ${x.currency}` : '');
@@ -2429,7 +2431,7 @@ function showRemoteChanges(list) {
   }
 }
 window.addEventListener('lang-changed', () => render()); // dates and numbers are drawn in the chosen language
-window.addEventListener('remote-changes', async (e) => { await loadAll(); showRemoteChanges(e.detail || []); });
+window.addEventListener('remote-changes', async (e) => { await loadAll(); showRemoteChanges(e.detail || []); Suggest.reconcile().then((n) => { if (n && !$('.sheet-bg')) render(); }).catch(() => {}); });
 window.addEventListener('blob-ready', () => { const s = route().sec; if ((s === 'documents' || s === 'health') && !$('.sheet-bg') && !$('.viewer')) render(); });
 Sync.on(() => {
   Countdown.badge();

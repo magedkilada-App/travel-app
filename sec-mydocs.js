@@ -62,6 +62,15 @@ const MyDocs = (() => {
     return hit ? hit.name : null;
   }
   const forTrip = (t, kinds) => all().filter((d) => (!kinds || kinds.includes(d.data.dtype)) && people(d.data).some((n) => onTrip(t, n)));
+  // One traveller's saved document of a kind on this trip (the one valid longest), to fill in a checklist entry
+  function forTraveller(t, name, dtype) {
+    const want = low(onTrip(t, name || myName()) || name || myName());
+    return forTrip(t, [dtype]).filter((d) => people(d.data).some((n) => low(onTrip(t, n)) === want))
+      .sort((a, b) => (b.data.expiry || '').localeCompare(a.data.expiry || ''))[0] || null;
+  }
+  // What kind of document a checklist entry is about, from its text ("Passport", "Visa for Japan"…)
+  const dtypeOf = (text) => /passport|جواز|หนังสือเดินทาง/i.test(text) ? 'passport' : /\bvisa\b|residence|permit|วีซ่า/i.test(text) ? 'visa'
+    : /licen[cs]e|driving|ใบขับขี่/i.test(text) ? 'licence' : /\bid\b|identity|national|บัตรประชาชน/i.test(text) ? 'id' : null;
 
   // { level: 'red' | 'orange' | 'ok' | '', text }
   function check(t, x) {
@@ -350,5 +359,5 @@ const MyDocs = (() => {
       if ((d.for_user || null) !== want || d.visibility !== 'private') await saveDoc({ ...d, visibility: 'private', for_user: want }, true);
     }
   }
-  return { all, forTrip, check, tripHTML, homeWarning, view, importable, relink, KINDS };
+  return { all, forTrip, forTraveller, dtypeOf, mrz, blobOf, check, tripHTML, homeWarning, view, importable, relink, KINDS };
 })();

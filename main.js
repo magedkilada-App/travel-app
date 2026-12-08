@@ -33,6 +33,7 @@
   await ensureStarterTemplates();   // after sign-in is known, so starter templates get per-user ids
   await repairPastedPictures().catch((e) => console.warn('repair', e));
   await MyDocs.relink().catch((e) => console.warn('mydocs', e));   // my passport and insurance from any trip
+  await Suggest.reconcile().catch((e) => console.warn('suggest', e));   // suggestions everyone agreed to while this device was away
   render();
   Countdown.badge();
   if (recovery) passwordSheet(recovery);

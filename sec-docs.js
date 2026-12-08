@@ -251,8 +251,22 @@ const Docs = (() => {
     if (months < 12) return `<div class="meta" style="color:var(--orange)">Valid until ${esc(fmtDay(x.expiry, { day: 'numeric', month: 'short', year: 'numeric' }))} — ${months < 1 ? 'less than a month' : Math.floor(months) + ' month' + (Math.floor(months) === 1 ? '' : 's')} after the trip.${extra}</div>`;
     return `<div class="meta">Valid until ${esc(fmtDay(x.expiry, { day: 'numeric', month: 'short', year: 'numeric' }))}</div>`;
   }
+  // Checklist entries of mine still missing a number or expiry that My documents can fill: [entry, values]
+  function fillable(t) {
+    if (!Sync.state.userId) return [];
+    const files = new Set(tripFiles(t.id).map((f) => f.id));
+    return checks(t.id).filter((c) => isMineDoc(c) && (!c.data.number || !c.data.expiry)).map((c) => {
+      const k = MyDocs.dtypeOf(c.data.text), d = k && MyDocs.forTraveller(t, c.data.traveller || myName(), k);
+      if (!d) return null;
+      const v = {};
+      if (!c.data.number && d.data.number) v.number = d.data.number;
+      if (!c.data.expiry && d.data.expiry) v.expiry = d.data.expiry;
+      if (Object.keys(v).length && !c.data.fileId && files.has(d.data.fileId)) v.fileId = d.data.fileId;
+      return Object.keys(v).length ? [c, v] : null;
+    }).filter(Boolean);
+  }
   function checklistHTML(t) {
-    const list = checks(t.id);
+    const list = checks(t.id), canFill = fillable(t).length;
     const byWho = {};
     list.forEach((c) => { const k = whoFull(t.id, c.data.traveller || myName()); (byWho[k] = byWho[k] || []).push(c); });
     const row = (c) => {
@@ -267,8 +281,64 @@ const Docs = (() => {
       ${list.length ? Object.entries(byWho).map(([who, l]) => `${Object.keys(byWho).length > 1 || isShared(t.id) ? `<div class="sub" style="margin:10px 4px 6px">${esc(who)} · ${l.filter((c) => c.data.packed).length} of ${l.length} ticked</div>` : ''}<div class="group">${l.map(row).join('')}</div>`).join('')
         : '<div class="group"><div class="row muted small" style="cursor:default">No checklist yet — start from the template below.</div></div>'}
       <div class="toolbar"><button class="btn primary" data-act="dc-template" data-id="${t.id}">＋ Checklist from template</button><button class="btn" data-act="dc-add" data-id="${t.id}">＋ Item</button>
-        ${list.length ? `<button class="btn" data-act="dc-save-template" data-id="${t.id}">Save as template</button>` : ''}</div>
+        ${list.length ? `<button class="btn" data-act="dc-save-template" data-id="${t.id}">Save as template</button>` : ''}${canFill ? `<button class="btn" data-act="dc-fill-all" data-id="${t.id}">✨ Fill in ${canFill} from My documents</button>` : ''}</div>
       <p class="hint">Checklist items, numbers and expiry dates are private to you unless you switch on sharing for an item. Entry rules (visas, passport validity) differ by country — check the <a href="https://www.iatatravelcentre.com/" target="_blank" rel="noopener">IATA Travel Centre</a> or the destination’s official embassy site.</p>`;
+  }
+  // Passport (ID, visa, licence) checklist entries fill their number, expiry and scan the way insurance fills from
+  // its policy — but nothing leaves the device: first from the traveller's saved copy in My documents, otherwise
+  // (passports) from the two code lines on a photo of the photo page, read on this device and checked with their
+  // own check digits. Only empty boxes are filled; the person checks and saves.
+  function wireDocFill(form, tripId) {
+    const btn = $('[data-dc-fill]', form), msg = $('#dc-msg', form); if (!btn) return;
+    const t = getTrip(tripId), typed = new Set(); let turn = 0;
+    form.addEventListener('input', (e) => { if (e.target.name) typed.add(e.target.name); });
+    const kind = () => MyDocs.dtypeOf(form.elements.text.value);
+    const saved = () => kind() && Sync.state.userId ? MyDocs.forTraveller(t, form.elements.traveller.value.trim() || myName(), kind()) : null;
+    const pic = () => { const f = store.docs.get(form.elements.fileId.value); return f && !f.deleted && /^image\//.test(f.data.type || '') ? f : null; };
+    const day = (iso) => fmtDay(iso, { day: 'numeric', month: 'short', year: 'numeric' });
+    const say = (html) => { msg.innerHTML = html ? `<div class="preview-box" style="margin:8px 0;font-size:14px">${html}</div>` : ''; };
+    const paint = () => { btn.hidden = !(saved() || (kind() === 'passport' && pic())); };
+    // put values into the empty boxes; report what was filled and what differs from what is typed
+    const put = (vals, from) => {
+      const done = [], differs = [];
+      for (const [k, v, label, show] of vals) {
+        if (!v) continue;
+        const el = form.elements[k], cur = el.value.trim();
+        if (cur === v) continue;
+        if (!cur && !typed.has(k)) { el.value = v; el.classList.add('filled'); done.push(label); }
+        else if (cur) differs.push(`${label}: <span data-no-tr>${esc(show || v)}</span>`);
+      }
+      return (done.length ? `<b>✨ Filled in the ${done.join(' and ')} ${from}.</b> <span class="small">Check them, then Save.</span>` : `<b>Nothing new to fill in ${from}.</b>`)
+        + (differs.length ? `<div class="small" style="margin-top:6px"><b>It says something different — your entry was kept:</b><div>${differs.join('</div><div>')}</div></div>` : '');
+    };
+    const fill = async (auto) => {
+      const me = ++turn, d = saved();
+      if (d) {
+        const x = d.data, linkable = x.fileId && [...form.elements.fileId.options].some((o) => o.value === x.fileId);
+        say(put([['number', x.number, 'number'], ['expiry', x.expiry, 'expiry', x.expiry && day(x.expiry)], ...(linkable ? [['fileId', x.fileId, 'scan', '']] : [])], 'from My documents'));
+        if (!(kind() === 'passport' && pic() && (!form.elements.number.value || !form.elements.expiry.value))) return;
+      }
+      const f = kind() === 'passport' && pic();
+      if (!f) { if (!auto && !d) say('Nothing to fill in from: add this person’s passport to My documents, or add a photo of its photo page as the scan.'); return; }
+      btn.disabled = true; say('⏳ Reading the passport on this device…');
+      try {
+        const blob = await MyDocs.blobOf(f.id);
+        if (me !== turn || !form.isConnected) return;
+        if (!blob) { say('The photo is not on this device yet. Open it once, then try again.'); return; }
+        const r = MyDocs.mrz(await Ocr.read(blob));
+        if (me !== turn || !form.isConnected) return;
+        if (!r) { say('Could not read the two code lines at the bottom of the photo page. Type the number and expiry, or add a sharper, straight photo.'); return; }
+        say(put([['number', r.number, 'number'], ['expiry', r.expiry, 'expiry', day(r.expiry)]], 'from the photo'));
+      } catch (e) { if (me === turn) say(esc(e.message || 'Could not read the photo.')); }
+      finally { if (me === turn) btn.disabled = false; }
+    };
+    btn.addEventListener('click', () => fill(false));
+    form.elements.text.addEventListener('input', paint);
+    form.elements.traveller.addEventListener('input', paint);
+    form.elements.fileId.addEventListener('change', () => { paint(); if (kind() === 'passport' && pic() && (!form.elements.number.value || !form.elements.expiry.value)) fill(true); });
+    paint();
+    // an entry with nothing typed yet: fill it straight away, as insurance does when its policy is attached
+    if (!form.elements.number.value && !form.elements.expiry.value && (saved() || (kind() === 'passport' && pic()))) fill(true);
   }
   function checkForm(tripId, c, pre = {}) {
     const x = c ? c.data : { text: '', traveller: pre.traveller || myName(), expiry: '', number: '', fileId: '', packed: false };
@@ -279,13 +349,15 @@ const Docs = (() => {
       body: `<div class="group">${fld('Item', inp('text', x.text, 'placeholder="e.g. Passport" autofocus'))}${travellerField(tripId, x.traveller)}
         ${fld('Expires', inp('expiry', x.expiry || '', 'type="date"'))}${fld('Number', inp('number', x.number || '', 'placeholder="Optional" autocapitalize="characters"'))}
         ${fld('Scan', sel('fileId', [['', 'None'], ...files.map((f) => [f.id, (isPrivate(f) ? '🔒 ' : '') + (f.data.title || f.data.name)])], x.fileId || ''))}</div>
-        <div class="toolbar"><button type="button" class="btn" data-scan>＋ Add a scan</button></div>
+        <div class="toolbar"><button type="button" class="btn" data-scan>＋ Add a scan</button>${mine ? '<button type="button" class="btn" data-dc-fill hidden>✨ Fill in number and expiry</button>' : ''}</div><div id="dc-msg" role="status"></div>
         ${mine ? shareSwitch(c ? !isPrivate(c) : false, 'Share with trip members', 'Off: only you see this item, its number and its expiry date.') : ''}`,
       onOpen(form) {
+        wireDocFill(form, tripId);
         $('[data-scan]', form).addEventListener('click', () => uploadSheet(tripId, { docType: /passport/i.test(form.elements.text.value) ? 'passport' : /visa/i.test(form.elements.text.value) ? 'visa' : /\bid\b|identity/i.test(form.elements.text.value) ? 'id' : 'other', title: form.elements.text.value, traveller: form.elements.traveller.value }, (ids) => {
           const s = form.elements.fileId;
           const f = store.docs.get(ids[0]);
           s.insertAdjacentHTML('beforeend', `<option value="${f.id}">${isPrivate(f) ? '🔒 ' : ''}${esc(f.data.title || f.data.name)}</option>`); s.value = f.id;
+          s.dispatchEvent(new Event('change', { bubbles: true }));
         }));
       },
       async onSave(v, form) {
@@ -307,13 +379,21 @@ const Docs = (() => {
       sheet({
         title: tp.data.name,
         saveLabel: 'Add',
-        body: `<div class="group">${travellerField(tripId, myName())}</div><p class="hint">Adds ${tp.data.items.length} items for this traveller, private to you. Items they already have are skipped.</p>`,
+        body: `<div class="group">${travellerField(tripId, myName())}</div><p class="hint">Adds ${tp.data.items.length} items for this traveller, private to you. Items they already have are skipped. A passport, ID, visa or licence they keep in My documents gets its number and expiry filled in.</p>`,
         async onSave(v) {
           const who = v.traveller.trim() || myName();
           const have = new Set(checks(tripId).filter((c) => whoName(tripId, c.data.traveller || myName()) === whoName(tripId, who)).map((c) => c.data.text.toLowerCase()));
-          let n = 0;
-          for (const it of tp.data.items) if (!have.has(it.text.toLowerCase())) { await newItem(tripId, 'doccheck', { text: it.text, traveller: who, packed: false, expiry: '', number: '', fileId: '' }, 'private'); n++; }
-          render(); toast(`${n} item${n === 1 ? '' : 's'} added`);
+          let n = 0, filled = 0;
+          const t = getTrip(tripId), files = new Set(tripFiles(tripId).map((f) => f.id));
+          for (const it of tp.data.items) {
+            if (have.has(it.text.toLowerCase())) continue;
+            // a passport, ID, visa or licence this traveller keeps in My documents: its number, expiry and copy
+            const k = MyDocs.dtypeOf(it.text), d = k && Sync.state.userId ? MyDocs.forTraveller(t, who, k) : null;
+            const x = d ? { expiry: d.data.expiry || '', number: d.data.number || '', fileId: files.has(d.data.fileId) ? d.data.fileId : '' } : { expiry: '', number: '', fileId: '' };
+            if (x.expiry || x.number) filled++;
+            await newItem(tripId, 'doccheck', { text: it.text, traveller: who, packed: false, ...x }, 'private'); n++;
+          }
+          render(); toast(`${n} item${n === 1 ? '' : 's'} added${filled ? ` · ${filled} filled in from My documents` : ''}`, filled ? 4000 : 2500);
         },
       });
     });
@@ -564,6 +644,11 @@ const Docs = (() => {
     'doc-upload': (el) => uploadSheet(el.dataset.id),
     'dc-template': (el) => applyTemplate(el.dataset.id),
     'dc-add': (el) => checkForm(el.dataset.id),
+    'dc-fill-all': async (el) => {
+      const list = fillable(getTrip(el.dataset.id)); if (!list.length) return;
+      for (const [c, v] of list) await updateItem(c.id, (d) => Object.assign(d, v));
+      render(); toast(`Filled in ${list.length} from My documents — check the numbers and dates`, 4000);
+    },
     'dc-edit': (el) => { const c = store.docs.get(el.dataset.item); checkForm(c.data.tripId, c); },
     'dc-toggle': async (el, e) => { if (e.target.closest('.edit-mini, [data-act=open-file], a')) return; await updateItem(el.dataset.item, (d) => { d.packed = !d.packed; }); render(); },
     'dc-save-template': (el) => saveTemplate(checks(el.dataset.id).map((c) => ({ text: c.data.text, cat: 'Documents' })).filter((x, i, a) => a.findIndex((y) => y.text.toLowerCase() === x.text.toLowerCase()) === i), 'documents'),
