@@ -1,6 +1,14 @@
 /* Thai for the app's own text (see i18n.js). Key = the English exactly as the app shows it;
    {0} {1} … = parts that change. Machine-assisted translation: corrections welcome. */
 window.TH = {
+"Bring your passport": "นำหนังสือเดินทางไปด้วย",
+"Bring your ID card": "นำบัตรประชาชนไปด้วย",
+"Bring your visa": "นำวีซ่าไปด้วย",
+"kept under Documents": "เก็บไว้ในเอกสาร",
+"Remind to bring": "เตือนให้นำไปด้วย",
+"Tap to attach a ticket or confirmation (✓ = attached). Passports, IDs, visas and insurance stay under Documents.": "แตะเพื่อแนบตั๋วหรือใบยืนยัน (✓ = แนบแล้ว) หนังสือเดินทาง บัตรประชาชน วีซ่า และประกันจะอยู่ในเอกสารเท่านั้น",
+"No tickets or confirmations on this trip yet.": "ยังไม่มีตั๋วหรือใบยืนยันในทริปนี้",
+"Kept under Documents, with a reminder to bring it": "เก็บไว้ในเอกสารแล้ว พร้อมเตือนให้นำไปด้วย",
 "(IATA Travel Centre) or the destination’s embassy.": "(IATA Travel Centre) หรือสถานทูตของประเทศปลายทาง",
 "(all {0} stops)": "(ทั้ง {0} จุดแวะ)",
 "(approx.)": "(โดยประมาณ)",

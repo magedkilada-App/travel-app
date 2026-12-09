@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 83;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 84;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -665,13 +665,32 @@ function viewSection(t, sec) {
 }
 
 // ---------------------------------------------------------------- booking-like sections
+// Passports, IDs, visas, insurance and health papers live under Documents only, never on a booking or
+// an activity. An entry shows a reminder to bring the passport / ID / visa instead (x.bring). Older
+// entries that had such a paper attached get the reminder from it until they are next saved.
+const BRING = [['passport', '🛂', 'Bring your passport'], ['id', '🪪', 'Bring your ID card'], ['visa', '📑', 'Bring your visa']];
+const PAPER_TYPES = ['passport', 'id', 'visa', 'insurance', 'health'];
+const paperType = (fid) => { const f = store.docs.get(fid); return f && !f.deleted && PAPER_TYPES.includes(f.data.docType) ? f.data.docType : ''; };
+// → { files: ids that may stay on the entry, bring: reminders those papers stand for }
+function splitPapers(ids) {
+  const files = [], bring = [];
+  for (const id of ids || []) { const p = paperType(id); if (!p) files.push(id); else if (BRING.some((b) => b[0] === p)) bring.push(p); }
+  return { files, bring };
+}
+const bringOf = (x) => BRING.map((b) => b[0]).filter((k) => (x.bring || []).includes(k) || splitPapers(x.fileIds).bring.includes(k));
+// pictures added to an entry: confirmations are attached, papers become a reminder
+function attachTo(y, ids) {
+  const { files, bring } = splitPapers(ids);
+  y.fileIds = [...new Set([...(y.fileIds || []), ...files])];
+  if (bring.length) y.bring = [...new Set([...(y.bring || []), ...bring])];
+  return y;
+}
 function fileChips(x) {
-  if (!x.fileIds?.length) return '';
-  return `<div class="chips" style="padding:6px 0 0">${x.fileIds.map((fid) => {
-    const f = store.docs.get(fid);
-    if (!f || f.deleted) return '';
-    return `<button class="chip small" data-act="open-file" data-file="${fid}">${isPrivate(f) ? '🔒' : '📎'} ${esc(f.data.title || f.data.name)}</button>`;
-  }).join('')}</div>`;
+  const bring = bringOf(x).map((k) => BRING.find((b) => b[0] === k));
+  const files = splitPapers(x.fileIds).files.map((fid) => store.docs.get(fid)).filter((f) => f && !f.deleted);
+  if (!bring.length && !files.length) return '';
+  return `${bring.map(([, i, l]) => `<div class="meta"><span>${i}</span> <b>${l}</b> · <span>kept under Documents</span></div>`).join('')}
+    ${files.length ? `<div class="chips" style="padding:6px 0 0">${files.map((f) => `<button class="chip small" data-act="open-file" data-file="${f.id}">${isPrivate(f) ? '🔒' : '📎'} ${esc(f.data.title || f.data.name)}</button>`).join('')}</div>` : ''}`;
 }
 function itemCard(t, sec, x) {
   const [, icon] = typeInfo(sec, x.type);
@@ -981,10 +1000,13 @@ function itemForm(tripId, sec, item, prefill, draft) {
   if (!t) return;
   const x = draft || (item ? structuredClone(item) : Object.assign({ type: S.types ? S.types[0][0] : '', title: '', from: '', to: '', date: defaultDate(t.data) || '', time: '', endDate: '', endTime: '', place: '', conf: '', link: '', details: '', fileIds: [] }, prefill || {}));
   if (!item && !draft && sec === 'housing' && !prefill?.date && t.data.start) { x.date = t.data.start; x.endDate = t.data.end || ''; }
-  x.fileIds = x.fileIds || [];
+  x.bring = bringOf(x);
+  x.fileIds = splitPapers(x.fileIds).files;   // a passport attached earlier comes off when this is saved; the reminder stays
   const fields = fieldsOf(sec, x.type);
   const twoLoc = sec === 'transport' || (sec === 'car' && x.type !== 'parking');
-  const pickHTML = () => tripFiles(tripId).map((f) => `<button type="button" class="chip ${x.fileIds.includes(f.id) ? 'on' : ''}" data-fid="${f.id}">${isPrivate(f) ? '🔒' : '📎'} ${esc(f.data.title || f.data.name)}</button>`).join('') || '<span class="small muted">No documents on this trip yet.</span>';
+  const canBring = !(sec === 'car' && x.type === 'parking');
+  const pickHTML = () => tripFiles(tripId).filter((f) => !paperType(f.id)).map((f) => `<button type="button" class="chip ${x.fileIds.includes(f.id) ? 'on' : ''}" data-fid="${f.id}">${x.fileIds.includes(f.id) ? '✓' : '＋'} ${isPrivate(f) ? '🔒' : '📎'} ${esc(f.data.title || f.data.name)}</button>`).join('') || '<span class="small muted">No tickets or confirmations on this trip yet.</span>';
+  const bringHTML = () => BRING.map(([k, i, l]) => `<button type="button" class="chip ${x.bring.includes(k) ? 'on' : ''}" data-bring="${k}"><span>${i}</span> <span>${l}</span></button>`).join('');
   const locRow = (key, label) => fld(label, `<div class="grow"><div class="small muted" data-loc-label="${key}">${esc(x[key]?.label || 'Found on save')}</div><div class="loc-btns"><button type="button" class="copy-btn" data-open-loc="${key}">Maps ↗</button><button type="button" class="copy-btn" data-find-loc="${key}">Set pin</button></div></div>`);
   const cur = x.currency || Money.localCurrency(t) || settings.home;
   const fieldHTML = ([k, label, kind]) => {
@@ -1004,7 +1026,9 @@ function itemForm(tripId, sec, item, prefill, draft) {
       <div class="group">${twoLoc ? locRow('loc', sec === 'car' ? 'Pick-up' : 'From') + locRow('loc2', sec === 'car' ? 'Drop-off' : 'To') : locRow('loc', 'Location')}</div>
       <p class="hint">Looked up once from the ${sec === 'transport' ? 'From / To' : 'address or name'} when you save. Tap Set pin to pick the right place, or paste an Apple / Google Maps link as the address.</p>
       <h2 class="section">${sec === 'car' && x.type === 'parking' ? 'Photo of the spot / ticket' : 'Documents'}</h2>
+        ${sec === 'car' && x.type === 'parking' ? '' : '<p class="hint">Tap to attach a ticket or confirmation (✓ = attached). Passports, IDs, visas and insurance stay under Documents.</p>'}
         <div class="chips" id="file-pick">${pickHTML()}</div>
+        ${canBring ? `<h2 class="section">Remind to bring</h2><div class="chips" id="bring-pick">${bringHTML()}</div>` : ''}
         <div class="toolbar"><button type="button" class="btn" data-upload-here>＋ ${sec === 'car' && x.type === 'parking' ? 'Add photo' : sec === 'food' ? 'Add picture of the reservation' : 'Add ticket or confirmation'}</button></div>`,
     onOpen(form) {
       $('#types', form)?.addEventListener('click', (e) => {
@@ -1017,12 +1041,21 @@ function itemForm(tripId, sec, item, prefill, draft) {
       });
       $('#file-pick', form)?.addEventListener('click', (e) => {
         const c = e.target.closest('[data-fid]'); if (!c) return;
-        c.classList.toggle('on');
-        x.fileIds = $$('#file-pick .chip.on', form).map((y) => y.dataset.fid);
+        const id = c.dataset.fid;
+        x.fileIds = x.fileIds.includes(id) ? x.fileIds.filter((y) => y !== id) : [...x.fileIds, id];
+        $('#file-pick', form).innerHTML = pickHTML();
+      });
+      $('#bring-pick', form)?.addEventListener('click', (e) => {
+        const c = e.target.closest('[data-bring]'); if (!c) return;
+        const k = c.dataset.bring;
+        x.bring = x.bring.includes(k) ? x.bring.filter((y) => y !== k) : [...x.bring, k];
+        $('#bring-pick', form).innerHTML = bringHTML();
       });
       $('[data-upload-here]', form)?.addEventListener('click', () => {
-        Docs.uploadSheet(tripId, { docType: sec === 'transport' ? 'ticket' : sec === 'car' && x.type === 'parking' ? 'other' : 'booking', title: form.elements.title.value || (x.type === 'parking' ? 'Parking spot' : '') }, async (ids) => {
-          x.fileIds.push(...ids); $('#file-pick', form).innerHTML = pickHTML();
+        Docs.uploadSheet(tripId, { docType: sec === 'transport' ? 'ticket' : sec === 'car' && x.type === 'parking' ? 'other' : 'booking', title: form.elements.title.value || (x.type === 'parking' ? 'Parking spot' : '') }, async (all) => {
+          attachTo(x, all); const ids = splitPapers(all).files;
+          $('#file-pick', form).innerHTML = pickHTML(); if ($('#bring-pick', form)) $('#bring-pick', form).innerHTML = bringHTML();
+          if (!ids.length) { toast('Kept under Documents, with a reminder to bring it', 4000); return; }
           if (!(sec === 'car' && x.type === 'parking') && await Pics.fillForm(form, tripId, sec, item, ids)) x.filled = true;
         });
       });
@@ -1047,6 +1080,7 @@ function itemForm(tripId, sec, item, prefill, draft) {
     async onSave(v) {
       if (!Object.entries(v).some(([k, val]) => k !== 'type' && k !== 'currency' && String(val).trim())) { toast('Nothing to save yet'); return false; }
       const it = { id: item?.id || uid(), fileIds: x.fileIds };
+      if (canBring && (x.bring.length || item?.bring)) it.bring = x.bring;
       if (S.types) it.type = v.type;
       for (const [k] of fields) it[k] = String(v[k] ?? '').trim();
       if (v.currency) it.currency = v.currency;
@@ -1714,7 +1748,7 @@ function importNote(initialImages) {
           if (SEC_KEYS.includes(x.sec)) {
             const y = x.twin && (x.same || !x.second) && d[x.sec].find((z) => z.id === x.twin.id);
             if (y) { Pics.apply(y, x.data, attach); done.push({ sec: x.sec, updated: true, ...structuredClone(y) }); continue; }
-            const it = { ...blank, ...x.data, id: uid(), fileIds: [...attach] };
+            const it = attachTo({ ...blank, ...x.data, id: uid(), fileIds: [] }, attach);
             if (x.sec === 'transport' && !SEC.transport.types.some((t) => t[0] === it.type)) it.type = 'other';
             if (x.sec === 'housing') it.type = it.type || 'hotel';
             if (x.second || !dup(x.sec, it)) { d[x.sec].push(it); done.push({ sec: x.sec, ...structuredClone(it) }); }

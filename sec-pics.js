@@ -94,8 +94,8 @@ const Pics = (() => {
     if ((v.place || '') !== (y.place || '') && y.locQ === '__manual') { delete y.locQ; delete y.loc; }   // a new address is looked up again
     for (const k of DATA) if (v[k] !== undefined) y[k] = v[k];
     if (data.type && !y.type) y.type = data.type;
-    y.fileIds = [...new Set([...(y.fileIds || []), ...fileIds])];
-    return y;
+    if (data.bring?.length) y.bring = [...new Set([...(y.bring || []), ...data.bring])];
+    return attachTo(y, fileIds);   // a passport picture becomes a reminder, not an attachment
   }
   async function update(tripId, sec, id, data, fileIds) {
     let out = null;
@@ -206,7 +206,7 @@ const Pics = (() => {
             if (vals[i].place !== undefined && vals[i].place !== (y.place || '') && y.locQ === '__manual') { delete y.locQ; delete y.loc; }   // a new address is looked up again
             it = Object.assign(y, vals[i]);
           } else { it = { title: '', date: '', time: '', endDate: '', endTime: '', place: '', conf: '', link: '', details: '', ...b.data, ...vals[i], id: uid() }; it.type = typeOf(b); d[b.sec].push(it); }
-          it.fileIds = [...new Set([...(it.fileIds || []), ...files])];
+          attachTo(it, files);
           const off = new Set(Object.keys(v).filter((k) => k.startsWith(`b${i}_plan_`)).map((k) => k.slice(`b${i}_plan_`.length)));
           if (off.size) d.itinerary = d.itinerary.filter((x) => !off.has(x.id));
           saved.push({ sec: b.sec, updated: !!y, ...structuredClone(it) });
