@@ -530,6 +530,39 @@ const Extract = (() => {
       }
     }
 
+    // ---- a stay laid out as a form (Agoda, Booking.com, Expedia): "Property :", "Arrival :", "Departure :" labels,
+    // their values beside them or on the line below (a picture is read in rows, so two columns get mixed)
+    {
+      const PROP = /^\s*(?:property|hotel(?: name)?|accommodation)\s*[:：]\s*(.*)$/i;
+      const IN = /\b(?:arrival|check[\s-]?in)(?: date)?\s*[:：]/i, OUT = /\b(?:departure|check[\s-]?out)(?: date)?\s*[:：]/i;
+      const pi = lines.findIndex((l, k) => !used.has(k) && PROP.test(l)), ai = lines.findIndex((l, k) => !used.has(k) && IN.test(l));
+      if (pi >= 0 && ai >= 0) {
+        const cells = (l) => l.split('\t').map((s) => s.trim()).filter(Boolean);
+        let name = cells(PROP.exec(lines[pi])[1]).join(' ');
+        // a name that goes on to the next line: "(Grande" … "Centre Point Lumphini Bangkok)"
+        for (let k = pi + 1; k < Math.min(lines.length, pi + 3) && /\([^)]*$/.test(name); k++) name += ' ' + (cells(lines[k]).pop() || '');
+        const par = /\(([^()]*\p{Lu}[^()]*)\)/u.exec(name);   // the name in Latin letters after the local one
+        if (par) name = par[1];
+        name = tidy(name.replace(/[()]/g, ''));
+        const near = (i) => lines.slice(i, i + 3).flatMap((l) => Parse.dates(l).map((d) => d.iso));
+        const di = lines.findIndex((l) => OUT.test(l)), ds = near(ai), din = ds[0] || '';
+        const dout = (di === ai ? ds[1] : di >= 0 ? near(di).find((x) => x > din) : '') || ds.find((x) => x > din) || '';
+        if (name.length > 2 && din && /\p{L}{3}/u.test(name)) {
+          const all = lines.join('\n'), ad = lines.findIndex((l) => /^\s*address\s*[:：]/i.test(l));
+          // the address up to the first part the reader could not make out
+          const parts = ad >= 0 ? cells(lines[ad].replace(/^\s*address\s*[:：]\s*/i, '')).join(' ').split(/,\s*/) : [];
+          const place = parts.slice(0, (parts.findIndex((p) => !/^[\p{L}\d][\p{L}\d .'’-]{3,}$/u.test(p.trim())) + 1 || parts.length + 1) - 1).join(', ');
+          const room = lines.find((l) => /\b(room|suite|king|queen|twin|double)\b/i.test(l) && !/check|number of|^\s*room type\s*[:：]?\s*$/i.test(l));
+          const via = /\b(agoda|booking\.com|expedia|hotels\.com|trip\.com|airbnb)\b/i.exec(all);
+          items.push({ sec: 'housing', data: {
+            type: 'hotel', title: name.slice(0, 80), place, date: din, time: '', endDate: dout, endTime: '', conf: conf(all), link: '',
+            details: [room && tidy(cells(room).filter((c) => /\b(room|suite|king|queen|twin|double)\b/i.test(c)).join(' ')), via && `Booked via ${via[1][0].toUpperCase()}${via[1].slice(1)}`].filter(Boolean).join(' · '),
+          } });
+          take(pi, pi); take(ai, ai + 2); if (di >= 0) take(di, di + 2);
+        }
+      }
+    }
+
     // ---- hotels
     for (let i = 0; i < lines.length; i++) {
       if (used.has(i) || !HOTEL_RE.test(lines[i]) || lines[i].length > 90 || /check[\s-]?(in|out)/i.test(lines[i]) || /^\s*([-*•–]|\d+[.)])\s/.test(lines[i])) continue;
