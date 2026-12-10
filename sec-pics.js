@@ -9,6 +9,8 @@ const Pics = (() => {
   const SECS = ['food', 'activities', 'housing', 'transport', 'car'];
   const MAIN = ['title', 'from', 'to', 'date', 'time', 'endDate', 'endTime', 'place', 'conf', 'details'];
   const isPic = (f) => /^image\//.test(f?.type || '') || Pdf.isPdf(f);   // pictures and PDFs are both read
+  // the words on screen say “PDF” when every file read was a PDF, else “picture”
+  const wordsFor = (files) => files.length && files.every((f) => Pdf.isPdf(f)) ? (str) => str.replace(/\b(the|your|The|Your) picture\b/g, '$1 PDF') : (str) => str;
 
   // ------------------------------------------------------------ reading
   // → [{ file, id, clean, text }]; what could not be read has empty text
@@ -130,6 +132,7 @@ const Pics = (() => {
   // read: from scan(). Pictures with an id are in Documents already; the others are saved on confirming.
   function confirmSheet(tripId, read, { fixed = !!tripId, onDone } = {}) {
     let id = tripId || pickTrip(read), items = [];
+    const w = wordsFor(read.map((p) => p.file));
     const all = trips().filter((t) => canEditTrip(t.id)), trip = () => id === 'new' ? null : getTrip(id);
     const aim = (b) => { b.match = existing(trip(), b.sec, { ...b.data, ...b.edit }, new Set(items.filter((x) => x !== b && x.update && x.match).map((x) => x.match.id))); b.doubt = doubtOf(read, b); b.update = !!b.match && !b.match.byAddress; b.plans = planLines(trip(), b.sec, { ...b.data, ...b.edit }); b.edit = b.edit || {}; };
     const load = () => { items = bookingsOf(read, trip()?.data.start || ''); items.forEach(aim); };
@@ -150,21 +153,21 @@ const Pics = (() => {
           const type = ['date', 'time', 'url', 'tel'].includes(kind) ? `type="${kind}"` : '', name = `b${i}_${k}`;
           const was = old && (old[k] || '') !== (v[k] || '') ? `<div class="was">${old[k] ? `was: <s data-no-tr>${esc(show(k, old[k]))}</s>` : 'new'}</div>` : '';
           return (k === 'place' ? fld(label, `<textarea class="oneline" name="${name}" data-pk="${k}" data-pi="${i}" rows="1">${esc(v[k] || '')}</textarea>`, 'stack') : kind === 'textarea' ? fld(label, `<textarea name="${name}" data-pk="${k}" data-pi="${i}" rows="2">${esc(v[k] || '')}</textarea>`, 'stack') : fld(label, inp(name, v[k] || '', `${type} data-pk="${k}" data-pi="${i}"`), k === 'title' ? 'stack' : '')) + was
-            + (k !== 'place' ? '' : keepsPlace(old, b.data) && b.edit.place === undefined ? `<div class="pic-doubt"><div>Your address is kept: the picture only differs in the number. It reads:</div><div data-no-tr>${esc(b.data.place)}</div><div class="chips"><button type="button" class="chip small" data-useaddr="${i}">Use the picture’s address</button></div></div>` : b.doubt && v.place ? `<div data-dbt="${i}">${doubtHTML(b.doubt, v.place)}</div>` : '');
+            + (k !== 'place' ? '' : keepsPlace(old, b.data) && b.edit.place === undefined ? `<div class="pic-doubt"><div>${w('Your address is kept: the picture only differs in the number. It reads:')}</div><div data-no-tr>${esc(b.data.place)}</div><div class="chips"><button type="button" class="chip small" data-useaddr="${i}">Use the picture’s address</button></div></div>` : b.doubt && v.place ? `<div data-dbt="${i}">${doubtHTML(b.doubt, v.place)}</div>` : '');
         }).join('')}</div>
-        ${b.warnDay ? `<p class="hint" style="color:var(--orange)">⚠️ The picture says ${esc(b.warnDay)}, but this date is a ${esc(fmtDay(b.data.date, { weekday: 'long' }))}. Check the date.</p>` : ''}
+        ${b.warnDay ? `<p class="hint" style="color:var(--orange)">⚠️ ${w('The picture')} says ${esc(b.warnDay)}, but this date is a ${esc(fmtDay(b.data.date, { weekday: 'long' }))}. Check the date.</p>` : ''}
         ${out ? '<p class="hint" style="color:var(--orange)">⚠️ This date is outside the trip.</p>' : ''}
         ${b.plans.map((x) => `<label class="row" style="gap:10px;background:var(--card);border-radius:12px;margin-top:8px"><input type="checkbox" name="b${i}_plan_${esc(x.id)}" ${x.text.length <= 70 && (!b.match || NOT_BOOKED.test(x.text) || (b.match.date && x.date === b.match.date)) ? 'checked' : ''} style="width:22px;height:22px;flex:none"><div class="grow"><div class="small">Take the old plan off the itinerary:</div><div class="meta" data-no-tr>${esc([x.date && fmtDay(x.date), x.time, x.text].filter(Boolean).join(' · '))}</div></div></label>`).join('')}
       </div>`;
     };
     const label = () => items.length > 1 ? `Save ${items.length} bookings` : items[0].update ? 'Update it' : `Add to ${SEC[items[0].sec].label}`;
     sheet({
-      title: 'From your picture',
+      title: w('From your picture'),
       saveLabel: 'Save',
       body: `${fixed ? '' : `<div class="group" style="margin-bottom:10px">${fld('Into', sel('ptrip', [...all.map((t) => [t.id, t.data.name]), ['new', 'A new trip']], id))}</div>`}
         <p class="hint" style="margin:0 4px 10px">Read on this device. Check it, then tap the blue button.</p><div data-pcards></div>
         <div class="pic-go"><button type="submit" class="btn primary block" data-pgo></button></div>
-        ${fresh ? `${shareSwitch(true, 'Share the picture with trip members', '')}<button type="button" class="btn block" data-pkeep style="margin-top:10px">Only keep the picture, in Documents</button>` : '<p class="hint">The picture is already in Documents. Cancel leaves it there and changes nothing else.</p>'}`,
+        ${fresh ? `${shareSwitch(true, w('Share the picture with trip members'), '')}<button type="button" class="btn block" data-pkeep style="margin-top:10px">${w('Only keep the picture, in Documents')}</button>` : `<p class="hint">${w('The picture is already in Documents. Cancel leaves it there and changes nothing else.')}</p>`}`,
       onOpen(form, close) {
         const paint = () => { $('[data-pcards]', form).innerHTML = items.map(card).join('') || '<div class="small muted">No booking details found.</div>'; $('[data-pgo]', form).textContent = items.length ? label() : 'Save'; $$('textarea.oneline', form).forEach(growBox); };
         paint(); form.addEventListener('pics-paint', paint);
@@ -254,14 +257,16 @@ const Pics = (() => {
     // not understood: the picture is still kept, on a form to fill in by hand
     const fileIds = await Docs.saveFiles(tripId, read.map((p) => p.file), { docType: sec === 'transport' ? 'ticket' : 'booking', shared: true });
     itemForm(tripId, sec, null, { fileIds });
-    toast(error ? `The picture is kept, but could not be read: ${error.message || error}` : 'The picture is attached, but I could not make out the booking. Please type the details.', 7000);
+    const w = wordsFor(pics.map((p) => p.file));
+    toast(error ? `${w('The picture')} is kept, but could not be read: ${error.message || error}` : w('The picture is attached, but I could not make out the booking. Please type the details.'), 7000);
   }
   // From Documents: the picture is saved there already
   async function fromDocuments(tripId, ids, files) {
     const pics = ids.map((id, i) => ({ id, file: files[i] })).filter((p) => p.id && isPic(p.file)); if (!pics.length) return;
     const { read, error } = await scan(pics);
     if (!getTrip(tripId) || confirmSheet(tripId, read)) return;
-    toast(error ? `The picture stays in Documents, but could not be read: ${error.message || error}` : 'No booking details found in it. The picture stays in Documents.', 5000);
+    const w = wordsFor(pics.map((p) => p.file));
+    toast(error ? `${w('The picture')} stays in Documents, but could not be read: ${error.message || error}` : w('No booking details found in it. The picture stays in Documents.'), 5000);
   }
   // From Import, where no trip may be open. false = nothing found
   async function fromImport(tripId, pics, onDone, say, onlyBookings = false) {
@@ -280,11 +285,12 @@ const Pics = (() => {
     const list = bookingsOf(read, getTrip(tripId)?.data.start || ''), b = list.find((x) => x.sec === sec);
     if (!form.isConnected) { confirmSheet(tripId, read); return false; }     // saved or closed meanwhile
     const box = $('[data-pic-note]', form);
-    if (!list.length) { toast(error ? `The picture is attached, but could not be read: ${error.message || error}` : 'The picture is attached. No booking details found in it.', 5000); return false; }
+    const w = wordsFor(pics.map((p) => p.file));
+    if (!list.length) { toast(error ? `${w('The picture')} is attached, but could not be read: ${error.message || error}` : w('The picture is attached. No booking details found in it.'), 5000); return false; }
     const match = !item && b && existing(getTrip(tripId), sec, b.data);
     if (!b || match || list.length > 1) {    // another kind of booking, several, or one that is already there
       const top = form.closest('.sheet-bg');
-      box.innerHTML = `<div class="hint-card"><div class="small">${match ? `<b data-no-tr>${esc(match.title)}</b> is already on this trip.` : list.length > 1 ? `The picture holds ${list.length} bookings.` : `The picture looks like a booking for ${esc(SEC[list[0].sec].label)}.`}</div><button type="button" class="btn small" data-pic-go style="margin:8px 0">${match ? 'Update that one' : 'Show it'}</button></div>`;
+      box.innerHTML = `<div class="hint-card"><div class="small">${match ? `<b data-no-tr>${esc(match.title)}</b> is already on this trip.` : list.length > 1 ? `${w('The picture')} holds ${list.length} bookings.` : `${w('The picture')} looks like a booking for ${esc(SEC[list[0].sec].label)}.`}</div><button type="button" class="btn small" data-pic-go style="margin:8px 0">${match ? 'Update that one' : 'Show it'}</button></div>`;
       $('[data-pic-go]', box).addEventListener('click', () => { $('[data-s=cancel]', top).click(); confirmSheet(tripId, read); });
       box.scrollIntoView({ block: 'center', behavior: 'smooth' });
       if (!b || list.length > 1 || match) return false;
@@ -293,7 +299,7 @@ const Pics = (() => {
     for (const k of Object.keys(names)) if (form.elements[k]) before[k] = form.elements[k].value;
     const v = merged(before, b.data), dbt = doubtOf(read, b), ch = Object.keys(before).filter((k) => (v[k] || '') !== before[k]);
     ch.forEach((k) => { form.elements[k].value = v[k] || ''; });
-    box.innerHTML = `<div class="hint-card"><div class="small"><b>Filled in from the picture.</b> Check it, then tap Save.</div>${ch.map((k) => `<div class="small"><span>${esc(names[k])}</span>: ${before[k] ? `<s class="muted" data-no-tr>${esc(show(k, before[k]))}</s> → ` : ''}<span data-no-tr>${esc(show(k, v[k]))}</span></div>`).join('')}${keepsPlace(before, b.data) ? `<div class="pic-doubt"><div>Your address is kept: the picture only differs in the number. It reads:</div><div data-no-tr>${esc(b.data.place)}</div></div>` : dbt ? `<div data-dbt>${doubtHTML(dbt, v.place)}</div>` : ''}${ch.length ? '<button type="button" class="btn small" data-pic-undo style="margin:8px 0">Undo</button>' : ''}</div>`;
+    box.innerHTML = `<div class="hint-card"><div class="small"><b>${w('Filled in from the picture.')}</b> Check it, then tap Save.</div>${ch.map((k) => `<div class="small"><span>${esc(names[k])}</span>: ${before[k] ? `<s class="muted" data-no-tr>${esc(show(k, before[k]))}</s> → ` : ''}<span data-no-tr>${esc(show(k, v[k]))}</span></div>`).join('')}${keepsPlace(before, b.data) ? `<div class="pic-doubt"><div>${w('Your address is kept: the picture only differs in the number. It reads:')}</div><div data-no-tr>${esc(b.data.place)}</div></div>` : dbt ? `<div data-dbt>${doubtHTML(dbt, v.place)}</div>` : ''}${ch.length ? '<button type="button" class="btn small" data-pic-undo style="margin:8px 0">Undo</button>' : ''}</div>`;
     box.onclick = (e) => { const n = e.target.closest('[data-num]'); if (!n) return; form.elements.place.value = swapNumber(form.elements.place.value, dbt, n.dataset.num); $('[data-dbt]', box).innerHTML = doubtHTML(dbt, form.elements.place.value); };
     $('[data-pic-undo]', box)?.addEventListener('click', () => { ch.forEach((k) => { form.elements[k].value = before[k]; }); box.innerHTML = ''; });
     box.scrollIntoView({ block: 'center', behavior: 'smooth' });

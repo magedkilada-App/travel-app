@@ -1,6 +1,21 @@
 /* Thai for the app's own text (see i18n.js). Key = the English exactly as the app shows it;
    {0} {1} … = parts that change. Machine-assisted translation: corrections welcome. */
 window.TH = {
+"From your PDF": "จากไฟล์ PDF ของคุณ",
+"⚠️ The PDF says {0}, but this date is a {1}. Check the date.": "⚠️ ในไฟล์ PDF เขียนว่า {0} แต่วันที่นี้ตรงกับ {1} โปรดตรวจสอบวันที่",
+"Share the PDF with trip members": "แชร์ไฟล์ PDF กับสมาชิกทริป",
+"Only keep the PDF, in Documents": "เก็บเฉพาะไฟล์ PDF ไว้ในเอกสาร",
+"The PDF is already in Documents. Cancel leaves it there and changes nothing else.": "ไฟล์ PDF อยู่ในเอกสารแล้ว หากยกเลิก ไฟล์ PDF จะยังอยู่และไม่มีอะไรเปลี่ยน",
+"The PDF is attached, but I could not make out the booking. Please type the details.": "แนบไฟล์ PDF แล้ว แต่อ่านรายละเอียดการจองไม่ออก โปรดพิมพ์รายละเอียด",
+"The PDF is attached. No booking details found in it.": "แนบไฟล์ PDF แล้ว ไม่พบรายละเอียดการจองในไฟล์ PDF",
+"No booking details found in it. The PDF stays in Documents.": "ไม่พบรายละเอียดการจองในไฟล์ PDF ไฟล์ PDF ยังอยู่ในเอกสาร",
+"The PDF is kept, but could not be read: {0}": "เก็บไฟล์ PDF ไว้แล้ว แต่อ่านไม่ได้: {0}",
+"The PDF is attached, but could not be read: {0}": "แนบไฟล์ PDF แล้ว แต่อ่านไม่ได้: {0}",
+"The PDF stays in Documents, but could not be read: {0}": "ไฟล์ PDF ยังอยู่ในเอกสาร แต่อ่านไม่ได้: {0}",
+"Filled in from the PDF.": "กรอกจากไฟล์ PDF แล้ว",
+"The PDF holds {0} bookings.": "ในไฟล์ PDF มีการจอง {0} รายการ",
+"The PDF looks like a booking for {0}.": "ไฟล์ PDF นี้ดูเหมือนเป็นการจองของ {0}",
+"Your address is kept: the PDF only differs in the number. It reads:": "เก็บที่อยู่เดิมของคุณไว้ เพราะในไฟล์ PDF ต่างกันเพียงเลขที่ ในไฟล์ PDF อ่านได้ว่า:",
 "📷 Add from a picture or PDF of the booking": "📷 เพิ่มจากรูปหรือ PDF ของการจอง",
 "Add from a picture or PDF of the booking": "เพิ่มจากรูปหรือ PDF ของการจอง",
 "📄 A PDF": "📄 ไฟล์ PDF หนึ่งไฟล์",
