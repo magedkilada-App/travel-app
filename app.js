@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 87;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 88;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -1326,6 +1326,7 @@ function quickAdd() {
     title: 'Quick add',
     saveLabel: 'Add',
     body: `<textarea class="qa-input" name="text" placeholder="Type anything…  e.g.\n“Flight MS777 conf XK7Q2P 3 June 10:15”\n“Dinner at Roscioli 8pm”   “Taxi 250 EGP”\n“pack sunscreen”   “buy gift for Mum”" autofocus></textarea>
+      ${pickButtons()}
       <div class="chips" id="qa-kinds">${QA_KINDS.map(([k, l]) => `<button type="button" class="chip" data-kind="${k}">${l}</button>`).join('')}</div>
       <div class="group">${fld('Trip', sel('trip', all.map((t) => [t.id, `${t.data.emoji || ''} ${t.data.name}`]), tripId))}</div>
       <p class="hint">The section is guessed as you type — tap another to change it.</p>
@@ -1337,6 +1338,15 @@ function quickAdd() {
       ta.addEventListener('input', () => { if (!manual) { const g = Parse.guess(ta.value); kind = g !== 'note' ? g : fromTab === 'expense' && Money.bareAmount(ta.value) == null ? 'note' : fromTab || 'note'; paint(); } });
       $('#qa-kinds', form).addEventListener('click', (e) => { const c = e.target.closest('[data-kind]'); if (!c) return; kind = c.dataset.kind; manual = true; paint(); });
       $('[data-new-trip]', form).addEventListener('click', () => { close(); tripForm(null); });
+      // a picture, PDF or file goes to the chosen trip's "Add a note or booking", which reads a booking or keeps it
+      const toImport = (fs) => {
+        close();
+        const id = form.elements.trip.value;
+        if (!(route().view === 'trip' && route().id === id)) location.hash = `#/trip/${id}`;
+        setTimeout(() => importNote(fs), 250);
+      };
+      wirePick(form, { onFiles: toImport, pasteBox: ta, onText: (t) => { ta.value = (ta.value.trim() ? ta.value.trim() + '\n' : '') + t; ta.dispatchEvent(new Event('input')); } });
+      ta.addEventListener('paste', (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); toImport(fs); } });
       ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) form.requestSubmit(); });
     },
     async onSave(v) {
@@ -1529,6 +1539,41 @@ const Ocr = (() => {
   return { scan, read: async (file) => (await scan(file)).text, mrzTexts };
 })();
 const imageFiles = (list) => [...(list || [])].filter((f) => /^image\//.test(f.type) || Pdf.isPdf(f));   // pictures and PDFs: both can be read
+// The same four ways in wherever something can be added: the photo library, the camera, Files (a PDF or
+// any other file) and the clipboard. One mixed "photo or PDF" picker left iPhones without a Photos choice.
+const pickButtons = () => `<div class="pick4" data-pick4>
+  <label class="pick-b" role="button" tabindex="0"><span>🖼</span>Photos<input type="file" accept="image/*" multiple hidden data-pick></label>
+  <label class="pick-b" role="button" tabindex="0"><span>📸</span>Camera<input type="file" accept="image/*" capture="environment" hidden data-pick></label>
+  <label class="pick-b" role="button" tabindex="0"><span>📄</span>PDF or file<input type="file" multiple hidden data-pick></label>
+  <button type="button" class="pick-b" data-pick-paste><span>📋</span>Paste</button></div>`;
+const pastedName = (t) => `Pasted ${/pdf/.test(t) ? 'document' : 'picture'} ${todayISO()}.${/pdf/.test(t) ? 'pdf' : (t.split('/')[1] || 'png').replace('jpeg', 'jpg')}`;
+// onFiles(files) gets what was picked or pasted; onText(text) gets pasted text where text is welcome;
+// pasteBox is where "touch and hold → Paste" works when the browser cannot read the clipboard itself.
+function wirePick(root, { onFiles, onText, pasteBox }) {
+  const box = $('[data-pick4]', root); if (!box) return;
+  box.addEventListener('change', (e) => {
+    if (!e.target.matches('[data-pick]')) return;
+    const fs = [...e.target.files]; e.target.value = '';
+    if (fs.length) onFiles(fs);
+  });
+  box.addEventListener('keydown', (e) => { const l = e.target.closest('label.pick-b'); if (l && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); $('input', l).click(); } });
+  $('[data-pick-paste]', box).addEventListener('click', async () => {
+    const fallback = () => { pasteBox?.focus(); toast(pasteBox ? 'Touch and hold the box, then tap Paste' : 'First copy the picture, PDF or text (in Photos, Files or Mail: Share → Copy)', 5000); };
+    if (!navigator.clipboard?.read) return fallback();
+    try {
+      const fs = []; let text = '';
+      for (const item of await navigator.clipboard.read()) {
+        const t = item.types.find((x) => /^image\/|application\/pdf/.test(x));
+        if (t) { const b = await item.getType(t); fs.push(new File([b], pastedName(t), { type: t })); }
+        else if (item.types.includes('text/plain')) text += await (await item.getType('text/plain')).text();
+      }
+      if (fs.length) onFiles(fs);
+      else if (text.trim() && onText) onText(text);
+      else if (text.trim()) { const pp = Clean.pastedPictures(text); if (pp?.pictures.length) onFiles(pp.pictures); else toast('That is text — copy the picture or PDF itself (Share → Copy)', 5000); }
+      else fallback();
+    } catch { fallback(); }
+  });
+}
 // A file dropped anywhere must never make the browser leave Trips to show it; a picture opens Import.
 window.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
 window.addEventListener('drop', (e) => {
@@ -1651,7 +1696,7 @@ function importNote(initialImages) {
     saveLabel: here ? 'Add' : 'Import',
     body: `<div data-imp-drop><p class="hint" style="margin:0 4px 8px">Paste a trip note or booking confirmations (e-tickets, hotel or restaurant emails, insurance) — or a <b>screenshot</b> of one. A picture of a booking is read on this device and filled in for you; other pictures (passports, IDs) are only kept. You can untick or fix anything before it is saved.</p>
       <textarea class="qa-input" name="text" data-imp-text style="min-height:160px" placeholder="Paste text or a screenshot here…" autofocus></textarea>
-      <div class="toolbar" style="margin-top:6px"><label class="btn" role="button" tabindex="0">📷 Add a photo, screenshot or PDF<input type="file" accept="image/*,application/pdf,.pdf" multiple hidden data-ocr></label></div>
+      ${pickButtons()}
       <div id="img-choice"></div>
       <p class="small" id="ocr-msg" style="margin:4px"></p></div>
       <div id="imp-kept"></div>
@@ -1679,7 +1724,7 @@ function importNote(initialImages) {
         const priv = Docs.PRIVATE_TYPES.includes(keepType);
         const shared = keepTouched ? keepShared : !priv;
         box.innerHTML = `<h2 class="section">Pictures to keep</h2>
-          <div class="kept-thumbs">${kept.map((f, i) => `<div class="kept-th" ${/pdf/.test(f.type) ? 'style="display:grid;place-items:center;font-size:34px">📄' : `style="background-image:url('${keptURLs[i]}')">`}<button type="button" data-unkeep="${i}" aria-label="Don’t keep this picture">×</button></div>`).join('')}</div>
+          <div class="kept-thumbs">${kept.map((f, i) => `<div class="kept-th" ${!/^image\//.test(f.type) ? `style="display:grid;place-items:center;font-size:34px">${/pdf/.test(f.type) ? '📄' : '📎'}` : `style="background-image:url('${keptURLs[i]}')">`}<button type="button" data-unkeep="${i}" aria-label="Don’t keep this picture">×</button></div>`).join('')}</div>
           <div class="chips" id="kept-types">${Docs.TYPES.map(([k, i, l]) => `<button type="button" class="chip ${k === keepType ? 'on' : ''}" data-ktype="${k}">${i} ${l}</button>`).join('')}</div>
           <div class="group">${fld('Title', inp('keepTitle', keepTitle, 'placeholder="e.g. MS777 boarding pass"'))}</div>
           <div class="group" style="margin-top:10px"><label class="field"><span class="grow" style="text-align:left">Share with trip members</span><input type="checkbox" class="switch" id="keep-shared" ${shared ? 'checked' : ''}></label></div>
@@ -1735,21 +1780,21 @@ function importNote(initialImages) {
         }
         return all;
       };
-      const isPdf = (f) => /pdf/.test(f.type) || /\.pdf$/i.test(f.name || '');
       const addFiles = async (list) => {
         const copies = [];
-        for (const f of [...(list || [])].filter((f) => isPdf(f) || /^image\//.test(f.type))) { try { copies.push(await Docs.ownCopy(f)); } catch (err) { toast(Docs.readProblem(f, err), 7000); } }
-        list = copies;
-        askImages(list);   // PDFs get the same choice as pictures: read the booking, or only keep it
+        for (const f of [...(list || [])]) { try { copies.push(await Docs.ownCopy(f)); } catch (err) { toast(Docs.readProblem(f, err), 7000); } }
+        // any other file (a Word document, a wallet pass…) cannot be read: it is kept in Documents
+        const other = copies.filter((f) => !imageFiles([f]).length);
+        if (other.length) { kept.push(...other); if (!kept.some((f) => imageFiles([f]).length)) keepType = 'other'; paintKept(); }
+        askImages(copies);   // PDFs get the same choice as pictures: read the booking, or only keep it
       };
-      $('[data-ocr]', form).addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
-      $('[data-ocr]', form).parentElement.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('[data-ocr]', form).click(); } });
-      ta.addEventListener('paste', (e) => { const fs = [...(e.clipboardData?.files || [])].filter((f) => isPdf(f) || /^image\//.test(f.type)); if (fs.length) { e.preventDefault(); addFiles(fs); } });
+      wirePick(form, { onFiles: addFiles, pasteBox: ta, onText: (t) => { ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + t; ta.dispatchEvent(new Event('input')); } });
+      ta.addEventListener('paste', (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
       const zone = $('[data-imp-drop]', form);
       zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('drop-on'); });
       zone.addEventListener('dragleave', () => zone.classList.remove('drop-on'));
       zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('drop-on'); addFiles(e.dataTransfer.files); });
-      if (initialImages?.length) askImages(initialImages);
+      if (initialImages?.length) addFiles(initialImages);
       form.elements.text.addEventListener('input', () => {
         // a note pasted with photos: the photos arrive as encoded text — take them out and offer them as pictures
         const pp = Clean.pastedPictures(ta.value);

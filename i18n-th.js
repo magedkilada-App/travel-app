@@ -1221,6 +1221,13 @@ window.TH = {
 "Removed from My documents": "ลบออกจากเอกสารของฉันแล้ว",
 "{0} added to My documents. Check them, then remove copies from trips if you like.": "เพิ่ม {0} รายการในเอกสารของฉันแล้ว ตรวจสอบ แล้วลบสำเนาออกจากทริปได้ถ้าต้องการ",
 "Passport, ID and insurance, kept once for every trip": "หนังสือเดินทาง บัตรประชาชน และประกัน บันทึกครั้งเดียวสำหรับทุกทริป",
+  "Photos": "รูปภาพ",
+  "Camera": "กล้อง",
+  "PDF or file": "PDF หรือไฟล์",
+  "Paste": "วาง",
+  "Touch and hold the box, then tap Paste": "แตะค้างที่ช่อง แล้วแตะ วาง",
+  "First copy the picture, PDF or text (in Photos, Files or Mail: Share → Copy)": "คัดลอกรูป PDF หรือข้อความก่อน (ในแอปรูปภาพ ไฟล์ หรืออีเมล: แชร์ → คัดลอก)",
+  "That is text — copy the picture or PDF itself (Share → Copy)": "นั่นคือข้อความ — ให้คัดลอกตัวรูปหรือ PDF (แชร์ → คัดลอก)",
 };
 // Keep / read pictures (added by hand, after the generated list)
 Object.assign(window.TH, {

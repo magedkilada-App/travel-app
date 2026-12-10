@@ -90,8 +90,7 @@ const Docs = (() => {
     sheet({
       title: 'Add document',
       saveLabel: 'Add',
-      body: `<div class="group"><label class="row add" style="justify-content:center">📷 Choose photo or PDF…<input type="file" name="files" accept="image/*,application/pdf,.pdf,.pkpass" multiple hidden></label>
-          <button type="button" class="row add" style="justify-content:center" data-paste-btn>📋 Paste a copied PDF or picture</button></div>
+      body: `${pickButtons()}
         <textarea class="paste-box" data-paste rows="2" aria-label="Paste a PDF or picture here" placeholder="…or touch and hold here, then tap Paste"></textarea>
         <p class="hint" id="up-names">No file chosen.</p>
         <h2 class="section">What is it</h2>
@@ -108,19 +107,13 @@ const Docs = (() => {
         };
         // Files can be chosen, or copied elsewhere (Files, Mail, Photos: Share → Copy) and pasted here
         const names = () => { $('#up-names', form).textContent = pasted.length ? pasted.map((x) => x.name).join(', ') : 'No file chosen.'; };
-        form.elements.files.addEventListener('change', async (e) => {
-          const fs = [...e.target.files]; e.target.value = '';
-          $('#up-names', form).textContent = 'Reading…';
-          for (const f of fs) { try { pasted.push(await ownCopy(f)); } catch (err) { toast(readProblem(f, err), 7000); } }
-          names();
-        });
-        const keepable = (f) => f && f.size !== 0 && (/^image\/|pdf|pkpass/.test(f.type) || /\.(pdf|pkpass)$/i.test(f.name || ''));
+        const keepable = (f) => f && f.size !== 0;   // pictures, PDFs, wallet passes or any other file
         const named = (f) => f.name && !/^(image|blob)(\.\w+)?$/i.test(f.name) ? f
           : new File([f], `Pasted ${/pdf/.test(f.type) ? 'document' : 'picture'} ${todayISO()}.${/pdf/.test(f.type) ? 'pdf' : (f.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg')}`, { type: f.type });
         const got = (fs) => {
           fs = fs.filter(keepable);
-          if (!fs.length) { toast('Nothing to paste — first copy the PDF or picture (in Files, Mail or Photos: Share → Copy)', 5000); return; }
-          (async () => { let n = 0; for (const f of fs) { try { pasted.push(await ownCopy(named(f))); n++; } catch (err) { toast(readProblem(f, err), 7000); } } names(); if (n) toast(n === 1 ? 'Pasted' : `${n} pasted`); })();
+          if (!fs.length) { names(); toast('Nothing to paste — first copy the PDF or picture (in Files, Mail or Photos: Share → Copy)', 5000); return; }
+          (async () => { let n = 0; for (const f of fs) { try { pasted.push(await ownCopy(named(f))); n++; } catch (err) { toast(readProblem(f, err), 7000); } } names(); if (n) toast(n === 1 ? 'Added' : `${n} added`); })();
         };
         $('[data-paste]', form).addEventListener('paste', (e) => {
           e.preventDefault(); e.stopPropagation();
@@ -128,17 +121,7 @@ const Docs = (() => {
           if (!fs.filter(keepable).length) fs = Clean.pastedPictures(e.clipboardData?.getData('text/plain') || '')?.pictures || [];   // Apple Notes pictures arrive as text
           got(fs); e.target.value = '';
         });
-        $('[data-paste-btn]', form).addEventListener('click', async () => {
-          if (!navigator.clipboard?.read) { $('[data-paste]', form).focus(); toast('Touch and hold the box below, then tap Paste'); return; }
-          try {
-            const fs = [];
-            for (const item of await navigator.clipboard.read()) {
-              const t = item.types.find((x) => /^image\/|application\/pdf/.test(x));
-              if (t) { const b = await item.getType(t); fs.push(new File([b], '', { type: t })); }
-            }
-            if (fs.length) got(fs); else { $('[data-paste]', form).focus(); toast('Touch and hold the box below, then tap Paste', 4000); }
-          } catch { $('[data-paste]', form).focus(); toast('Touch and hold the box below, then tap Paste', 4000); }
-        });
+        wirePick(form, { onFiles: (fs) => { $('#up-names', form).textContent = 'Reading…'; got(fs); }, pasteBox: $('[data-paste]', form) });
         $('#up-types', form).addEventListener('click', (e) => {
           const c = e.target.closest('[data-type]'); if (!c) return;
           type = c.dataset.type; $$('#up-types .chip', form).forEach((x) => x.classList.toggle('on', x === c));

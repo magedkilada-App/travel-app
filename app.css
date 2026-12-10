@@ -473,3 +473,8 @@ a.pass-chip b { color: var(--blue); margin-left: 2px; }
 .add-bar textarea.oneline { flex: 1 1 100%; }
 .add-bar select { margin-right: auto; }
 .field.stack textarea.oneline { flex: none; }
+/* Photos · Camera · PDF or file · Paste — the same four ways to add, wherever something can be added */
+.pick4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 8px 0 4px; }
+.pick-b { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 4px; border: 0; border-radius: 12px; background: var(--card); color: var(--blue); font: inherit; font-size: 13px; text-align: center; cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.pick-b span { font-size: 22px; line-height: 1; }
+.pick-b:active { opacity: .6; }
