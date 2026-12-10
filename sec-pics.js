@@ -23,7 +23,18 @@ const Pics = (() => {
     toast.hide();
     return { read: out, error };
   }
-  const found = (p, start) => { const a = Extract.bookings(p.clean, start); return a.length ? a : Extract.bookings(p.text, start); };
+  // The cleaned text leaves out words the reader was unsure of. A departure time beside the plane icon can be one of
+  // them ("19:25 ✈ 00:40" read as "00:40"): when the full text has both times for the same flight, take them from there.
+  const found = (p, start) => {
+    const a = Extract.bookings(p.clean, start), b = Extract.bookings(p.text, start);
+    if (!a.length) return b;
+    for (const x of a) {
+      const y = b.find((z) => z.sec === x.sec && z.data.title === x.data.title);
+      if (x.sec !== 'transport' || !y || x.data.endTime || !y.data.endTime) continue;
+      for (const k of ['date', 'time', 'endDate', 'endTime']) x.data[k] = y.data[k] || x.data[k];
+    }
+    return a;
+  };
   function bookingsOf(read, start) {
     const out = [];
     read.forEach((p, i) => found(p, start).forEach((b) => {
@@ -358,5 +369,5 @@ const Pics = (() => {
     const files = [...i.files]; i.value = '';
     if (files.length) fromSection(i.dataset.id, i.dataset.picSec, files).catch((err) => toast('Could not save: ' + (err?.message || err), 6000));
   });
-  return { READABLE, known, fromDocuments, fromImport, fromSection, fillForm, told, unbook, existing, pickTrip, merged, changes, apply, update, askTwin };
+  return { READABLE, known, found, fromDocuments, fromImport, fromSection, fillForm, told, unbook, existing, pickTrip, merged, changes, apply, update, askTwin };
 })();

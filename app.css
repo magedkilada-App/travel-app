@@ -340,13 +340,15 @@ ol.steps li { margin: 3px 0; }
 /* ---------- v4: grouped tiles, collapsing ---------- */
 .tgroup { margin-bottom: 14px; }
 .tg-head { display: flex; justify-content: space-between; align-items: center; width: 100%; background: none; border: 0; padding: 10px 4px 8px; font: inherit; font-size: 20px; font-weight: 700; color: var(--label); cursor: pointer; text-align: left; }
-.tg-chev { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 44px; height: 36px; padding: 0 12px; border-radius: 18px; background: var(--fill); color: var(--label2); font-size: 16px; font-weight: 600; }
+.tg-chev { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 44px; height: 40px; padding: 0 14px; border-radius: 20px; background: var(--fill); color: var(--label); font-size: 17px; font-weight: 600; }
+.tg-chev .ar { font-size: 24px; line-height: 1; }
+.tg-chev.show { background: var(--blue, #0A84FF); color: #fff; height: 34px; font-size: 15px; }
 .tg-head[aria-expanded="false"] .tg-chev { background: var(--blue, #0A84FF); color: #fff; }
 .tile-wrap { position: relative; }
 .tile-wrap .tile { height: 100%; grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; gap: 2px; }
 .tile .ti-l { grid-column: auto; align-self: start; margin-top: 4px; }
 .tile .ti-s { font-size: 12px; color: var(--label2); line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-variant-numeric: tabular-nums; }
-.ti-x { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; border-radius: 13px; border: 0; background: transparent; color: var(--label3, #999); font-size: 18px; line-height: 1; cursor: pointer; }
+.ti-x { position: absolute; top: 2px; right: 2px; width: 34px; height: 34px; border-radius: 17px; border: 0; background: radial-gradient(circle, var(--fill) 14px, transparent 15px); color: var(--label); font-size: 24px; font-weight: 700; line-height: 1; cursor: pointer; }
 .ti-x:hover { background: var(--fill); }
 /* something new from someone else since I last opened it */
 .ti-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 2px var(--card); flex: none; }
@@ -396,7 +398,7 @@ ol.steps li { margin: 3px 0; }
 @media (pointer: coarse) {
   .icon-btn .ib-l { display: block; }
   .icon-btn.lb { min-width: 52px; min-height: 48px; }
-  .ti-x { width: 44px; height: 44px; top: -2px; right: -2px; border-radius: 22px; }
+  .ti-x { width: 44px; height: 44px; top: -3px; right: -3px; border-radius: 22px; background: radial-gradient(circle, var(--fill) 15px, transparent 16px); }
   .edit-mini { min-width: 44px; min-height: 44px; }
   .cv-btn { min-height: 36px; padding: 8px 13px; }
 }

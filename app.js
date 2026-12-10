@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 93;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 94;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -618,10 +618,10 @@ function viewTripHome(t) {
   const groups = GROUPS.map(([g, title, keys]) => {
     const gc = col.has('g:' + g);
     const open = keys.filter((k) => !col.has(k)), shut = keys.filter((k) => col.has(k));
-    return `<div class="tgroup"><button class="tg-head" data-act="collapse" data-id="${t.id}" data-key="g:${g}" aria-expanded="${!gc}"><span>${esc(title)}</span><span class="tg-chev">${gc ? 'Show ▸' : 'Hide ▾'}</span></button>
+    return `<div class="tgroup"><button class="tg-head" data-act="collapse" data-id="${t.id}" data-key="g:${g}" aria-expanded="${!gc}"><span>${esc(title)}</span><span class="tg-chev">${gc ? 'Show' : 'Hide'}<span class="ar">${gc ? '▸' : '▾'}</span></span></button>
       ${gc ? `<div class="small muted" style="margin:-4px 4px 10px">${keys.length} sections hidden — tap the heading to show</div>` : `
       <div class="tiles">${open.map((k) => { const [, l, i] = name(k); const st = tileStatus(t, k); return `<div class="tile-wrap"><a class="tile" href="#/trip/${t.id}/${k}">${Unseen.dot(Unseen.has(t.id, k))}<span class="ti-i">${i}</span><span class="ti-l">${esc(l)}</span><span class="ti-s">${esc(st || '—')}</span></a><button class="ti-x" data-act="collapse" data-id="${t.id}" data-key="${k}" aria-label="Collapse ${esc(l)}">–</button></div>`; }).join('')}</div>
-      ${shut.length ? `<div class="group slim">${shut.map((k) => { const [, l, i] = name(k); return `<button class="row" data-act="collapse" data-id="${t.id}" data-key="${k}"><span class="lead small">${i}</span>${Unseen.dot(Unseen.has(t.id, k))}<div class="grow small">${esc(l)} <span class="muted">· ${esc(tileStatus(t, k) || '—')}</span></div><span class="small muted">Show</span></button>`; }).join('')}</div>` : ''}`}</div>`;
+      ${shut.length ? `<div class="group slim">${shut.map((k) => { const [, l, i] = name(k); return `<button class="row" data-act="collapse" data-id="${t.id}" data-key="${k}"><span class="lead small">${i}</span>${Unseen.dot(Unseen.has(t.id, k))}<div class="grow small">${esc(l)} <span class="muted">· ${esc(tileStatus(t, k) || '—')}</span></div><span class="tg-chev show">Show<span class="ar">▸</span></span></button>`; }).join('')}</div>` : ''}`}</div>`;
   }).join('');
   return `<div class="topbar"><a class="back" href="#/">Trips</a><div class="right">
       <a class="icon-btn lb" href="#/trip/${t.id}/calendar" aria-label="Calendar — every day of the trip"><span class="ib-i">📅</span><span class="ib-l">Calendar</span></a>

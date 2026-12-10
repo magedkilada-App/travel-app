@@ -506,7 +506,12 @@ const Extract = (() => {
         const key = f.no + (ds[0] || '');
         if (seen.has(key)) { take(a, b); continue; }
         seen.add(key);
-        const terms = [...w.matchAll(/\b(?:terminal:?\s?|T)(\d[A-Z]?)\b/gi)].map((m) => 'T' + m[1]);
+        const tm = [...w.matchAll(/\b(?:terminal:?\s?|T)(\d[A-Z]?)\b/gi)];
+        // a ticket table read row by row: "INTL.  Terminal: 3" (the To column) comes before "Terminal: 2" (From, on
+        // the next line). The one that starts its line is the departure.
+        const atStart = (m) => !w.slice(w.lastIndexOf('\n', m.index - 1) + 1, m.index).trim();
+        if (tm.length === 2 && w.slice(tm[0].index, tm[1].index).includes('\n') && !atStart(tm[0]) && atStart(tm[1])) tm.reverse();
+        const terms = tm.map((m) => 'T' + m[1]);
         const airline = AIRLINES[f.code] || (w.match(new RegExp(Object.values(AIRLINES).map((x) => x.replace(/ /g, '\\s')).join('|'), 'i')) || [])[0] || '';
         const op = /operated by\s+(\p{L}[\p{L}-]*(?:\s(?!Boeing|Airbus|Embraer|on\b)\p{L}[\p{L}-]*)?)/iu.exec(w);
         const craft = /\b(?:Airbus\s+A?\d{3}(?:neo|-\d+)?|Boeing\s+\d{3}(?:-\d+)?|A3\d\d(?:neo)?|B?7[3-8]7(?:-\d+)?)\b/i.exec(w);

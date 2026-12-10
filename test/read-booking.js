@@ -41,6 +41,8 @@ check('restaurant letter with a table', `Dear Guest,\nThank you for choosing Gre
 check('e-ticket', `Booking reference: ABC123\nLH123 Rome (FCO) → London (LHR)\n2 Jan 2027 20:15 - 22:15`, T, [{ sec: 'transport', date: '2027-01-02', time: '20:15', conf: 'ABC123' }]);
 check('hotel', `Hotel Sample Palace\nConfirmation number: 73920183\nCheck-in: 14 Dec 2026 15:00\nCheck-out: 2 Jan 2027 12:00`, T, [{ sec: 'housing', date: '2026-12-14', endDate: '2027-01-02', conf: '73920183' }]);
 check('airline app: the date sits above a blank line', `Booking reference: QHDXAS\nOUTBOUND\n\n25 Dec 2026\n\nCairo to Dubai EK0922\n\nCAI 03 hours 45 minutes DXB\n\n16:30 22:15\n\nTerminal 2 Terminal 3`, T, [{ sec: 'transport', title: 'EK922 Cairo → Dubai', date: '2026-12-25', time: '16:30', endTime: '22:15', conf: 'QHDXAS' }]);
+check('ticket table read row by row: the terminal that starts its line is the departure', `Booking ref : 7MWPKK\nHURGHADA HURGHADA\tCAIRO CAIRO INTL\tSM33\t15:35\t17:15\nINTL.\tTerminal: 3\t19Feb2027\t19Feb2027\nTerminal: 2\nClass: Y`, T, [{ sec: 'transport', title: 'SM33 Hurghada → Cairo', date: '2027-02-19', time: '15:35', endTime: '17:15', place: 'Dep T2 · Arr T3' }]);
+check('terminals on their own lines in order stay in order', `Booking ref : 7MWPKK\nCAIRO CAIRO INTL\tHURGHADA HURGHADA\tSM32\t13:20\t14:50\nTerminal: 3\tINTL.\t01Mar2027\t01Mar2027\nTerminal: 2`, '2027-02-19', [{ sec: 'transport', title: 'SM32 Cairo → Hurghada', date: '2027-03-01', place: 'Dep T3 · Arr T2' }]);
 check('passport page gives nothing', `PASSPORT\nSurname DOE\nNationality EGYPTIAN\nDate of birth 01 JAN 1980\nP<EGYDOE<<JOHN<<<<<<<<<<<<<<`, T, []);
 check('a photo of something else gives nothing', `OL CY\nWelcome\n| 77`, T, []);
 check('a screen titled Booking with no details gives nothing', `Booking\nPlease wait`, T, []);
@@ -121,6 +123,13 @@ assert(!Extract.run('Flight MS777 12 Dec 2026\nDEP 10:20 Cairo\nARR 14:05 Rome')
 check('a hotel below a "near …" line keeps its name', 'Your stay near the old town\nSample Grand Hotel\nCheck-in: 26 Dec 2026\nCheck-out: 28 Dec 2026\nConfirmation: 12345678', T, [{ sec: 'housing', title: 'Sample Grand Hotel' }]);
 assert(!ctx.Parse.dates('Room 2Jun').length && ctx.Parse.dates('25Dec(Fri)').length === 1 && ctx.Parse.dates('20Aug2026').length === 1, 'dates without a space only with a year or "(Day)"');
 
+// ---- the cleaned text can lose the departure time beside the plane icon: the full text fills it in
+{
+  const clean = 'Booking reference: GSIJPS\nOUTBOUND\n19 Feb 2027\nCairo to Dubai\tEK0924\nCAI\t03 hours 15 minutes\tDXB\n00:40\n+1 day\nTerminal 2\tTerminal 3';
+  const text = clean.replace('\n00:40', '\n19:25 00:40');
+  const f = Pics.found({ clean, text }, '2027-02-19')[0]?.data || {};
+  assert(f.time === '19:25' && f.endTime === '00:40' && f.date === '2027-02-19' && f.endDate === '2027-02-20', 'a departure time left out of the cleaned text is taken from the full text', JSON.stringify(f));
+}
 // ---- a picture of bookings already on the trip (Pics.known): the right flights, and only those
 {
   const F = (id, title, from, to, date, conf = '') => ({ id, title, from, to, date, conf, fileIds: [] });
