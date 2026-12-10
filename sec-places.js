@@ -204,7 +204,7 @@ const Places = (() => {
       lastNom = Date.now();
       const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=en&q=${encodeURIComponent(q)}`);
       if (!r.ok) throw new Error('Place search is busy — try again in a minute');
-      const list = (await r.json()).map((x) => ({ lat: +x.lat, lon: +x.lon, label: x.display_name.split(', ').slice(0, 3).join(', '), full: x.display_name }));
+      const list = (await r.json()).map((x) => ({ lat: +x.lat, lon: +x.lon, label: x.display_name.split(', ').slice(0, 3).join(', '), full: x.display_name, airport: x.category === 'aeroway' && x.type === 'aerodrome' }));
       await DB.meta(key, list);
       return list;
     });
@@ -212,8 +212,19 @@ const Places = (() => {
     return job;
   }
   // The text a location is looked up from, per item (kept with the item so it is looked up only once)
+  // "Hong Kong (HKG)": a flight's end is its airport, not the city's centre
+  const AIRPORT_Q = / airport$/;
+  const airportOf = (v) => { const m = /^(.*?)\s*\(([A-Z]{3})\)\s*$/.exec(v || ''); return m ? { name: m[1].trim(), code: m[2] } : null; };
+  async function findAirport(q) {
+    const { name, code } = airportOf(q.replace(AIRPORT_Q, '').replace(/ ([A-Z]{3})$/, ' ($1)')) || {};
+    for (const s of [q, `${code} airport`, `${name} airport`]) {
+      const hit = (await nominatim(s)).find((r) => r.airport);
+      if (hit) return hit;
+    }
+    return (await nominatim(name))[0] || null;   // no airport found: the city, as before
+  }
   function queryFor(t, sec, x, key) {
-    if (sec === 'transport') return (key === 'loc' ? x.from : x.to) || '';
+    if (sec === 'transport') { const v = (key === 'loc' ? x.from : x.to) || '', a = airportOf(v); return a ? `${a.name} ${a.code} airport` : v; }
     if (sec === 'car' && key === 'loc2') return x.type === 'parking' ? '' : x.dropPlace || '';
     const near = (destOn(t.data, x.date || '') || t.data.destinations[0])?.name || t.data.destination || '';
     if (x.place) return x.place;
@@ -233,7 +244,10 @@ const Places = (() => {
       if (direct) { await setLoc(tripId, sec, id, key, { ...direct, label: x.title || 'Pinned place' }, q); continue; }
       if (isMapLink(q)) { await setLoc(tripId, sec, id, key, null, q); toast('Short map links can’t be read — tap Set pin to place it on the map', 3500); continue; }
       if (!navigator.onLine) continue;                    // try again on a later save or visit
-      try { const r = await nominatim(q); await setLoc(tripId, sec, id, key, r[0] ? { lat: r[0].lat, lon: r[0].lon, label: r[0].label } : null, q); } catch {}
+      try {
+        const r = sec === 'transport' && AIRPORT_Q.test(q) ? await findAirport(q) : (await nominatim(q))[0];
+        await setLoc(tripId, sec, id, key, r ? { lat: r.lat, lon: r.lon, label: r.label } : null, q);
+      } catch {}
     }
   }
   async function setLoc(tripId, sec, id, key, loc, q) {
