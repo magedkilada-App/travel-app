@@ -109,7 +109,7 @@ const Docs = (() => {
         const names = () => { $('#up-names', form).textContent = pasted.length ? pasted.map((x) => x.name).join(', ') : 'No file chosen.'; };
         const keepable = (f) => f && f.size !== 0;   // pictures, PDFs, wallet passes or any other file
         const named = (f) => f.name && !/^(image|blob)(\.\w+)?$/i.test(f.name) ? f
-          : new File([f], `Pasted ${/pdf/.test(f.type) ? 'document' : 'picture'} ${todayISO()}.${/pdf/.test(f.type) ? 'pdf' : (f.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg')}`, { type: f.type });
+          : new File([f], `${/pdf/.test(f.type) ? 'Document' : 'Picture'} ${todayISO()}.${/pdf/.test(f.type) ? 'pdf' : (f.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg')}`, { type: f.type });
         const got = (fs) => {
           fs = fs.filter(keepable);
           if (!fs.length) { names(); toast('Nothing to paste — first copy the PDF or picture (in Files, Mail or Photos: Share → Copy)', 5000); return; }

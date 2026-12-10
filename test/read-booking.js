@@ -114,4 +114,24 @@ check('e-ticket receipt: two flights by airport name, no hotel', ET, '2026-12-20
   { sec: 'transport', from: 'Cairo (CAI)', to: 'Hurghada (HRG)', date: '2027-01-04', time: '10:20', endTime: '11:20', conf: 'YS49FO' }]);
 assert(!Extract.run(ET).items.some((x) => x.sec === 'housing'), 'an issuing office "near national hotel" is not a hotel stay');
 assert(Extract.run('Grand Sample Hotel\nCheck-in: 25 Dec 2026\nCheck-out: 28 Dec 2026\nConfirmation: 12345678').items.some((x) => x.sec === 'housing'), 'a real hotel is still read');
+
+// ---- found in review (v92)
+assert(!Extract.run('Flight MS777 12 Dec 2026\nDEP 10:20 Cairo\nARR 14:05 Rome').items.some((x) => x.sec === 'transport' && /DEP|ARR/.test(x.data.from + x.data.to)), 'DEP / ARR labels before times are not airports');
+check('a hotel below a "near …" line keeps its name', 'Your stay near the old town\nSample Grand Hotel\nCheck-in: 26 Dec 2026\nCheck-out: 28 Dec 2026\nConfirmation: 12345678', T, [{ sec: 'housing', title: 'Sample Grand Hotel' }]);
+assert(!ctx.Parse.dates('Room 2Jun').length && ctx.Parse.dates('25Dec(Fri)').length === 1 && ctx.Parse.dates('20Aug2026').length === 1, 'dates without a space only with a year or "(Day)"');
+
+// ---- a picture of bookings already on the trip (Pics.known): the right flights, and only those
+{
+  const F = (id, title, from, to, date, conf = '') => ({ id, title, from, to, date, conf, fileIds: [] });
+  const hk = { transport: [F('ms45', 'MS45 Hurghada → Cairo', 'Hurghada (HRG)', 'Cairo (CAI)', '2026-12-25', 'YS49FO'), F('tk7880', 'TK7880 Cairo → Istanbul', 'Cairo (CAI)', 'Istanbul (IST)', '2026-12-25', 'U8M4GU'),
+    F('tk70', 'TK70 Istanbul → Hong Kong', 'Istanbul (IST)', 'Hong Kong (HKG)', '2026-12-26'), F('tg638', 'TG638 Bangkok → Hong Kong', 'Bangkok Suvarnabhumi (BKK)', 'Hong Kong (HKG)', '2026-12-26', 'EB4ZXB'),
+    F('tk171', 'TK171 Hong Kong → Istanbul', 'Hong Kong (HKG)', 'Istanbul (IST)', '2027-01-02'), F('tg601', 'TG601 Hong Kong → Bangkok', 'Hong Kong (HKG)', 'Bangkok (BKK)', '2027-01-02', 'EB4ZXB'),
+    F('tk686', 'TK686 Istanbul → Cairo', 'Istanbul (IST)', 'Cairo (CAI)', '2027-01-03'), F('ms46', 'MS46 Cairo → Hurghada', 'Cairo (CAI)', 'Hurghada (HRG)', '2027-01-04', 'YS49FO')], housing: [], food: [], activities: [], car: [] };
+  Object.assign(ctx, { getTrip: () => ({ data: hk }), addDays: (iso, n) => { const d = new Date(iso + 'T12:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); } });
+  const ids = (text) => Pics.known('t', [{ text }]).map((m) => m.id).sort().join(' ');
+  assert(ids('TG638 EB4ZXB Economy 26 Dec 2026\nTG601 EB4ZXB Economy 02 Jan 2027') === 'tg601 tg638', 'Thai app: both Thai flights');
+  assert(ids('Reservation code (PNR):\nDEC\n25 2026 CAI IST HKG\n14:20 +1 day(s) 17:05\nJAN\n2 2027 HKG IST CAI\n09:45 +1 day(s) 23:55') === 'tk171 tk686 tk70 tk7880', 'Turkish app, month above the day: all four legs');
+  assert(ids('Booking ref: Y S49F0\nM845 07:55 25Dec(Fri)\nMSe A020 04Jan(Mon)') === 'ms45 ms46', 'a blurred paper ticket: both EgyptAir flights by reference and day');
+  assert(ids('MS48 Cairo → Luxor 9 Feb 2027\nBooking ref: QQ12345') === '', 'another flight number that only looks alike (MS48 for MS45) is not matched');
+}
 process.exit(bad ? 1 : 0);

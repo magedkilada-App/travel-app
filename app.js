@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 91;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 92;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -1339,7 +1339,12 @@ function quickAdd() {
       $('#qa-kinds', form).addEventListener('click', (e) => { const c = e.target.closest('[data-kind]'); if (!c) return; kind = c.dataset.kind; manual = true; paint(); });
       $('[data-new-trip]', form).addEventListener('click', () => { close(); tripForm(null); });
       // a picture, PDF or file goes to the chosen trip's "Add a note or booking", which reads a booking or keeps it
-      const toImport = (fs) => {
+      const toImport = async (fs) => {
+        // the app's own copy first: a file from iCloud Drive or Mail can lose its contents a little later
+        const copies = [];
+        for (const f of fs) { try { copies.push(await Docs.ownCopy(f)); } catch (err) { toast(Docs.readProblem(f, err), 7000); } }
+        if (!copies.length) return;
+        fs = copies;
         close();
         const id = form.elements.trip.value;
         if (!(route().view === 'trip' && route().id === id)) location.hash = `#/trip/${id}`;

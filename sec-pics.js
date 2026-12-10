@@ -250,6 +250,8 @@ const Pics = (() => {
     const fold = (t) => t.toUpperCase().replace(/[0Q]/g, 'O').replace(/[1L|]/g, 'I').replace(/[5S8B]/g, 'S').replace(/2/g, 'Z');
     const raw = read.map((p) => p.text || '').join('\n'), text = fold(raw), tight = fold(raw.replace(/[^A-Za-z0-9\n]/g, ''));
     const word = (w) => { w = fold(w); return new RegExp(`(^|[^A-Z0-9])${w}([^A-Z0-9]|$)`).test(text) || w.length >= 6 && tight.includes(w); };
+    // a flight number as printed; folded (MS45 / MS48 / M845 look alike) it is only a hint
+    const exact = (w) => new RegExp(`(^|[^A-Z0-9])${w.replace(/(\D)(\d)/, '$1\\s?$2')}([^A-Z0-9]|$)`).test(raw.toUpperCase());
     // airline apps print the month above the day: "DEC" / "25 2026"
     const stacked = raw.replace(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b[^\n]*\n[^\d\n]*?(\d{1,2})\s+(20\d\d)\b/gi, '\n$2 $1 $3 ');
     const days = new Set(Parse.dates(stacked).map((x) => x.iso.slice(5)));
@@ -261,8 +263,9 @@ const Pics = (() => {
       const ref = refOf(x), no = sec === 'transport' && /^([A-Z0-9]{2}\s?\d{1,4})\b/.exec((x.title || '').toUpperCase())?.[1].replace(/\s/, '');
       const codes = sec === 'transport' ? [x.from, x.to].map((v) => /\(([A-Z]{3})\)/.exec(v || '')?.[1]).filter(Boolean) : [];
       const byRef = ref.length >= 5 && /^[A-Z0-9-]+$/.test(ref) && word(ref);
-      // sure: its flight number, its two airports on its day, or its reference on its day
-      const sure = (no && word(no)) || (codes.length === 2 && codes.every((c) => word(c)) && onDay(x)) || (byRef && onDay(x));
+      // sure: its exact flight number, its two airports on its day, its reference on its day,
+      // or a flight number blurred by the scan together with its reference or day
+      const sure = (no && exact(no)) || (no && word(no) && (byRef || onDay(x))) || (codes.length === 2 && codes.every((c) => word(c)) && onDay(x)) || (byRef && onDay(x));
       if (byRef || sure) out.push({ sec, id: x.id, title: x.title, updated: true, sure: !!sure, ref });
     }
     // the same booking's other flight on a day the picture shows, when the scan lost its number and reference

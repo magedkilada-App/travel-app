@@ -196,7 +196,7 @@ const Places = (() => {
   let lastNom = 0, nomChain = Promise.resolve();
   function nominatim(q) {
     const job = nomChain.then(async () => {
-      const key = 'geo:' + q.toLowerCase();
+      const key = 'geo2:' + q.toLowerCase();   // geo2: results know which are airports
       const hit = await DB.meta(key);
       if (hit) return hit;
       const wait = lastNom + 1100 - Date.now();
@@ -213,10 +213,11 @@ const Places = (() => {
   }
   // The text a location is looked up from, per item (kept with the item so it is looked up only once)
   // "Hong Kong (HKG)": a flight's end is its airport, not the city's centre
-  const AIRPORT_Q = / airport$/;
-  const airportOf = (v) => { const m = /^(.*?)\s*\(([A-Z]{3})\)\s*$/.exec(v || ''); return m ? { name: m[1].trim(), code: m[2] } : null; };
+  // the query made below from "Name (ABC)": typed text such as "Hotel near the airport" never has the capital code
+  const AIRPORT_Q = /^(.*\S) ([A-Z]{3}) airport$/;
+  const airportOf = (v) => { const m = /^(.*?)\s*\(([A-Z]{3})\)\s*$/.exec(v || ''); return m && m[1].trim() ? { name: m[1].trim(), code: m[2] } : null; };
   async function findAirport(q) {
-    const { name, code } = airportOf(q.replace(AIRPORT_Q, '').replace(/ ([A-Z]{3})$/, ' ($1)')) || {};
+    const [, name, code] = AIRPORT_Q.exec(q);
     for (const s of [q, `${code} airport`, `${name} airport`]) {
       const hit = (await nominatim(s)).find((r) => r.airport);
       if (hit) return hit;

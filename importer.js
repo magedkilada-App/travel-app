@@ -37,7 +37,7 @@ const Parse = (() => {
     const r1 = /\b(20\d\d)-(\d{1,2})-(\d{1,2})\b/g;
     while ((m = r1.exec(s))) push(+m[1], +m[2], +m[3], m.index);
     // 12–18 May 2026  |  12 May 2026  |  12 May  |  e-tickets: 25Dec(Fri), 20Aug2026
-    const r2 = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*(?:-|–|—|to)\\s*(\\d{1,2})(?:st|nd|rd|th)?)?(?:\\s+(?:of\\s+)?|(?=[A-Za-z]{3}(?:\\d{4}|\\b|\\()))${MON_RE}\\.?,?(?:\\s*(\\d{4}))?(?![a-z])`, 'gi');
+    const r2 = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*(?:-|–|—|to)\\s*(\\d{1,2})(?:st|nd|rd|th)?)?(?:\\s+(?:of\\s+)?|(?=[A-Za-z]{3}(?:\\d{4}|\\()))${MON_RE}\\.?,?(?:\\s*(\\d{4}))?(?![a-z])`, 'gi');
     while ((m = r2.exec(s))) {
       const mo = monIdx(m[3]);
       const y = m[4] ? +m[4] : guessYear(mo, +m[1]);
@@ -283,7 +283,10 @@ const Extract = (() => {
   // issuing office on an e-ticket), not a stay
   function landmark(prev, line) {
     const m = HOTEL_RE.exec(line), before = `${prev} ${line.slice(0, m.index)}`;
-    return /\b(?:near|nr\.?|opposite|opp\.?|next to|beside|behind|close to|across from|in front of)\b[^,;\n]{0,30}$/i.test(before)
+    // "…near national" / "hotel, Hurghada": the near-phrase runs straight into the hotel word (a line break at most),
+    // not "Your stay near the old town" above a hotel's name
+    const lead = m.index === 0 ? `${prev} ` : line.slice(0, m.index);
+    return /\b(?:near|nr\.?|opposite|opp\.?|next to|beside|behind|close to|across from|in front of)(?:\s+(?:the|a))?(?:\s+[\p{L}'’-]+)?\s*$/iu.test(lead)
       || /\b(?:issuing office|sales office|agent info|ticket office)\b/i.test(before) && /\b(?:ticket|e-?ticket|flight)\b/i.test(`${prev} ${line}`);
   }
   // Airports printed by name ("HURGHADA HURGHADA INTL.  CAIRO CAIRO INTL  MS45"), on the flight's own line
@@ -305,7 +308,7 @@ const Extract = (() => {
     if (pair && !NOT_IATA.has(pair[1]) && !NOT_IATA.has(pair[2])) return [nm(pair[1]), nm(pair[2])];
     // airline apps: "HKG 23:50 → IST 06:15", or each code with its time on lines of its own
     const timed = [...text.matchAll(/\b([A-Z]{3})\b(?=\s*\n?\s*(?:[01]?\d|2[0-3])[:.][0-5]\d)|(?:[01]?\d|2[0-3])[:.][0-5]\d\s*\n?\s*\b([A-Z]{3})\b/g)]
-      .map((m) => m[1] || m[2]).filter((c, i, all) => !NOT_IATA.has(c) && all.indexOf(c) === i);
+      .map((m) => m[1] || m[2]).filter((c, i, all) => CITY[c] && all.indexOf(c) === i);   // known airports only: not DEP / ARR / GMT
     if (timed.length >= 2) return timed.slice(0, 2).map(nm);
     const codes = [...text.matchAll(/\(([A-Z]{3})\)/g)].map((m) => m[1]).filter((c) => !NOT_IATA.has(c));
     if (codes.length >= 2) return codes.slice(0, 2).map(nm);
