@@ -344,6 +344,13 @@ const Extract = (() => {
   const CARD_SIGN = /\b(?:party of \d|(?:table|reservation|booking) for \d|your (?:reservation|booking|table)|(?:reservation|booking|table)\s+(?:is\s+)?(?:confirmed|details|at\b|with\b)|you['’]re (?:all set|booked|confirmed|going))/i;
   const CUISINE = /^(?:(?:the|a|an)\s+)?(?:(?:cantonese|chinese|dim sum|seafood|italian|french|japanese|sushi|thai|indian|korean|vietnamese|mexican|spanish|greek|turkish|lebanese|egyptian|american|british|mediterranean|middle eastern|asian|european|vegetarian|vegan|halal|steak|barbecue|bbq|hot ?pot|noodle|ramen|pizza|fine dining|family|fast food|buffet|fusion|contemporary|modern|western|hong kong style)\s*)+(?:restaurant|cuisine|food|dining|cafe|café|bistro)?$/iu;
   const STREET = /\b(?:st|street|rd|road|ave|avenue|lane|ln|blvd|boulevard|drive|dr|square|sq|plaza|terrace|way|quay|pier|highway|hwy|soi|rue|via|calle|stra(?:ß|ss)e|sharia|building|tower|mall|centre|center|\d+\/F)\b/i;
+  const STREET_EU = /(?:straße|strasse|str\.|gasse|platz|allee|ulica|utca)(?=[\s,.\d]|$)|(?:^|\s)(?:út|tér|körút|krt\.)(?=[\s,.\d]|$)/iu;
+  const isStreet = (l) => STREET.test(l) || STREET_EU.test(l);
+  // a hotel's address line: "Address: …", a street with a house number (either order), or "…, 1010 Vienna" (postcode, city)
+  const ADDR_LABEL = /^\s*(?:hotel\s+|property\s+)?(?:address|location)\s*[:：]\s*/i;
+  const addressLine = (l) => l.length < 140 && !CONF_RE.test(l) && !/check[\s-]?(?:in|out)|cancel|policy|price|total|guests?\b|room\b/i.test(l) && (
+    ADDR_LABEL.test(l) || (isStreet(l) && /\d/.test(l) && /\p{L}{3}/u.test(l)) || /\d.*\bterminal\b/i.test(l)
+    || /,\s*(?:hong kong|egypt|cairo|thailand|bangkok|turkey|istanbul)\b/i.test(l) || /,\s*(?:[A-Z]{1,2}-)?\d{4,5}\s+\p{Lu}\p{L}+/u.test(l));
   const NOT_NAME = /\b(?:reservation|booking|booked|cancel|cancellation|modify|call|directions|policy|party of|confirmed|confirmation|details|guests?|people|table for|partnership|website|menu|share|add to|calendar|calender|dear|thank|see you|your|you|please|hosted|occasion|request|phone|e?mail|www|https?|google|opentable|resy|\.com)\b/i;
   // ---- what the picture reader returns → lines to understand
   // A house number may be followed by a character the reader does not know ("18號", "12-а"): it comes back as
@@ -412,9 +419,9 @@ const Extract = (() => {
     if (!title) return null;
     // the address: a line with a street in it, with the line below when it goes on
     let place = '';
-    const ai = ls.findIndex((l, k) => k !== di && STREET.test(l) && (/\d/.test(l) && /\p{L}{3}/u.test(l) || /,/.test(l)) && l.length < 140 && nice(l) !== title && !/policy|cancel|please|will be|you /i.test(l));
+    const ai = ls.findIndex((l, k) => k !== di && isStreet(l) && (/\d/.test(l) && /\p{L}{3}/u.test(l) || /,/.test(l)) && l.length < 140 && nice(l) !== title && !/policy|cancel|please|will be|you /i.test(l));
     if (ai >= 0) {
-      const clean = (l) => (l.split('\t').find((x) => STREET.test(x) && x.length > 5) || seg(l)).replace(/(\d)\s*[號号]\s*/g, '$1 ').replace(/(\d)[^\p{L}\d\s,.\/#&'’()-]+/gu, '$1').replace(/^[^\p{L}\d]+/u, '').replace(/^(?:address|location|where)\s*[:：]?\s*/i, '').replace(/^\w\s+(?=\d{1,4}\s+\p{Lu})/u, '').trim();
+      const clean = (l) => (l.split('\t').find((x) => isStreet(x) && x.length > 5) || seg(l)).replace(/(\d)\s*[號号]\s*/g, '$1 ').replace(/(\d)[^\p{L}\d\s,.\/#&'’()-]+/gu, '$1').replace(/^[^\p{L}\d]+/u, '').replace(/^(?:address|location|where)\s*[:：]?\s*/i, '').replace(/^\w\s+(?=\d{1,4}\s+\p{Lu})/u, '').trim();
       place = clean(ls[ai]);
       const nx = ls[ai + 1] || '';
       if (nx && nx.length < 80 && !NOT_NAME.test(nx) && !Parse.time(nx) && !/\+?\d[\d\s-]{7,}/.test(nx) && (/,$/.test(place) || /^[\p{Lu}][\p{L} ]+,\s*\p{Lu}/u.test(nx))) place = `${place.replace(/,?$/, ',')} ${clean(nx)}`;
@@ -501,11 +508,11 @@ const Extract = (() => {
       const din = (ci && Parse.dates(ci)[0]?.iso) || all[0] || '', dout = (co && Parse.dates(co)[0]?.iso) || all.find((x) => x > din) || '';
       const c = conf(w);
       if (!c && !ci) continue;
-      const addr = lines.slice(a + 1, b + 1).find((l) => /\d.*\b(road|rd|street|st|avenue|ave|lane|boulevard|blvd|terminal|square)\b|,\s*(hong kong|egypt|cairo|thailand|bangkok|turkey|istanbul)\b/i.test(l) && !CONF_RE.test(l));
+      const addr = lines.slice(a + 1, b + 1).find(addressLine);
       const room = lines.slice(a + 1, b + 1).find((l) => /\b(room|suite|king|queen|twin|double)\b/i.test(l) && !/check/i.test(l));
       const guests = /(\d+)\s*(guests?|adults?|people)/i.exec(w), price = Parse.money(w);
       items.push({ sec: 'housing', data: {
-        type: 'hotel', title: tidy(lines[i].replace(/^(hotel|property|accommodation)\s*[:\-]\s*/i, '')).slice(0, 80), place: addr ? tidy(addr) : '',
+        type: 'hotel', title: tidy(lines[i].replace(/^(hotel|property|accommodation)\s*[:\-]\s*/i, '')).slice(0, 80), place: addr ? tidy(addr.replace(ADDR_LABEL, '')) : '',
         date: din, time: ci ? times(ci)[0] || '' : '', endDate: dout, endTime: co ? times(co)[0] || '' : '', conf: c, link: '',
         details: [room && tidy(room), guests && guests[0], price && `${price.currency} ${price.amount.toLocaleString('en', { maximumFractionDigits: 2 })}`, /booking\.com/i.test(w) && 'Booked via Booking.com'].filter(Boolean).join(' · '),
       } });

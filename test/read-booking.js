@@ -86,4 +86,17 @@ assert(m.place === '18 Bell Lane St, Old Town', 'an address that differs only in
 const mail = Extract.bookings('Dear Guest,\nThank you for your reservation at Green Garden Restaurant.\nName\tA. Sample\nDate\t16 Dec 2026\nTime\t7:00 pm\nNumbers of Guests\t2 adults\nWe look forward to your visit.', T)[0];
 m = mail && Pics.merged({ ...planned, title: 'Green Garden', date: '2026-12-16', time: '', details: '' }, mail.data);
 assert(mail?.sec === 'food' && Pics.existing(trip(planned, { ...planned, id: 'g', title: 'Green Garden', time: '' }), 'food', mail.data)?.id === 'g' && m.time === '19:00' && /2/.test(m.details), 'a confirmation laid out as a table fills in the time of the planned entry', JSON.stringify(mail));
+
+// ---- hotel addresses written the European way (street name, then number; postcode before the city)
+const V = '2027-04-09';
+check('hotel PDF: street then number, postcode and city', 'Booking confirmation\nHotel Sample Wien\nPhilharmoniker Strasse 4, 1010 Vienna, Austria\nCheck-in: Friday, 9 April 2027 from 15:00\nCheck-out: Tuesday, 13 April 2027 until 12:00\nConfirmation number: 4812773105\n1 room, 2 guests, Deluxe Double Room\nTotal price: EUR 1,640.00', V,
+  [{ sec: 'housing', title: 'Hotel Sample Wien', place: 'Philharmoniker Strasse 4, 1010 Vienna, Austria', date: '2027-04-09', endDate: '2027-04-13' }]);
+check('hotel with an "Address:" line and a joined street word', 'Hotel Sample Ring\nAddress: Kärntner Straße 38, 1010 Wien\nCheck-in: 9 Apr 2027\nCheck-out: 13 Apr 2027\nBooking number: AB12345', V,
+  [{ sec: 'housing', place: 'Kärntner Straße 38, 1010 Wien' }]);
+check('Budapest hotel: "út" street', 'Sample Hotel Budapest\nAndrássy út 2, 1061 Budapest, Hungary\nCheck-in: 13 April 2027\nCheck-out: 17 April 2027\nConfirmation: HB98765', '2027-04-13',
+  [{ sec: 'housing', place: 'Andrássy út 2, 1061 Budapest, Hungary' }]);
+check('hotel: English address still read', 'Sample Harbour Hotel\n12 Harbour Road, Old Town\nCheck-in: 26 Dec 2026\nCheck-out: 2 Jan 2027\nConfirmation number: 82678893', T,
+  [{ sec: 'housing', place: '12 Harbour Road, Old Town' }]);
+check('hotel: no address given stays empty (the room or price line is not taken)', 'Hotel Sample Plaza\nCheck-in: 9 April 2027\nCheck-out: 13 April 2027\nConfirmation number: 55512345\n1 room, 2 guests, Deluxe Double Room\nTotal price: EUR 1,640.00', V,
+  [{ sec: 'housing', place: '' }]);
 process.exit(bad ? 1 : 0);
