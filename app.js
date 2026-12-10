@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 88;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 89;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -1649,6 +1649,7 @@ function importNote(initialImages) {
   // opened inside a trip: everything goes into that trip, nothing to choose
   const here = route().view === 'trip' && all.find((t) => t.id === route().id);
   let res = null, timer = null;
+  let pendingPics = false;
   let kept = [], keptURLs = [], keepType = 'ticket', keepTitle = '', keepShared = true, keepTouched = false;
   const saveKept = (tripId) => Docs.saveFiles(tripId, kept, { docType: keepType, title: keepTitle.trim(),
     shared: keepTouched ? keepShared : !Docs.PRIVATE_TYPES.includes(keepType) });
@@ -1744,13 +1745,15 @@ function importNote(initialImages) {
       const askImages = (files) => {
         const imgs = imageFiles(files); if (!imgs.length) return;
         const box = $('#img-choice', form);
+        pendingPics = true;
         const what = imgs.every((f) => Pdf.isPdf(f)) ? (imgs.length === 1 ? '📄 A PDF' : `📄 ${imgs.length} PDFs`) : imgs.length === 1 ? '📷 A picture' : `📷 ${imgs.length} pictures`;
         box.innerHTML = `<div class="img-choice"><div class="small"><b>${what}</b> — what should I do?</div>
           <div class="ic-btns"><button type="button" class="btn primary" data-ic="book">🎟 A booking or ticket: fill it in</button><button type="button" class="btn" data-ic="keep">🛂 Passport, ID or other: only keep it</button><button type="button" class="btn" data-ic="read">📝 Only read the text</button></div>
           <div class="small muted">A booking is read on this device, shown for you to check, and the picture stays attached to it. Passports, IDs, visas and health papers: choose “only keep it” and they are not read.</div></div>`;
+        box.scrollIntoView({ block: 'center', behavior: 'smooth' });
         box.onclick = async (e) => {
           const c = e.target.closest('[data-ic]')?.dataset.ic; if (!c) return;
-          box.innerHTML = ''; box.onclick = null; msg.textContent = '';
+          box.innerHTML = ''; box.onclick = null; msg.textContent = ''; pendingPics = false;
           if (c === 'book' || c === 'read') {
             const tg = form.elements.target;
             try {
@@ -1825,6 +1828,8 @@ function importNote(initialImages) {
       });
     },
     async onSave(v, form) {
+      // a picture still waiting for "what should I do?": Add means the first choice, read it as a booking
+      if (pendingPics) { $('#img-choice [data-ic="book"]', form)?.click(); return false; }
       if (!res && !kept.length) { toast('Paste some text or add a picture first'); return false; }
       if (!res) {   // only pictures to keep
         let id = v.target;

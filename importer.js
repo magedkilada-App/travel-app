@@ -285,6 +285,10 @@ const Extract = (() => {
     const pair = /\b([A-Z]{3})\s*(?:→|->|—|–|-|to|\/)\s*([A-Z]{3})\b/.exec(text);
     const nm = (c) => CITY[c] ? `${CITY[c]} (${c})` : c;
     if (pair && !NOT_IATA.has(pair[1]) && !NOT_IATA.has(pair[2])) return [nm(pair[1]), nm(pair[2])];
+    // airline apps: "HKG 23:50 → IST 06:15", or each code with its time on lines of its own
+    const timed = [...text.matchAll(/\b([A-Z]{3})\b(?=\s*\n?\s*(?:[01]?\d|2[0-3])[:.][0-5]\d)|(?:[01]?\d|2[0-3])[:.][0-5]\d\s*\n?\s*\b([A-Z]{3})\b/g)]
+      .map((m) => m[1] || m[2]).filter((c, i, all) => !NOT_IATA.has(c) && all.indexOf(c) === i);
+    if (timed.length >= 2) return timed.slice(0, 2).map(nm);
     const codes = [...text.matchAll(/\(([A-Z]{3})\)/g)].map((m) => m[1]).filter((c) => !NOT_IATA.has(c));
     if (codes.length >= 2) return codes.slice(0, 2).map(nm);
     return null;
@@ -466,7 +470,8 @@ const Extract = (() => {
       for (const f of flightCandidates(lines[i])) {
         // window: this line and the next few, up to the next flight number
         let b = i;
-        for (let k = i + 1; k < Math.min(lines.length, i + 7); k++) { if (!lines[k].trim() || flightCandidates(lines[k]).some((g) => g.no !== f.no) || HOTEL_RE.test(lines[k])) break; b = k; }
+        // a single blank line (a picture's text has them between blocks) does not end the flight; two do
+        for (let k = i + 1; k < Math.min(lines.length, i + 8); k++) { if (!lines[k].trim()) { if (!lines[k + 1]?.trim()) break; continue; } if (flightCandidates(lines[k]).some((g) => g.no !== f.no) || HOTEL_RE.test(lines[k])) break; b = k; }
         let a = i; if (i > 0 && lines[i - 1].trim() && !flightCandidates(lines[i - 1]).length && !used.has(i - 1)) a = i - 1;
         const w = lines.slice(a, b + 1).join('\n');
         const r = route(w), ds = Parse.dates(w).map((d) => d.iso), ts = times(w);

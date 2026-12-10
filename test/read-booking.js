@@ -99,4 +99,11 @@ check('hotel: English address still read', 'Sample Harbour Hotel\n12 Harbour Roa
   [{ sec: 'housing', place: '12 Harbour Road, Old Town' }]);
 check('hotel: no address given stays empty (the room or price line is not taken)', 'Hotel Sample Plaza\nCheck-in: 9 April 2027\nCheck-out: 13 April 2027\nConfirmation number: 55512345\n1 room, 2 guests, Deluxe Double Room\nTotal price: EUR 1,640.00', V,
   [{ sec: 'housing', place: '' }]);
+
+// ---- flights from an airline app screenshot: a blank line between blocks, times between the airport codes
+const H = '2026-12-26';
+check('airline app: codes with times on one line, blank line after the flight number', 'Sample Airways\nReservation code: XK7Q2P\nTK71 Fri, 2 Jan 2027\n\nHKG 23:50 -> IST 06:15\nHong Kong Istanbul\nEconomy - 2 x 23 kg', H,
+  [{ sec: 'transport', type: 'flight', from: 'Hong Kong (HKG)', to: 'Istanbul (IST)', date: '2027-01-02', time: '23:50', endDate: '2027-01-03', endTime: '06:15', conf: 'XK7Q2P' }]);
+check('airline app: each code above its time', 'TK686 · 3 Jan 2027\nIST\n22:25\nCAI\n23:55\nBooking code XK7Q2P', H,
+  [{ sec: 'transport', from: 'Istanbul (IST)', to: 'Cairo (CAI)', date: '2027-01-03', time: '22:25', endTime: '23:55' }]);
 process.exit(bad ? 1 : 0);
