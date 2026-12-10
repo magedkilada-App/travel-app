@@ -496,6 +496,12 @@ const Extract = (() => {
         let a = i; if (i > 0 && lines[i - 1].trim() && !flightCandidates(lines[i - 1]).length && !used.has(i - 1)) a = i - 1;
         const w = lines.slice(a, b + 1).join('\n');
         const r = route(w) || routeByName(lines[i]), ds = Parse.dates(w).map((d) => d.iso), ts = times(w);
+        // airline apps put the date on its own line a little above, past a blank line ("25 Dec 2026", "", "Cairo to Dubai EK0922")
+        if (!ds.length) for (let k = a - 1; k >= Math.max(0, a - 4); k--) {
+          if (!lines[k].trim()) continue;
+          if (used.has(k) || flightCandidates(lines[k]).length || lines[k].length > 40) break;
+          const d = Parse.dates(lines[k]); if (d.length) { ds.push(d[0].iso); break; }
+        }
         if (!r || !(ds.length || ts.length)) continue;
         const key = f.no + (ds[0] || '');
         if (seen.has(key)) { take(a, b); continue; }

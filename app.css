@@ -340,7 +340,8 @@ ol.steps li { margin: 3px 0; }
 /* ---------- v4: grouped tiles, collapsing ---------- */
 .tgroup { margin-bottom: 14px; }
 .tg-head { display: flex; justify-content: space-between; align-items: center; width: 100%; background: none; border: 0; padding: 10px 4px 8px; font: inherit; font-size: 20px; font-weight: 700; color: var(--label); cursor: pointer; text-align: left; }
-.tg-chev { color: var(--label2); font-size: 15px; }
+.tg-chev { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 44px; height: 36px; padding: 0 12px; border-radius: 18px; background: var(--fill); color: var(--label2); font-size: 16px; font-weight: 600; }
+.tg-head[aria-expanded="false"] .tg-chev { background: var(--blue, #0A84FF); color: #fff; }
 .tile-wrap { position: relative; }
 .tile-wrap .tile { height: 100%; grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; gap: 2px; }
 .tile .ti-l { grid-column: auto; align-self: start; margin-top: 4px; }

@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 92;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 93;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -88,7 +88,7 @@ const SEC = {
     types: [['flight', '✈️', 'Flight'], ['taxi', '🚕', 'Taxi / transfer'], ['train', '🚆', 'Train'], ['ferry', '⛴', 'Ferry'], ['bus', '🚌', 'Bus'], ['other', '🧭', 'Other']],
     fields: [['title', 'Title', 'e.g. MS777 or Taxi to hotel'], ['from', 'From', 'City, airport, station'], ['to', 'To', 'City, airport, station'],
       ['date', 'Departs', 'date'], ['time', 'Time', 'time'], ['endDate', 'Arrives', 'date'], ['endTime', 'Time', 'time'],
-      ['conf', 'Confirmation', 'Booking / PNR code'], ['place', 'Seat / terminal', 'Optional'], ['gate', 'Gate', 'Optional'], ['link', 'Link', 'url'], ['details', 'Details', 'textarea']],
+      ['conf', 'Confirmation', 'Booking / PNR code'], ['place', 'Seat / terminal', 'Optional'], ['gate', 'Gate', 'Optional'], ['price', 'Price', 'money'], ['link', 'Link', 'url'], ['details', 'Details', 'textarea']],
   },
   car: {
     label: 'Car rental & parking', icon: '🚗', add: 'Add car rental or parking booking', color: '#30B0C7',
@@ -109,13 +109,13 @@ const SEC = {
     empty: 'Hotels, apartments, staying with family — address, check-in and check-out.',
     types: [['hotel', '🏨', 'Hotel'], ['apartment', '🏠', 'Apartment'], ['family', '👪', 'Family / friends'], ['other', '🛏', 'Other']],
     fields: [['title', 'Name', 'e.g. Hotel Artemide'], ['place', 'Address', 'Street, city — or paste a Maps link'], ['date', 'Check-in', 'date'], ['time', 'Time', 'time'],
-      ['endDate', 'Check-out', 'date'], ['endTime', 'Time', 'time'], ['conf', 'Confirmation', 'Booking number'], ['link', 'Link', 'url'], ['details', 'Details', 'textarea']],
+      ['endDate', 'Check-out', 'date'], ['endTime', 'Time', 'time'], ['conf', 'Confirmation', 'Booking number'], ['price', 'Price', 'money'], ['link', 'Link', 'url'], ['details', 'Details', 'textarea']],
   },
   activities: {
     label: 'Activities', icon: '🎟', add: 'Add activity, tour or sight', color: '#FF9500',
     empty: 'Sights, tours, museums, shows — with date, time and tickets.',
     fields: [['title', 'What', 'e.g. Colosseum tour'], ['date', 'Date', 'date'], ['time', 'Time', 'time'], ['place', 'Where', 'Address, or paste a Maps link'],
-      ['conf', 'Ticket / booking #', 'Optional'], ['link', 'Link', 'url'], ['details', 'Details', 'textarea']],
+      ['conf', 'Ticket / booking #', 'Optional'], ['price', 'Price', 'money'], ['link', 'Link', 'url'], ['details', 'Details', 'textarea']],
   },
   food: {
     label: 'Food', icon: '🍽', add: 'Add restaurant or café', color: '#FF3B30',
@@ -618,7 +618,7 @@ function viewTripHome(t) {
   const groups = GROUPS.map(([g, title, keys]) => {
     const gc = col.has('g:' + g);
     const open = keys.filter((k) => !col.has(k)), shut = keys.filter((k) => col.has(k));
-    return `<div class="tgroup"><button class="tg-head" data-act="collapse" data-id="${t.id}" data-key="g:${g}" aria-expanded="${!gc}"><span>${esc(title)}</span><span class="tg-chev">${gc ? '▸' : '▾'}</span></button>
+    return `<div class="tgroup"><button class="tg-head" data-act="collapse" data-id="${t.id}" data-key="g:${g}" aria-expanded="${!gc}"><span>${esc(title)}</span><span class="tg-chev">${gc ? 'Show ▸' : 'Hide ▾'}</span></button>
       ${gc ? `<div class="small muted" style="margin:-4px 4px 10px">${keys.length} sections hidden — tap the heading to show</div>` : `
       <div class="tiles">${open.map((k) => { const [, l, i] = name(k); const st = tileStatus(t, k); return `<div class="tile-wrap"><a class="tile" href="#/trip/${t.id}/${k}">${Unseen.dot(Unseen.has(t.id, k))}<span class="ti-i">${i}</span><span class="ti-l">${esc(l)}</span><span class="ti-s">${esc(st || '—')}</span></a><button class="ti-x" data-act="collapse" data-id="${t.id}" data-key="${k}" aria-label="Collapse ${esc(l)}">–</button></div>`; }).join('')}</div>
       ${shut.length ? `<div class="group slim">${shut.map((k) => { const [, l, i] = name(k); return `<button class="row" data-act="collapse" data-id="${t.id}" data-key="${k}"><span class="lead small">${i}</span>${Unseen.dot(Unseen.has(t.id, k))}<div class="grow small">${esc(l)} <span class="muted">· ${esc(tileStatus(t, k) || '—')}</span></div><span class="small muted">Show</span></button>`; }).join('')}</div>` : ''}`}</div>`;
@@ -641,7 +641,8 @@ function viewTripHome(t) {
 // The lists in use, within reach at the top of the trip (their tiles are further down the page)
 function listsStrip(t) {
   const d = t.data, left = (l) => l.filter((x) => !x.done).length;
-  const chips = [['shopping', '🛍', 'Shopping', left(d.shopping), d.shopping.length], ['todo', '✅', 'To-do', left(d.todo), d.todo.length], ['packing', '🧳', 'Packing', left(d.packing), d.packing.length]].filter((c) => c[4]);
+  const chips = [['shopping', '🛍', 'Shopping', left(d.shopping), d.shopping.length], ['todo', '✅', 'To-do', left(d.todo), d.todo.length], ['packing', '🧳', 'Packing', left(d.packing), d.packing.length],
+    ['expenses', '💵', 'Expenses', d.expenses.length, d.expenses.length]].filter((c) => c[4]);
   const who = Travellers.chip(t);
   return chips.length || who ? `<div class="passes" role="group" aria-label="Travellers and lists">${who}${chips.map(([k, i, l, n]) => `<a class="pass-chip" href="#/trip/${t.id}/${k}">${i} <span>${l}</span> <b>${n || '✓'}</b></a>`).join('')}</div>` : '';
 }

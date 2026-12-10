@@ -1,6 +1,8 @@
 /* Thai for the app's own text (see i18n.js). Key = the English exactly as the app shows it;
    {0} {1} … = parts that change. Machine-assisted translation: corrections welcome. */
 window.TH = {
+"Show ▸": "แสดง ▸",
+"Hide ▾": "ซ่อน ▾",
 "From your PDF": "จากไฟล์ PDF ของคุณ",
 "⚠️ The PDF says {0}, but this date is a {1}. Check the date.": "⚠️ ในไฟล์ PDF เขียนว่า {0} แต่วันที่นี้ตรงกับ {1} โปรดตรวจสอบวันที่",
 "Share the PDF with trip members": "แชร์ไฟล์ PDF กับสมาชิกทริป",
