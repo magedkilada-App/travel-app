@@ -87,7 +87,7 @@ const Places = (() => {
     const key = `${x.lat},${x.lon},${s},${e}`;
     const cur = wx.get(x.id);
     const needsForecast = s <= horizon;
-    if (cur && cur.key === key && Date.now() - cur.fetched < (needsForecast ? 3 * 3600e3 : 20 * 864e5)) return false;
+    if (cur && cur.key === key && Date.now() - cur.fetched < (!cur.days.length ? 10 * 60e3 : needsForecast ? 3 * 3600e3 : 20 * 864e5)) return false;   // nothing came back: try again soon
     const days = [];
     if (needsForecast) {
       const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${x.lat}&longitude=${x.lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=16`);
@@ -101,7 +101,8 @@ const Places = (() => {
       const shift = (iso, k) => `${+iso.slice(0, 4) - k}${iso.slice(4)}`.replace(/-02-29$/, '-02-28');
       const years = [];
       for (let k = 1; k <= 3; k++) {
-        const a = shift(typStart, k + (+typStart.slice(0, 4) - y0)), b = shift(e, k + (+e.slice(0, 4) - y0));
+        // both ends move back by the same number of years, so dates across New Year stay in order (26 Dec → 2 Jan)
+        const back = k + (+typStart.slice(0, 4) - y0), a = shift(typStart, back), b = shift(e, back);
         try {
           const r = await fetch(`https://archive-api.open-meteo.com/v1/archive?latitude=${x.lat}&longitude=${x.lon}&start_date=${a}&end_date=${b}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto`);
           const j = await r.json(); if (j.daily) years.push(j.daily);
@@ -165,7 +166,8 @@ const Places = (() => {
       let body;
       if (x.lat == null) body = `<div class="row muted small" style="cursor:default">${x.lookedUp ? 'Couldn’t find this place — tap to choose it from a list.' : navigator.onLine ? 'Finding the place…' : 'Will look up the forecast when you’re online.'}</div>`;
       else if (e && e < todayISO()) body = '<div class="row muted small" style="cursor:default">These dates are in the past.</div>';
-      else if (!r || !r.days.length) body = `<div class="row muted small" style="cursor:default">${navigator.onLine ? 'Loading weather…' : 'No weather saved on this device yet — connect to load it.'}</div>`;
+      else if (!r) body = `<div class="row muted small" style="cursor:default">${navigator.onLine ? 'Loading weather…' : 'No weather saved on this device yet — connect to load it.'}</div>`;
+      else if (!r.days.length) body = '<div class="row muted small" style="cursor:default">Couldn’t get the weather for these dates. It will try again later.</div>';
       else {
         const kinds = new Set(r.days.map((y) => y.kind));
         body = `<div class="wx-strip">${r.days.map((y) => `<div class="wx-day ${y.kind}"><div class="small muted">${esc(fmtDay(y.date, { weekday: 'short' }))} ${toDate(y.date).getDate()}</div><div class="wx-i" title="${esc(WMO(y.code)[1])}">${WMO(y.code)[0]}</div><div><b>${deg(y.max)}</b> <span class="muted">${deg(y.min)}</span></div><div class="small" style="color:var(--blue)">${y.rain != null ? '💧' + y.rain + '%' : ''}</div></div>`).join('')}</div>
