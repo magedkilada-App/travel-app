@@ -8,14 +8,14 @@ const Pics = (() => {
   const READABLE = ['ticket', 'boarding', 'booking', 'other'];           // document types that may hold a booking
   const SECS = ['food', 'activities', 'housing', 'transport', 'car'];
   const MAIN = ['title', 'from', 'to', 'date', 'time', 'endDate', 'endTime', 'place', 'conf', 'details'];
-  const isPic = (f) => /^image\//.test(f?.type || '');
+  const isPic = (f) => /^image\//.test(f?.type || '') || Pdf.isPdf(f);   // pictures and PDFs are both read
 
   // ------------------------------------------------------------ reading
   // → [{ file, id, clean, text }]; what could not be read has empty text
   async function scan(pics, say = (m) => toast(m, 90000)) {
     const out = []; let error = null;
     for (const [n, p] of pics.entries()) {
-      say(`📷 Reading the picture${pics.length > 1 ? ` (${n + 1} of ${pics.length})` : ''}… The first time takes a little longer.`);
+      say(Pdf.isPdf(p.file) ? `📄 Reading the PDF${pics.length > 1 ? ` (${n + 1} of ${pics.length})` : ''}…` : `📷 Reading the picture${pics.length > 1 ? ` (${n + 1} of ${pics.length})` : ''}… The first time takes a little longer.`);
       try { out.push({ ...p, ...(await Ocr.scan(p.file)) }); } catch (e) { error = e; out.push({ ...p, clean: '', text: '' }); }
     }
     toast.hide();

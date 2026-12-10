@@ -43,11 +43,12 @@ const Docs = (() => {
   // "other" or "booking", or pasted into a note, stays private. Unsure (offline, slow) = false: saved as chosen.
   // (tickets and bookings often print "Passport no." on them: for those, only the code lines count)
   async function looksLikePassport(f, docType) {
-    if (!/^image\//.test(f.type || '')) return false;
+    const pdf = Pdf.isPdf(f);
+    if (!pdf && !/^image\//.test(f.type || '')) return false;
     try {
       const slow = (p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('slow')), 30000))]);
-      if (await slow(MyDocs.readPassport(f))) return true;
-      const text = await slow(Ocr.read(f));
+      if (!pdf && await slow(MyDocs.readPassport(f))) return true;
+      const text = await slow(pdf ? Pdf.text(f) : Ocr.read(f));   // a PDF: the text it carries
       const flat = String(text || '').toUpperCase().replace(/\s+/g, '');
       return !!MyDocs.mrz(text) || /P[<«][A-Z]{3}[A-Z<«]{8,}/.test(flat) || (!['ticket', 'boarding', 'booking'].includes(docType) && /PASSPORT|PASSEPORT|PASAPORTE|REISEPASS|หนังสือเดินทาง|جواز/.test(String(text || '').toUpperCase()));
     } catch { return false; }

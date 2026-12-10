@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 84;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 85;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -734,7 +734,7 @@ function licenceChip(t) {
 function tabSection(t, sec) {
   const list = sortItems(t.data[sec]);
   const dated = list.filter((x) => x.date), undated = list.filter((x) => !x.date);
-  const add = `<button class="row add" data-act="add-item" data-id="${t.id}" data-sec="${sec}">＋ ${esc(SEC[sec].add)}</button><label class="row add">📷 Add from a picture of the booking<input type="file" accept="image/*" multiple hidden data-pic-sec="${sec}" data-id="${t.id}"></label>${sec === 'car' ? `<button class="row add" data-act="parked-here" data-id="${t.id}">📍 I parked here</button>` : ''}`;
+  const add = `<button class="row add" data-act="add-item" data-id="${t.id}" data-sec="${sec}">＋ ${esc(SEC[sec].add)}</button><label class="row add">📷 Add from a picture or PDF of the booking<input type="file" accept="image/*,application/pdf,.pdf" multiple hidden data-pic-sec="${sec}" data-id="${t.id}"></label>${sec === 'car' ? `<button class="row add" data-act="parked-here" data-id="${t.id}">📍 I parked here</button>` : ''}`;
   if (!list.length) return `<div class="group">${add}</div><p class="hint">${esc(SEC[sec].empty)}</p>`;
   return `${dated.length ? `<div class="group">${dated.map((x) => itemCard(t, sec, x)).join('')}</div>` : ''}
     ${undated.length ? `<h2 class="section">${dated.length ? 'No date yet' : SEC[sec].label}</h2><div class="group">${undated.map((x) => itemCard(t, sec, x)).join('')}</div>` : ''}
@@ -1396,6 +1396,61 @@ const IMP_SECS = {
   shopping: ['🛍', 'Shopping', [['text', 'Item'], ['cat', 'Group']]],
   expense: ['💵', 'Expense', [['text', 'What'], ['amount', 'Amount', 'number'], ['currency', 'Currency']]],
 };
+// PDF confirmations: the text a PDF carries is read ON THIS DEVICE with PDF.js (Mozilla), kept in vendor/pdfjs
+// and loaded only the first time a PDF is read. A scanned PDF (pages that are only pictures) has its first
+// pages drawn and read like a photo.
+const Pdf = (() => {
+  let lib = null;
+  const isPdf = (f) => /pdf/i.test(f?.type || '') || /\.pdf$/i.test(f?.name || '');
+  const load = () => (lib ||= import(new URL('vendor/pdfjs/pdf.min.mjs', location.href).href).then((m) => {
+    m.GlobalWorkerOptions.workerSrc = new URL('vendor/pdfjs/pdf.worker.min.mjs', location.href).href;
+    return m;
+  }).catch(() => { lib = null; throw new Error('Could not load the PDF reader. Check the internet connection and try again.'); }));
+  async function open(file) {
+    const m = await load();
+    const task = m.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, enableXfa: false, stopAtErrors: false });
+    const doc = await task.promise;
+    doc.close = () => (task.destroy?.() || doc.cleanup?.());   // frees the reader's worker memory
+    return doc;
+  }
+  // the PDF's own text, line by line in reading order
+  async function text(file, maxPages = 8) {
+    const doc = await open(file), pages = [];
+    try {
+      for (let n = 1; n <= Math.min(doc.numPages, maxPages); n++) {
+        const { items } = await (await doc.getPage(n)).getTextContent();
+        const lines = []; let cur = null;
+        for (const it of items) {
+          if (typeof it.str !== 'string') continue;
+          const [, , , , x, y] = it.transform, size = it.height || 10;
+          if (!cur || Math.abs(cur.y - y) > size * 0.4) { cur = { y, s: '', end: x }; lines.push(cur); }
+          if (it.str) { if (cur.s && x - cur.end > size * 0.15 && !/\s$/.test(cur.s)) cur.s += ' '; cur.s += it.str; cur.end = x + (it.width || 0); }
+          if (it.hasEOL) cur = null;
+        }
+        pages.push(lines.map((l) => l.s.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n'));
+      }
+    } finally { doc.close(); }
+    return pages.join('\n\n').trim();
+  }
+  // the first pages drawn as pictures, for a scanned PDF
+  async function pictures(file, maxPages = 3) {
+    const doc = await open(file), out = [];
+    try {
+      for (let n = 1; n <= Math.min(doc.numPages, maxPages); n++) {
+        const page = await doc.getPage(n), v1 = page.getViewport({ scale: 1 });
+        const vp = page.getViewport({ scale: Math.min(3, 2400 / Math.max(v1.width, v1.height)) });
+        const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+        await page.render({ canvasContext: g, viewport: vp }).promise;
+        out.push(c);
+      }
+    } finally { doc.close(); }
+    return out;
+  }
+  // a PDF that has real text in it (not only scanned pages)
+  const hasText = (s) => (String(s || '').match(/\p{L}/gu) || []).length >= 25;
+  return { isPdf, text, pictures, hasText };
+})();
 // Screenshots and photos of bookings: the text is read ON THIS DEVICE with Tesseract.js.
 // Only the reader itself (~5 MB, once, then cached by the browser) comes from the internet; the picture never leaves.
 const Ocr = (() => {
@@ -1424,7 +1479,16 @@ const Ocr = (() => {
     } catch { return file; }
   }
   // text: everything read. clean: without the scraps read off photos, maps and icons (the reader is unsure of those)
+  // a PDF: its own text when it has some, else its first pages read like photos
   async function scan(file) {
+    if (!Pdf.isPdf(file)) return scanPicture(file);
+    const own = await Pdf.text(file);
+    if (Pdf.hasText(own)) return { text: own, clean: own, doubts: [] };
+    const parts = [];
+    for (const c of await Pdf.pictures(file)) parts.push(await scanPicture(c));
+    return { text: parts.map((p) => p.text).join('\n\n').trim(), clean: parts.map((p) => p.clean).join('\n\n').trim(), doubts: parts.flatMap((p) => p.doubts) };
+  }
+  async function scanPicture(file) {
     const w = await worker(), src = await sized(file); const { data } = await w.recognize(src, {}, { text: true, blocks: true });
     const { clean, doubts } = Extract.readLines((data.blocks || []).flatMap((b) => b.paragraphs).flatMap((p) => p.lines));
     const text = (data.text || '').replace(/[ \t]+\n/g, '\n').trim();
@@ -1464,7 +1528,7 @@ const Ocr = (() => {
   }
   return { scan, read: async (file) => (await scan(file)).text, mrzTexts };
 })();
-const imageFiles = (list) => [...(list || [])].filter((f) => /^image\//.test(f.type));
+const imageFiles = (list) => [...(list || [])].filter((f) => /^image\//.test(f.type) || Pdf.isPdf(f));   // pictures and PDFs: both can be read
 // A file dropped anywhere must never make the browser leave Trips to show it; a picture opens Import.
 window.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
 window.addEventListener('drop', (e) => {
@@ -1635,7 +1699,8 @@ function importNote(initialImages) {
       const askImages = (files) => {
         const imgs = imageFiles(files); if (!imgs.length) return;
         const box = $('#img-choice', form);
-        box.innerHTML = `<div class="img-choice"><div class="small"><b>📷 ${imgs.length === 1 ? 'A picture' : imgs.length + ' pictures'}</b> — what should I do?</div>
+        const what = imgs.every((f) => Pdf.isPdf(f)) ? (imgs.length === 1 ? '📄 A PDF' : `📄 ${imgs.length} PDFs`) : imgs.length === 1 ? '📷 A picture' : `📷 ${imgs.length} pictures`;
+        box.innerHTML = `<div class="img-choice"><div class="small"><b>${what}</b> — what should I do?</div>
           <div class="ic-btns"><button type="button" class="btn primary" data-ic="book">🎟 A booking or ticket: fill it in</button><button type="button" class="btn" data-ic="keep">🛂 Passport, ID or other: only keep it</button><button type="button" class="btn" data-ic="read">📝 Only read the text</button></div>
           <div class="small muted">A booking is read on this device, shown for you to check, and the picture stays attached to it. Passports, IDs, visas and health papers: choose “only keep it” and they are not read.</div></div>`;
         box.onclick = async (e) => {
@@ -1659,7 +1724,7 @@ function importNote(initialImages) {
         if (!imgs.length) return '';
         let all = '';
         for (const [n, f] of imgs.entries()) {
-          msg.textContent = `📷 Reading picture ${imgs.length > 1 ? `${n + 1} of ${imgs.length}` : ''}… (the first time takes a little longer)`;
+          msg.textContent = Pdf.isPdf(f) ? '📄 Reading the PDF…' : `📷 Reading picture ${imgs.length > 1 ? `${n + 1} of ${imgs.length}` : ''}… (the first time takes a little longer)`;
           try {
             const txt = await Ocr.read(f);
             if (!txt) { msg.textContent = '⚠️ No text found in that picture.'; continue; }
@@ -1670,15 +1735,12 @@ function importNote(initialImages) {
         }
         return all;
       };
-      // PDFs (an insurance policy, an e-ticket) are kept as they are; pictures get the keep / read choice
       const isPdf = (f) => /pdf/.test(f.type) || /\.pdf$/i.test(f.name || '');
       const addFiles = async (list) => {
         const copies = [];
         for (const f of [...(list || [])].filter((f) => isPdf(f) || /^image\//.test(f.type))) { try { copies.push(await Docs.ownCopy(f)); } catch (err) { toast(Docs.readProblem(f, err), 7000); } }
         list = copies;
-        const pdfs = list.filter(isPdf);
-        if (pdfs.length) { kept.push(...pdfs); paintKept(); toast(pdfs.length === 1 ? 'PDF added — it will be kept in Documents' : `${pdfs.length} PDFs added — they will be kept in Documents`, 3500); }
-        askImages(list);
+        askImages(list);   // PDFs get the same choice as pictures: read the booking, or only keep it
       };
       $('[data-ocr]', form).addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
       $('[data-ocr]', form).parentElement.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('[data-ocr]', form).click(); } });

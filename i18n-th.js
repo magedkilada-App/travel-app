@@ -1,6 +1,13 @@
 /* Thai for the app's own text (see i18n.js). Key = the English exactly as the app shows it;
    {0} {1} … = parts that change. Machine-assisted translation: corrections welcome. */
 window.TH = {
+"📷 Add from a picture or PDF of the booking": "📷 เพิ่มจากรูปหรือ PDF ของการจอง",
+"Add from a picture or PDF of the booking": "เพิ่มจากรูปหรือ PDF ของการจอง",
+"📄 A PDF": "📄 ไฟล์ PDF หนึ่งไฟล์",
+"📄 {0} PDFs": "📄 PDF {0} ไฟล์",
+"📄 Reading the PDF…": "📄 กำลังอ่าน PDF…",
+"📄 Reading the PDF ({0} of {1})…": "📄 กำลังอ่าน PDF ({0} จาก {1})…",
+"Could not load the PDF reader. Check the internet connection and try again.": "โหลดตัวอ่าน PDF ไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง",
 "Bring your passport": "นำหนังสือเดินทางไปด้วย",
 "Bring your ID card": "นำบัตรประชาชนไปด้วย",
 "Bring your visa": "นำวีซ่าไปด้วย",
