@@ -106,4 +106,12 @@ check('airline app: codes with times on one line, blank line after the flight nu
   [{ sec: 'transport', type: 'flight', from: 'Hong Kong (HKG)', to: 'Istanbul (IST)', date: '2027-01-02', time: '23:50', endDate: '2027-01-03', endTime: '06:15', conf: 'XK7Q2P' }]);
 check('airline app: each code above its time', 'TK686 · 3 Jan 2027\nIST\n22:25\nCAI\n23:55\nBooking code XK7Q2P', H,
   [{ sec: 'transport', from: 'Istanbul (IST)', to: 'Cairo (CAI)', date: '2027-01-03', time: '22:25', endTime: '23:55' }]);
+
+// ---- e-ticket receipt: airports by name, dates as 25Dec(Fri), an issuing office "near national hotel" (not a stay)
+const ET = 'SAMPLEAIR\nPassenger: SAMPLE NAME MR (ADT) Issuing office:\nBooking ref: YS49FO Hurghada sales office, Tourism center..near national\nTicket number: 077 1234567890 hotel, Hurghada\nAgent Info: 1234AB HRGMS0100 Date: 20Aug2026\nELECTRONIC TICKET RECEIPT\nFrom To Flight Departure Arrival Last check-in\nHURGHADA HURGHADA INTL. CAIRO CAIRO INTL MS45 07:55 09:05\nTerminal: 2 Terminal: 3 25Dec(Fri) 25Dec(Fri)\nClass: Y Booking status: OK Baggage: 1PC Duration: 01:10\nCAIRO CAIRO INTL HURGHADA HURGHADA INTL. MS46 10:20 11:20\nTerminal: 3 Terminal: 2 04Jan(Mon) 04Jan(Mon)\nClass: Y Booking status: OK Baggage: 1PC Duration: 01:00\nFare: EGP 5726.00';
+check('e-ticket receipt: two flights by airport name, no hotel', ET, '2026-12-20', [
+  { sec: 'transport', from: 'Hurghada (HRG)', to: 'Cairo (CAI)', date: '2026-12-25', time: '07:55', endTime: '09:05', conf: 'YS49FO', place: 'Dep T2 · Arr T3' },
+  { sec: 'transport', from: 'Cairo (CAI)', to: 'Hurghada (HRG)', date: '2027-01-04', time: '10:20', endTime: '11:20', conf: 'YS49FO' }]);
+assert(!Extract.run(ET).items.some((x) => x.sec === 'housing'), 'an issuing office "near national hotel" is not a hotel stay');
+assert(Extract.run('Grand Sample Hotel\nCheck-in: 25 Dec 2026\nCheck-out: 28 Dec 2026\nConfirmation: 12345678').items.some((x) => x.sec === 'housing'), 'a real hotel is still read');
 process.exit(bad ? 1 : 0);

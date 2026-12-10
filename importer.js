@@ -36,8 +36,8 @@ const Parse = (() => {
     // 2026-05-12
     const r1 = /\b(20\d\d)-(\d{1,2})-(\d{1,2})\b/g;
     while ((m = r1.exec(s))) push(+m[1], +m[2], +m[3], m.index);
-    // 12–18 May 2026  |  12 May 2026  |  12 May
-    const r2 = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*(?:-|–|—|to)\\s*(\\d{1,2})(?:st|nd|rd|th)?)?\\s+(?:of\\s+)?${MON_RE}\\.?,?(?:\\s+(\\d{4}))?\\b`, 'gi');
+    // 12–18 May 2026  |  12 May 2026  |  12 May  |  e-tickets: 25Dec(Fri), 20Aug2026
+    const r2 = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*(?:-|–|—|to)\\s*(\\d{1,2})(?:st|nd|rd|th)?)?(?:\\s+(?:of\\s+)?|(?=[A-Za-z]{3}(?:\\d{4}|\\b|\\()))${MON_RE}\\.?,?(?:\\s*(\\d{4}))?(?![a-z])`, 'gi');
     while ((m = r2.exec(s))) {
       const mo = monIdx(m[3]);
       const y = m[4] ? +m[4] : guessYear(mo, +m[1]);
@@ -279,6 +279,24 @@ const Extract = (() => {
     }
     return out;
   }
+  // "…near national hotel, Hurghada": a hotel named only to say where something else is (an airline's
+  // issuing office on an e-ticket), not a stay
+  function landmark(prev, line) {
+    const m = HOTEL_RE.exec(line), before = `${prev} ${line.slice(0, m.index)}`;
+    return /\b(?:near|nr\.?|opposite|opp\.?|next to|beside|behind|close to|across from|in front of)\b[^,;\n]{0,30}$/i.test(before)
+      || /\b(?:issuing office|sales office|agent info|ticket office)\b/i.test(before) && /\b(?:ticket|e-?ticket|flight)\b/i.test(`${prev} ${line}`);
+  }
+  // Airports printed by name ("HURGHADA HURGHADA INTL.  CAIRO CAIRO INTL  MS45"), on the flight's own line
+  const NAME_CODE = { suvarnabhumi: 'BKK', 'hong kong': 'HKG', 'don mueang': 'DMK', 'sabiha': 'SAW', 'heathrow': 'LHR', 'gatwick': 'LGW', 'charles de gaulle': 'CDG' };
+  function routeByName(line) {
+    const names = { ...Object.fromEntries(Object.entries(CITY).map(([c, n]) => [n.toLowerCase(), c]).reverse()), ...NAME_CODE };
+    const keys = Object.keys(names).sort((a, b) => b.length - a.length);
+    const re = new RegExp(`\\b(${keys.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+')).join('|')})\\b`, 'gi');
+    const codes = [];
+    for (const m of line.matchAll(re)) { const c = names[m[1].toLowerCase().replace(/\s+/g, ' ')]; if (c && codes[codes.length - 1] !== c) codes.push(c); }
+    const nm = (c) => `${CITY[c] || c} (${c})`;
+    return codes.length === 2 ? codes.map(nm) : null;
+  }
   function route(text) {
     const named = [...text.matchAll(/([\p{L}][\p{L} .'’-]{1,40}?)\s*\(([A-Z]{3})\)/gu)].filter((m) => !NOT_IATA.has(m[2]));
     if (named.length >= 2) return [`${tidy(named[0][1])} (${named[0][2]})`, `${tidy(named[1][1])} (${named[1][2]})`];
@@ -462,7 +480,7 @@ const Extract = (() => {
     const take = (a, b) => { for (let k = a; k <= b; k++) used.add(k); };
     const win = (i, n) => { const end = Math.min(lines.length - 1, i + n); return { a: i, b: end, text: lines.slice(i, end + 1).join('\n') }; };
     // a labelled reference above this line (shared by every flight on one e-ticket)
-    const confAbove = (i) => { for (let k = i - 1; k >= Math.max(0, i - 25); k--) { if (HOTEL_RE.test(lines[k]) || /insurance|policy/i.test(lines[k])) break; const c = conf(lines[k]); if (c) return c; } return ''; };
+    const confAbove = (i) => { for (let k = i - 1; k >= Math.max(0, i - 25); k--) { if (HOTEL_RE.test(lines[k]) && !landmark(lines[k - 1] || '', lines[k]) || /insurance|policy/i.test(lines[k])) break; const c = conf(lines[k]); if (c) return c; } return ''; };
 
     // ---- flights
     const seen = new Set();
@@ -474,12 +492,12 @@ const Extract = (() => {
         for (let k = i + 1; k < Math.min(lines.length, i + 8); k++) { if (!lines[k].trim()) { if (!lines[k + 1]?.trim()) break; continue; } if (flightCandidates(lines[k]).some((g) => g.no !== f.no) || HOTEL_RE.test(lines[k])) break; b = k; }
         let a = i; if (i > 0 && lines[i - 1].trim() && !flightCandidates(lines[i - 1]).length && !used.has(i - 1)) a = i - 1;
         const w = lines.slice(a, b + 1).join('\n');
-        const r = route(w), ds = Parse.dates(w).map((d) => d.iso), ts = times(w);
+        const r = route(w) || routeByName(lines[i]), ds = Parse.dates(w).map((d) => d.iso), ts = times(w);
         if (!r || !(ds.length || ts.length)) continue;
         const key = f.no + (ds[0] || '');
         if (seen.has(key)) { take(a, b); continue; }
         seen.add(key);
-        const terms = [...w.matchAll(/\b(?:terminal|T)\s?(\d[A-Z]?)\b/gi)].map((m) => 'T' + m[1]);
+        const terms = [...w.matchAll(/\b(?:terminal:?\s?|T)(\d[A-Z]?)\b/gi)].map((m) => 'T' + m[1]);
         const airline = AIRLINES[f.code] || (w.match(new RegExp(Object.values(AIRLINES).map((x) => x.replace(/ /g, '\\s')).join('|'), 'i')) || [])[0] || '';
         const op = /operated by\s+(\p{L}[\p{L}-]*(?:\s(?!Boeing|Airbus|Embraer|on\b)\p{L}[\p{L}-]*)?)/iu.exec(w);
         const craft = /\b(?:Airbus\s+A?\d{3}(?:neo|-\d+)?|Boeing\s+\d{3}(?:-\d+)?|A3\d\d(?:neo)?|B?7[3-8]7(?:-\d+)?)\b/i.exec(w);
@@ -501,6 +519,7 @@ const Extract = (() => {
     // ---- hotels
     for (let i = 0; i < lines.length; i++) {
       if (used.has(i) || !HOTEL_RE.test(lines[i]) || lines[i].length > 90 || /check[\s-]?(in|out)/i.test(lines[i]) || /^\s*([-*•–]|\d+[.)])\s/.test(lines[i])) continue;
+      if (landmark(lines[i - 1] || '', lines[i])) continue;
       const a = i; let b = i;
       for (let k = i + 1; k < Math.min(lines.length, i + 12); k++) {
         if (used.has(k) || flightCandidates(lines[k]).length || (HOTEL_RE.test(lines[k]) && !/check|confirm|booking/i.test(lines[k]) && k > i + 1) || FOOD_RE.test(lines[k])) break;

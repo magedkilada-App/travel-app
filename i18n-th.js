@@ -1224,6 +1224,8 @@ window.TH = {
   "Photos": "รูปภาพ",
   "Camera": "กล้อง",
   "PDF or file": "PDF หรือไฟล์",
+  "The picture is attached to {0}": "แนบรูปกับ {0} แล้ว",
+  "The PDF is attached to {0}": "แนบ PDF กับ {0} แล้ว",
   "Paste": "วาง",
   "Touch and hold the box, then tap Paste": "แตะค้างที่ช่อง แล้วแตะ วาง",
   "First copy the picture, PDF or text (in Photos, Files or Mail: Share → Copy)": "คัดลอกรูป PDF หรือข้อความก่อน (ในแอปรูปภาพ ไฟล์ หรืออีเมล: แชร์ → คัดลอก)",

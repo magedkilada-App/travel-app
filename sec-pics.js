@@ -242,6 +242,47 @@ const Pics = (() => {
     toast.link(`${saved.every((s) => s.updated) ? 'Updated in' : 'Saved in'} ${secs.join(', ')}`, 'Open', () => openEntry(getTrip(tripId), one.sec, one.id));
   }
 
+  // A picture that cannot be read as a booking of its own (an airline app showing airports as cut-off names)
+  // may still name bookings already on the trip: their reference, or a flight number. It is attached to them.
+  function known(tripId, read) {
+    const d = getTrip(tripId)?.data; if (!d) return [];
+    // letters and digits a photo's scan mixes up (YS49F0 for YS49FO, M845 for MS45) count as the same
+    const fold = (t) => t.toUpperCase().replace(/[0Q]/g, 'O').replace(/[1L|]/g, 'I').replace(/[5S8B]/g, 'S').replace(/2/g, 'Z');
+    const raw = read.map((p) => p.text || '').join('\n'), text = fold(raw), tight = fold(raw.replace(/[^A-Za-z0-9\n]/g, ''));
+    const word = (w) => { w = fold(w); return new RegExp(`(^|[^A-Z0-9])${w}([^A-Z0-9]|$)`).test(text) || w.length >= 6 && tight.includes(w); };
+    // airline apps print the month above the day: "DEC" / "25 2026"
+    const stacked = raw.replace(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b[^\n]*\n[^\d\n]*?(\d{1,2})\s+(20\d\d)\b/gi, '\n$2 $1 $3 ');
+    const days = new Set(Parse.dates(stacked).map((x) => x.iso.slice(5)));
+    // the flight's day, or the day before (the second leg of a connection: CAI → IST → HKG)
+    const onDay = (x) => !!x.date && (days.has(x.date.slice(5)) || days.has(addDays(x.date, -1).slice(5)));
+    const refOf = (x) => (x.conf || '').trim().toUpperCase();
+    const out = [];
+    for (const sec of SECS) for (const x of d[sec] || []) {
+      const ref = refOf(x), no = sec === 'transport' && /^([A-Z0-9]{2}\s?\d{1,4})\b/.exec((x.title || '').toUpperCase())?.[1].replace(/\s/, '');
+      const codes = sec === 'transport' ? [x.from, x.to].map((v) => /\(([A-Z]{3})\)/.exec(v || '')?.[1]).filter(Boolean) : [];
+      const byRef = ref.length >= 5 && /^[A-Z0-9-]+$/.test(ref) && word(ref);
+      // sure: its flight number, its two airports on its day, or its reference on its day
+      const sure = (no && word(no)) || (codes.length === 2 && codes.every((c) => word(c)) && onDay(x)) || (byRef && onDay(x));
+      if (byRef || sure) out.push({ sec, id: x.id, title: x.title, updated: true, sure: !!sure, ref });
+    }
+    // the same booking's other flight on a day the picture shows, when the scan lost its number and reference
+    const refs = new Set(out.map((m) => m.ref).filter((r) => r.length >= 5));
+    for (const x of d.transport || []) if (!out.some((m) => m.id === x.id) && refs.has(refOf(x)) && onDay(x)) out.push({ sec: 'transport', id: x.id, title: x.title, updated: true, sure: true });
+    // a reference shared by a whole e-ticket only counts for the flights the picture shows
+    const sure = out.filter((m) => m.sure);
+    return sure.length ? sure : out;
+  }
+  async function linkKnown(tripId, read, docType = 'booking') {
+    const found = known(tripId, read); if (!found.length) return false;
+    for (const p of read) if (!p.id) p.id = (await Docs.saveFiles(tripId, [p.file], { docType, shared: true, title: found.length === 1 ? found[0].title : '' }))[0] || '';
+    const ids = read.map((p) => p.id).filter(Boolean);
+    await updateTrip(tripId, (d) => found.forEach((m) => { const y = d[m.sec].find((x) => x.id === m.id); if (y) attachTo(y, ids); }));
+    render();
+    const w = wordsFor(read.map((p) => p.file));
+    toast.link(`${w('The picture')} is attached to ${found.map((m) => m.title).join(', ')}`, 'Open', () => openEntry(getTrip(tripId), found[0].sec, found[0].id));
+    return true;
+  }
+
   // ------------------------------------------------------------ the ways in
   async function copies(files) {
     const out = [];
@@ -254,6 +295,7 @@ const Pics = (() => {
     const { read, error } = await scan(pics);
     if (confirmSheet(tripId, read)) return;
     if (read.some((p) => Extract.personal(p.text))) return toast('This looks like a passport or ID, so it was not used. Add it under Documents.', 6000);
+    if (await linkKnown(tripId, read, sec === 'transport' ? 'ticket' : 'booking')) return;   // a booking already on the trip
     // not understood: the picture is still kept, on a form to fill in by hand
     const fileIds = await Docs.saveFiles(tripId, read.map((p) => p.file), { docType: sec === 'transport' ? 'ticket' : 'booking', shared: true });
     itemForm(tripId, sec, null, { fileIds });
@@ -264,7 +306,7 @@ const Pics = (() => {
   async function fromDocuments(tripId, ids, files) {
     const pics = ids.map((id, i) => ({ id, file: files[i] })).filter((p) => p.id && isPic(p.file)); if (!pics.length) return;
     const { read, error } = await scan(pics);
-    if (!getTrip(tripId) || confirmSheet(tripId, read)) return;
+    if (!getTrip(tripId) || confirmSheet(tripId, read) || await linkKnown(tripId, read)) return;
     const w = wordsFor(pics.map((p) => p.file));
     toast(error ? `${w('The picture')} stays in Documents, but could not be read: ${error.message || error}` : w('No booking details found in it. The picture stays in Documents.'), 5000);
   }
@@ -274,7 +316,9 @@ const Pics = (() => {
     if (error && read.every((p) => !p.text)) throw error;
     // asked only for the text: the confirm step is for a page that is one booking, not for a trip note or a list
     if (onlyBookings && !read.every((p) => { const r = Extract.run(p.clean); return r.items.length === 1 && Extract.bookings(p.clean, '').length === 1; })) return false;
-    return confirmSheet(tripId, read, { fixed: !!tripId, onDone });
+    if (confirmSheet(tripId, read, { fixed: !!tripId, onDone })) return true;
+    if (!onlyBookings && tripId && await linkKnown(tripId, read, /boarding\s*pass/i.test(read.map((p) => p.text).join(' ')) ? 'boarding' : 'ticket')) { onDone?.(); return true; }
+    return false;
   }
   // From an open booking form: fill it in, showing what changed
   async function fillForm(form, tripId, sec, item, ids) {
@@ -311,5 +355,5 @@ const Pics = (() => {
     const files = [...i.files]; i.value = '';
     if (files.length) fromSection(i.dataset.id, i.dataset.picSec, files).catch((err) => toast('Could not save: ' + (err?.message || err), 6000));
   });
-  return { READABLE, fromDocuments, fromImport, fromSection, fillForm, told, unbook, existing, pickTrip, merged, changes, apply, update, askTwin };
+  return { READABLE, known, fromDocuments, fromImport, fromSection, fillForm, told, unbook, existing, pickTrip, merged, changes, apply, update, askTwin };
 })();
