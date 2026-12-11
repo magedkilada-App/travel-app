@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 96;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 97;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -286,11 +286,21 @@ async function saveDoc(doc, quiet) {
     toast(VIEW_ONLY_MSG, 3500);
     throw new Error('view only');
   }
-  doc.updated_at = Math.max(Date.now(), (doc.updated_at || 0) + 1);
+  const startAt = doc.updated_at || 0, mem = store.docs.get(doc.id);
+  doc.updated_at = Math.max(Date.now(), startAt + 1);
   doc.dirty = true;
-  if (doc.kind === 'trip' && Sync.state.userId && doc.data?.lastBy !== Sync.state.userId) doc.data = { ...doc.data, lastBy: Sync.state.userId };
   const cur = await DB.get('docs', doc.id);   // the sync base lives in IndexedDB; never overwrite it with a stale copy
-  if (cur) { doc.base = cur.base; if (cur.user_id && !doc.user_id) doc.user_id = cur.user_id; }
+  if (cur) {
+    // A sync stored a newer copy than the one this change was made on (the screen had not caught up yet).
+    // Saving the old copy with the new base would undo everything the newer copy brought, on every device:
+    // merge instead, so only this change is new.
+    if (mem && mem !== doc && !cur.deleted && cur.data && doc.data && (cur.updated_at || 0) > startAt && (mem.updated_at || 0) === startAt) {
+      doc.data = Merge.merge3(mem.data, doc.data, cur.data, true);
+      doc.updated_at = Math.max(doc.updated_at, cur.updated_at + 1);
+    }
+    doc.base = cur.base; if (cur.user_id && !doc.user_id) doc.user_id = cur.user_id;
+  }
+  if (doc.kind === 'trip' && Sync.state.userId && doc.data?.lastBy !== Sync.state.userId) doc.data = { ...doc.data, lastBy: Sync.state.userId };
   if (forKind(doc) && isMineDoc(doc)) doc.for_user = forUserOf(doc);
   store.docs.set(doc.id, doc);
   await DB.put('docs', doc);
