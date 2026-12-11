@@ -57,7 +57,7 @@ a { color: var(--blue); text-decoration: none; }
 
 /* ---------- headers ---------- */
 .topbar { display: flex; align-items: center; justify-content: space-between; min-height: 44px; gap: 8px; }
-.topbar .back { display: inline-flex; align-items: center; gap: 2px; font-size: 17px; padding: 10px 8px 10px 0; color: var(--blue); background: none; border: 0; cursor: pointer; }
+.topbar .back { display: inline-flex; align-items: center; gap: 4px; font-size: 17px; font-weight: 600; min-height: 40px; padding: 0 16px 0 10px; margin: 2px 0; border-radius: 20px; color: #fff; background: var(--blue); border: 0; cursor: pointer; box-shadow: 0 1px 4px rgba(0, 0, 0, .18); }
 .topbar .back::before { content: "‹"; font-size: 30px; line-height: 17px; margin-top: -3px; }
 .topbar .right { display: flex; gap: 4px; }
 .icon-btn { min-width: 44px; min-height: 44px; border: 0; background: none; color: var(--blue); font-size: 17px; cursor: pointer; border-radius: 10px; }
@@ -180,8 +180,10 @@ mark { background: rgba(255,204,0,.45); color: inherit; border-radius: 3px; padd
 #tabbar a .ti { font-size: 23px; filter: grayscale(1); opacity: .65; }
 #tabbar a.on { color: var(--blue); }
 #tabbar button { border: 0; background: none; font-family: inherit; color: var(--blue); cursor: pointer; }
-#tabbar button .ti { font-size: 38px; line-height: 27px; height: 29px; font-weight: 400; }
+#tabbar button .ti { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 17px; background: var(--blue); color: #fff; font-size: 30px; line-height: 1; font-weight: 600; padding: 0 3px 4px 0; box-sizing: border-box; }
+#tabbar button { font-weight: 700; }
 #tabbar button:disabled { color: var(--label2); opacity: .35; cursor: default; }
+#tabbar button:disabled .ti { background: var(--label2); }
 #tabbar a.on .ti { filter: none; opacity: 1; }
 #fab {
   position: fixed; z-index: 21; right: max(18px, calc(50% - 362px)); bottom: calc(var(--safe-b) + 72px);

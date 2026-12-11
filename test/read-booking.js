@@ -145,5 +145,13 @@ assert(!ctx.Parse.dates('Room 2Jun').length && ctx.Parse.dates('25Dec(Fri)').len
   assert(ids('Reservation code (PNR):\nDEC\n25 2026 CAI IST HKG\n14:20 +1 day(s) 17:05\nJAN\n2 2027 HKG IST CAI\n09:45 +1 day(s) 23:55') === 'tk171 tk686 tk70 tk7880', 'Turkish app, month above the day: all four legs');
   assert(ids('Booking ref: Y S49F0\nM845 07:55 25Dec(Fri)\nMSe A020 04Jan(Mon)') === 'ms45 ms46', 'a blurred paper ticket: both EgyptAir flights by reference and day');
   assert(ids('MS48 Cairo → Luxor 9 Feb 2027\nBooking ref: QQ12345') === '', 'another flight number that only looks alike (MS48 for MS45) is not matched');
+  // a changed booking: the old e-ticket (EK375 / EK923) names other flights, the new one (EK385 / EK927) these
+  const bk = { transport: [F('ek924', 'EK924 Cairo → Dubai', 'Cairo (CAI)', 'Dubai (DXB)', '2027-02-19', 'GSIJPS'), F('ek376', 'EK376 Dubai → Bangkok', 'Dubai (DXB)', 'Bangkok (BKK)', '2027-02-20'),
+    F('ek385', 'EK385 Bangkok → Dubai', 'Bangkok (BKK)', 'Dubai (DXB)', '2027-03-01'), F('ek927', 'EK927 Dubai → Cairo', 'Dubai (DXB)', 'Cairo (CAI)', '2027-03-01')], housing: [], food: [], activities: [], car: [] };
+  ctx.getTrip = () => ({ data: bk });
+  const ref = 'Your booking reference: GSIJPS\n';
+  assert(ids(ref + 'Flight EK 0375 Departure 01Mar2027 09:25 BANGKOK\nFlight EK 0923 Departure 01Mar2027 15:00 DUBAI') === '', 'an old e-ticket for a changed flight (same reference, same day, other flight numbers) is not matched');
+  assert(ids(ref + 'Flight EK385 Departure 01Mar2027 01:05 BANGKOK\nFlight EK927 Departure 01Mar2027 08:10 DUBAI') === 'ek385 ek927', 'the new e-ticket: the return flights only');
+  assert(ids('01 Mar 2027\nBangkok to Dubai EK0385\nBKK 01:05 04:55 DXB') === 'ek385', 'the app prints EK0385 for EK385');
 }
 process.exit(bad ? 1 : 0);

@@ -262,7 +262,11 @@ const Pics = (() => {
     const raw = read.map((p) => p.text || '').join('\n'), text = fold(raw), tight = fold(raw.replace(/[^A-Za-z0-9\n]/g, ''));
     const word = (w) => { w = fold(w); return new RegExp(`(^|[^A-Z0-9])${w}([^A-Z0-9]|$)`).test(text) || w.length >= 6 && tight.includes(w); };
     // a flight number as printed; folded (MS45 / MS48 / M845 look alike) it is only a hint
-    const exact = (w) => new RegExp(`(^|[^A-Z0-9])${w.replace(/(\D)(\d)/, '$1\\s?$2')}([^A-Z0-9]|$)`).test(raw.toUpperCase());
+    const exact = (w) => new RegExp(`(^|[^A-Z0-9])${w.replace(/^(..)0*(\d)/, '$1\\s?0*$2')}([^A-Z0-9]|$)`).test(raw.toUpperCase());   // EK385 = EK0385
+    // the airline's flight numbers the picture prints: a ticket that names others (an old EK375 for a changed EK385)
+    // is not this flight's, even with the same reference on the same day
+    const printed = (code) => new Set([...raw.toUpperCase().matchAll(new RegExp(`(?:^|[^A-Z0-9])${code}\\s?0*(\\d{1,4})(?![0-9])`, 'g'))].map((m) => +m[1]));
+    const otherFlight = (no) => { const m = /^([A-Z0-9]{2})(\d{1,4})$/.exec(no || ''); if (!m) return false; const p = printed(m[1]); return p.size > 0 && !p.has(+m[2]); };
     // airline apps print the month above the day: "DEC" / "25 2026"
     const stacked = raw.replace(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b[^\n]*\n[^\d\n]*?(\d{1,2})\s+(20\d\d)\b/gi, '\n$2 $1 $3 ');
     const days = new Set(Parse.dates(stacked).map((x) => x.iso.slice(5)));
@@ -272,6 +276,7 @@ const Pics = (() => {
     const out = [];
     for (const sec of SECS) for (const x of d[sec] || []) {
       const ref = refOf(x), no = sec === 'transport' && /^([A-Z0-9]{2}\s?\d{1,4})\b/.exec((x.title || '').toUpperCase())?.[1].replace(/\s/, '');
+      if (otherFlight(no)) continue;
       const codes = sec === 'transport' ? [x.from, x.to].map((v) => /\(([A-Z]{3})\)/.exec(v || '')?.[1]).filter(Boolean) : [];
       const byRef = ref.length >= 5 && /^[A-Z0-9-]+$/.test(ref) && word(ref);
       // sure: its exact flight number, its two airports on its day, its reference on its day,
@@ -281,16 +286,24 @@ const Pics = (() => {
     }
     // the same booking's other flight on a day the picture shows, when the scan lost its number and reference
     const refs = new Set(out.map((m) => m.ref).filter((r) => r.length >= 5));
-    for (const x of d.transport || []) if (!out.some((m) => m.id === x.id) && refs.has(refOf(x)) && onDay(x)) out.push({ sec: 'transport', id: x.id, title: x.title, updated: true, sure: true });
+    for (const x of d.transport || []) if (!out.some((m) => m.id === x.id) && refs.has(refOf(x)) && onDay(x) && !otherFlight(/^([A-Z0-9]{2}\s?\d{1,4})\b/.exec((x.title || '').toUpperCase())?.[1].replace(/\s/, ''))) out.push({ sec: 'transport', id: x.id, title: x.title, updated: true, sure: true });
     // a reference shared by a whole e-ticket only counts for the flights the picture shows
     const sure = out.filter((m) => m.sure);
     return sure.length ? sure : out;
   }
   async function linkKnown(tripId, read, docType = 'booking') {
     const found = known(tripId, read); if (!found.length) return false;
-    for (const p of read) if (!p.id) p.id = (await Docs.saveFiles(tripId, [p.file], { docType, shared: true, title: found.length === 1 ? found[0].title : '' }))[0] || '';
-    const ids = read.map((p) => p.id).filter(Boolean);
-    await updateTrip(tripId, (d) => found.forEach((m) => { const y = d[m.sec].find((x) => x.id === m.id); if (y) attachTo(y, ids); }));
+    // each picture goes on the bookings it shows itself (two e-ticket pages: outbound and return); one that
+    // shows none of them alone goes on all of them
+    const own = read.map((p) => { const k = read.length > 1 ? known(tripId, [p]) : found; return k.length ? k : found; });
+    // named after what it shows, so the chip under the booking says "EK924 + EK376", not "IMG_6057.jpeg"
+    const nameOf = (ms) => ms.length === 1 ? ms[0].title : ms.every((m) => m.sec === 'transport' && /^\S+\d/.test(m.title)) ? ms.map((m) => m.title.split(' ')[0]).join(' + ') : '';
+    for (const [i, p] of read.entries()) {
+      if (!p.id) { p.id = (await Docs.saveFiles(tripId, [p.file], { docType, shared: true, title: nameOf(own[i]) }))[0] || ''; continue; }
+      const f = store.docs.get(p.id), title = nameOf(own[i]);
+      if (f && !f.deleted && !f.data.title && title) await saveDoc({ ...f, data: { ...f.data, title } }, true);
+    }
+    await updateTrip(tripId, (d) => read.forEach((p, i) => { if (p.id) own[i].forEach((m) => { const y = d[m.sec].find((x) => x.id === m.id); if (y) attachTo(y, [p.id]); }); }));
     render();
     const w = wordsFor(read.map((p) => p.file));
     toast.link(`${w('The picture')} is attached to ${found.map((m) => m.title).join(', ')}`, 'Open', () => openEntry(getTrip(tripId), found[0].sec, found[0].id));
