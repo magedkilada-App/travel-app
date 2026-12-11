@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 98;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 99;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -2328,7 +2328,7 @@ function planDiff(t, base0, edited0) {
     for (const [id, x] of em) { if (!bm.has(id)) added++; else if (!Merge.eq(bm.get(id), x)) changed++; }
     for (const id of bm.keys()) if (!em.has(id)) removed++;
   }
-  const details = ['name', 'start', 'end', 'destination', 'emoji'].filter((k) => !Merge.eq(base[k], edited[k])).length;
+  const details = ['name', 'start', 'end', 'destination', 'emoji', 'cover', 'us'].filter((k) => !Merge.eq(base[k], edited[k])).length;
   const parts = [added && `${added} added`, changed && `${changed} changed`, removed && `${removed} removed`, details && 'trip details updated'].filter(Boolean).join(', ');
   return { parts, base, edited };
 }

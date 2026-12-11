@@ -368,6 +368,19 @@ ol.steps li { margin: 3px 0; }
 .cv-pick { aspect-ratio: 4 / 3; border: 0; border-radius: 10px; background: var(--card2) center / cover no-repeat; cursor: pointer; }
 .cv-pick:hover { outline: 3px solid var(--blue); }
 .trip-card .emoji { background-size: cover; background-position: center; }
+/* the two of us laid over the trip photo: a sticker-style cut-out rising from the bottom right, or a round snapshot */
+.hero.cover.has-us { min-height: 230px; }
+.hero.cover.has-us > .name, .hero.cover.has-us > .dest { position: relative; z-index: 1; padding-right: 40%; }
+.hero.cover.has-us > .when { position: relative; z-index: 1; }
+.cv-us { position: absolute; pointer-events: none; z-index: 0; }
+.cv-us.cut { right: -4px; bottom: 0; height: 84%; max-width: 54%; object-fit: contain; object-position: right bottom; transform: rotate(-3deg); transform-origin: bottom right;
+  filter: drop-shadow(0 0 0 #fff) drop-shadow(2px 0 0 #fff) drop-shadow(-2px 0 0 #fff) drop-shadow(0 -2px 0 #fff) drop-shadow(0 6px 10px rgba(0,0,0,.45)); }
+.cv-us.round { right: 16px; top: 52px; width: 34%; max-width: 150px; aspect-ratio: 1; object-fit: cover; border-radius: 50%; border: 4px solid #fff; transform: rotate(5deg); box-shadow: 0 6px 16px rgba(0,0,0,.4); }
+.cv-th { position: relative; overflow: hidden; }
+.cv-us-th { position: absolute; pointer-events: none; }
+.cv-us-th.cut { right: -3px; bottom: 0; height: 78%; filter: drop-shadow(1px 0 0 #fff) drop-shadow(-1px 0 0 #fff) drop-shadow(0 -1px 0 #fff); }
+.cv-us-th.round { right: 3px; bottom: 3px; width: 46%; aspect-ratio: 1; object-fit: cover; border-radius: 50%; border: 2px solid #fff; }
+.hero.cover.has-us > .when { flex-direction: column; align-items: flex-start; gap: 6px; }
 
 /* ---------- v4: next-trip countdown card ---------- */
 .widget { display: block; color: #fff; text-decoration: none; border-radius: 18px; padding: 16px 18px; margin: 4px 0 14px; min-height: 140px; background-size: cover; background-position: center; text-shadow: 0 1px 3px rgba(0,0,0,.5); box-shadow: var(--shadow); }

@@ -57,7 +57,7 @@ async function login() {
 }
 
 // ---- files: bucket object <trip id>/<file id>, described by a travel_docs row of kind 'file' (as in sec-docs.js)
-const UPLOAD_TYPES = ['ticket', 'boarding', 'booking', 'other'];   // never passport, ID, visa, insurance or health papers
+const UPLOAD_TYPES = ['ticket', 'boarding', 'booking', 'other', 'cover'];   // never passport, ID, visa, insurance or health papers
 const MIME = { '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.pkpass': 'application/vnd.apple.pkpass' };
 const objectPath = (tripId, id) => `/storage/v1/object/travel-files/${encodeURIComponent(tripId)}/${encodeURIComponent(id)}`;
 async function storage(method, path, token, body, type) {

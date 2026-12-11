@@ -204,23 +204,69 @@ const Cover = (() => {
         await updateTrip(t.id, (x) => { if (!x.cover) { x.coverFor = name; if (c) x.cover = { kind: 'wiki', ...c, q: name }; } });
         t = getTrip(t.id);
       }
-      if (t && await cache(t)) { const r = route(); if ((r.view === 'trips' || (r.view === 'trip' && !r.sec)) && !$('.sheet-bg')) render(); }
+      const a = t && await cache(t), b = t && await ensureUs(t).catch(() => false);
+      if (a || b) { const r = route(); if ((r.view === 'trips' || (r.view === 'trip' && !r.sec)) && !$('.sheet-bg')) render(); }
     } finally { busy.delete(t?.id); }
   }
-  async function init() { for (const t of trips()) if (t.data.cover) await cache(t); }
+  // ---- us on the photo: a cut-out of the travellers (d.us) laid over whatever photo the trip has
+  // A trip with the same people (Maged + Zara) and no picture of them yet gets a copy of the last one used.
+  const usUrls = new Map();     // trip id → { key, url }
+  const people = (d) => (d.travellers || []).map((x) => (x.name || '').trim().toLowerCase()).filter((n) => n && n !== 'claude').sort().join('|');
+  const template = (t) => { const k = people(t.data); if (!k.includes('|')) return null;
+    return trips().filter((o) => o.id !== t.id && o.data.us?.fileId && people(o.data) === k).sort((a, b) => (b.data.us.at || 0) - (a.data.us.at || 0))[0] || null; };
+  async function usBlob(fileId) {
+    let b = await DB.get('blobs', fileId);
+    if (!b && navigator.onLine) { try { b = await Sync.download(fileId); } catch {} }
+    return b;
+  }
+  async function putUs(tripId, blob, shape) {
+    const id = uid();
+    await DB.put('blobs', { id, blob, uploaded: false });
+    await saveDoc({ id, kind: 'file', deleted: false, visibility: 'trip', data: { tripId, name: shape === 'cut' ? 'us.png' : 'us.jpg', type: blob.type, size: blob.size, added: Date.now(), docType: 'cover', title: 'Us on the trip photo' } });
+    await updateTrip(tripId, (d) => { d.us = { fileId: id, shape, at: Date.now() }; delete d.usOff; });
+    usUrls.delete(tripId);
+  }
+  async function ensureUs(t) {
+    const d = t.data;
+    if (!d.us && !d.usOff && canEditTrip(t.id) && [null, undefined, '', 'owner'].includes(myRole(t.id))) {   // the owner's device copies it, so no two copies
+      const o = template(t), b = o && await usBlob(o.data.us.fileId);
+      if (b?.blob && !getTrip(t.id)?.data.us) { await putUs(t.id, b.blob, o.data.us.shape || 'cut'); t = getTrip(t.id); }
+    }
+    const u = t?.data.us; if (!u?.fileId) { usUrls.delete(t?.id); return false; }
+    if (usUrls.get(t.id)?.key === u.fileId) return false;
+    const b = await usBlob(u.fileId); if (!b?.blob) return false;
+    usUrls.set(t.id, { key: u.fileId, url: URL.createObjectURL(b.blob) });
+    return true;
+  }
+  const usImg = (t, cls) => { const u = t.data.us && usUrls.get(t.id); return u && u.key === t.data.us.fileId ? `<img class="${cls} ${t.data.us.shape === 'round' ? 'round' : 'cut'}" src="${u.url}" alt="" aria-hidden="true">` : ''; };
+  // a picture chosen in the app: one with a see-through background (iPhone: touch and hold the people → Copy / Save as sticker)
+  // is laid on as a cut-out; an ordinary photo as a round snapshot
+  async function prepUs(f) {
+    const bm = await createImageBitmap(f), k = Math.min(1, 900 / Math.max(bm.width, bm.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k);
+    const g = c.getContext('2d'); g.drawImage(bm, 0, 0, c.width, c.height);
+    const px = g.getImageData(0, 0, c.width, c.height).data; let clear = 0;
+    for (let i = 3; i < px.length; i += 4 * 37) if (px[i] < 20) clear++;
+    const shape = clear > px.length / 4 / 37 * 0.08 ? 'cut' : 'round';
+    const blob = await new Promise((ok) => c.toBlob(ok, shape === 'cut' ? 'image/png' : 'image/jpeg', 0.88));
+    return { blob, shape };
+  }
+  async function init() { for (const t of trips()) { if (t.data.cover) await cache(t); if (t.data.us) await ensureUs(t).catch(() => {}); } }
   const style = (t) => { const u = urls.get(t.id); return u ? `background-image:linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.55)),url('${u.url}')` : `background:${gradient(mainDest(t.data) || t.data.name)}`; };
   function hero(t, s) {
     const d = t.data, u = urls.get(t.id);
     setTimeout(() => ensure(t), 0);
-    return `<div class="hero cover" style="${style(t)}">
-      ${u ? '' : `<span class="cv-initials">${esc(initials(mainDest(d) || d.name))}</span>`}
+    const us = usImg(t, 'cv-us');
+    return `<div class="hero cover${us ? ' has-us' : ''}" style="${style(t)}">
+      ${u || us ? '' : `<span class="cv-initials">${esc(initials(mainDest(d) || d.name))}</span>`}${us}
       <div class="cv-top"><button class="cv-btn" data-act="cover-change" data-id="${t.id}" aria-label="Choose another photo for this trip">Change photo</button>${u && d.cover?.kind !== 'upload' ? `<button class="cv-btn" data-act="cover-info" data-id="${t.id}" aria-label="Photo credit and licence">ⓘ</button>` : ''}</div>
       <div class="name">${esc(d.emoji || '')} ${esc(d.name)}</div>
       ${d.destinations.length ? `<div class="dest">${esc(d.destinations.map((x) => x.name).join(' · '))}</div>` : d.destination ? `<div class="dest">${esc(d.destination)}</div>` : ''}
       <div class="when"><span>${esc(fmtRange(d.start, d.end))}</span><span class="count">${esc(s.label)}</span></div></div>`;
   }
-  const thumb = (t) => { setTimeout(() => ensure(t), 0); const u = urls.get(t.id); return u ? `<div class="emoji" style="background:center/cover url('${u.url}')"></div>` : `<div class="emoji" style="background:${gradient(mainDest(t.data) || t.data.name)};color:#fff;font-size:18px;font-weight:700">${esc(initials(mainDest(t.data) || t.data.name))}</div>`; };
+  const thumb = (t) => { setTimeout(() => ensure(t), 0); const u = urls.get(t.id); return u ? `<div class="emoji cv-th" style="background:center/cover url('${u.url}')">${usImg(t, 'cv-us-th')}</div>` : `<div class="emoji" style="background:${gradient(mainDest(t.data) || t.data.name)};color:#fff;font-size:18px;font-weight:700">${esc(initials(mainDest(t.data) || t.data.name))}</div>`; };
 
+  const usTitle = (t) => { const n = (t.data.travellers || []).map((x) => (x.name || '').trim()).filter((x) => x && !/^claude$/i.test(x)); return n.length === 2 ? `${n[0]} & ${n[1]}` : 'You'; };
   function changeSheet(tripId) {
     const t = getTrip(tripId), name = mainDest(t.data) || t.data.name;
     let list = [];
@@ -230,13 +276,24 @@ const Cover = (() => {
         <div class="cv-grid" id="cv-grid"><div class="small muted">Loading…</div></div>
         <div class="group" style="margin-top:14px"><label class="row add">📷 Use my own photo…<input type="file" accept="image/*" hidden data-own></label>
           <button type="button" class="row add" data-default>↺ Back to the default photo</button><button type="button" class="row add" data-none>No photo (colour only)</button></div>
-        <p class="hint">Everyone on the trip sees the photo you choose.</p>`,
+        <p class="hint">Everyone on the trip sees the photo you choose.</p>
+        <h2 class="section">${esc(usTitle(t))} on the photo</h2>
+        <div class="group"><label class="row add">👫 ${t.data.us ? 'Use another picture of us…' : 'Add a picture of us…'}<input type="file" accept="image/*" hidden data-us></label>
+          ${t.data.us ? '<button type="button" class="row add" data-us-off>Take us off this trip’s photo</button>' : t.data.usOff && template(t) ? '<button type="button" class="row add" data-us-on>Put us back on the photo</button>' : ''}</div>
+        <p class="hint">It stays on whatever photo the trip has. New trips with the same people get it too. For a cut-out, on iPhone touch and hold the people in a photo, tap <b>Copy</b> or <b>Save as sticker</b>, and pick that; an ordinary photo goes on as a round snapshot.</p>`,
       async onOpen(form, close) {
         const grid = $('#cv-grid', form);
         const set = async (cover) => { await updateTrip(tripId, (d) => { d.cover = cover; d.coverFor = name; }); urls.delete(tripId); close(); await ensure(getTrip(tripId)); render(); };
         form.addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) set({ kind: 'commons', ...list[+b.dataset.i], q: name }); });
         $('[data-default]', form).addEventListener('click', async () => { await updateTrip(tripId, (d) => { delete d.cover; delete d.coverFor; }); urls.delete(tripId); close(); ensure(getTrip(tripId)); render(); });
         $('[data-none]', form).addEventListener('click', () => set({ kind: 'none' }));
+        $('[data-us]', form).addEventListener('change', async (e) => {
+          const f = e.target.files[0]; if (!f) return;
+          try { const { blob, shape } = await prepUs(f); await putUs(tripId, blob, shape); } catch { toast('Couldn’t read that picture'); return; }
+          close(); await ensureUs(getTrip(tripId)); render();
+        });
+        $('[data-us-off]', form)?.addEventListener('click', async () => { await updateTrip(tripId, (d) => { delete d.us; d.usOff = true; }); usUrls.delete(tripId); close(); render(); });
+        $('[data-us-on]', form)?.addEventListener('click', async () => { await updateTrip(tripId, (d) => { delete d.usOff; }); close(); await ensure(getTrip(tripId)); render(); });
         $('[data-own]', form).addEventListener('change', async (e) => {
           const f = e.target.files[0]; if (!f) return;
           const id = uid();
