@@ -211,7 +211,7 @@ const Pics = (() => {
         const to = await target(vals.map((data) => ({ data })));
         // the pictures first: if anything fails later they are safe in Documents
         const kind = /boarding\s*pass/i.test(read.map((p) => p.text).join(' ')) ? 'boarding' : items.every((b) => b.sec === 'transport') ? 'ticket' : 'booking';
-        await savePics(to, kind, items.length === 1 ? vals[0].title : '', form.elements.shared ? form.elements.shared.checked : true, (i) => vals[items.findIndex((b) => b.pics.includes(i))]?.title || '');
+        await savePics(to, kind, items.length === 1 ? vals[0].title : '', form.elements.shared ? form.elements.shared.checked : true, (i) => namesOf(items.map((b, n) => ({ sec: b.sec, title: vals[n].title || '', on: b.pics.includes(i) })).filter((m) => m.on)));
         const saved = [];
         await updateTrip(to, (d) => items.forEach((b, i) => {
           const files = b.pics.map((n) => read[n].id).filter(Boolean), y = b.update && d[b.sec].find((x) => x.id === b.match.id);
@@ -291,16 +291,16 @@ const Pics = (() => {
     const sure = out.filter((m) => m.sure);
     return sure.length ? sure : out;
   }
+  // a picture is named after what it shows, so the chip under the booking says "EK924 + EK376", not "IMG_6057.jpeg"
+  const namesOf = (ms) => ms.length === 1 ? ms[0].title : ms.every((m) => m.sec === 'transport' && /^\S+\d/.test(m.title)) ? ms.map((m) => m.title.split(' ')[0]).join(' + ') : '';
   async function linkKnown(tripId, read, docType = 'booking') {
     const found = known(tripId, read); if (!found.length) return false;
     // each picture goes on the bookings it shows itself (two e-ticket pages: outbound and return); one that
     // shows none of them alone goes on all of them
     const own = read.map((p) => { const k = read.length > 1 ? known(tripId, [p]) : found; return k.length ? k : found; });
-    // named after what it shows, so the chip under the booking says "EK924 + EK376", not "IMG_6057.jpeg"
-    const nameOf = (ms) => ms.length === 1 ? ms[0].title : ms.every((m) => m.sec === 'transport' && /^\S+\d/.test(m.title)) ? ms.map((m) => m.title.split(' ')[0]).join(' + ') : '';
     for (const [i, p] of read.entries()) {
-      if (!p.id) { p.id = (await Docs.saveFiles(tripId, [p.file], { docType, shared: true, title: nameOf(own[i]) }))[0] || ''; continue; }
-      const f = store.docs.get(p.id), title = nameOf(own[i]);
+      if (!p.id) { p.id = (await Docs.saveFiles(tripId, [p.file], { docType, shared: true, title: namesOf(own[i]) }))[0] || ''; continue; }
+      const f = store.docs.get(p.id), title = namesOf(own[i]);
       if (f && !f.deleted && !f.data.title && title) await saveDoc({ ...f, data: { ...f.data, title } }, true);
     }
     await updateTrip(tripId, (d) => read.forEach((p, i) => { if (p.id) own[i].forEach((m) => { const y = d[m.sec].find((x) => x.id === m.id); if (y) attachTo(y, [p.id]); }); }));
@@ -377,10 +377,29 @@ const Pics = (() => {
     return true;
   }
 
-  document.addEventListener('change', (e) => {
-    const i = e.target.closest?.('[data-pic-sec]'); if (!i) return;
-    const files = [...i.files]; i.value = '';
-    if (files.length) fromSection(i.dataset.id, i.dataset.picSec, files).catch((err) => toast('Could not save: ' + (err?.message || err), 6000));
-  });
-  return { READABLE, known, found, fromDocuments, fromImport, fromSection, fillForm, told, unbook, existing, pickTrip, merged, changes, apply, update, askTwin };
+  // The button at the top of a booking section: pick the picture, check what was read, done
+  function addSheet(tripId, sec) {
+    sheet({
+      title: sec === 'transport' ? 'Add a ticket' : 'Add a booking',
+      body: `${pickButtons()}
+        <textarea class="paste-box" data-paste rows="2" aria-label="Paste a PDF or picture here" placeholder="…or touch and hold here, then tap Paste"></textarea>
+        <p class="hint">The details are filled in for you to check, and the picture or PDF is kept in Documents and attached to the booking by itself.</p>`,
+      onOpen(form, close) {
+        const go = (fs) => {
+          fs = [...fs].filter(isPic);
+          if (!fs.length) return toast('Choose a photo or PDF first');
+          close(); fromSection(tripId, sec, fs).catch((err) => toast('Could not save: ' + (err?.message || err), 6000));
+        };
+        const box = $('[data-paste]', form);
+        box.addEventListener('paste', (e) => {
+          e.preventDefault(); e.stopPropagation();
+          let fs = [...(e.clipboardData?.files || [])];
+          if (!fs.length) fs = Clean.pastedPictures(e.clipboardData?.getData('text/plain') || '')?.pictures || [];
+          go(fs);
+        });
+        wirePick(form, { onFiles: go, pasteBox: box });
+      },
+    });
+  }
+  return { READABLE, known, found, fromDocuments, fromImport, fromSection, addSheet, fillForm, told, unbook, existing, pickTrip, merged, changes, apply, update, askTwin };
 })();

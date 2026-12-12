@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 101;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 102;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -745,9 +745,11 @@ function licenceChip(t) {
 function tabSection(t, sec) {
   const list = sortItems(t.data[sec]);
   const dated = list.filter((x) => x.date), undated = list.filter((x) => !x.date);
-  const add = `<button class="row add" data-act="add-item" data-id="${t.id}" data-sec="${sec}">＋ ${esc(SEC[sec].add)}</button><label class="row add">📷 Add from a picture or PDF of the booking<input type="file" accept="image/*,application/pdf,.pdf" multiple hidden data-pic-sec="${sec}" data-id="${t.id}"></label>${sec === 'car' ? `<button class="row add" data-act="parked-here" data-id="${t.id}">📍 I parked here</button>` : ''}`;
-  if (!list.length) return `<div class="group">${add}</div><p class="hint">${esc(SEC[sec].empty)}</p>`;
-  return `${dated.length ? `<div class="group">${dated.map((x) => itemCard(t, sec, x)).join('')}</div>` : ''}
+  const add = `<button class="row add" data-act="add-item" data-id="${t.id}" data-sec="${sec}">＋ ${esc(SEC[sec].add)}</button>${sec === 'car' ? `<button class="row add" data-act="parked-here" data-id="${t.id}">📍 I parked here</button>` : ''}`;
+  // first thing on the page: the ticket or booking itself, which fills in the entry and is kept in Documents
+  const pic = `<button class="btn primary block" data-act="add-pic" data-id="${t.id}" data-sec="${sec}" style="margin:0 0 14px">${sec === 'transport' ? '📷 Add a ticket (photo or PDF)' : '📷 Add a booking (photo or PDF)'}</button>`;
+  if (!list.length) return `${pic}<div class="group">${add}</div><p class="hint">${esc(SEC[sec].empty)}</p>`;
+  return `${pic}${dated.length ? `<div class="group">${dated.map((x) => itemCard(t, sec, x)).join('')}</div>` : ''}
     ${undated.length ? `<h2 class="section">${dated.length ? 'No date yet' : SEC[sec].label}</h2><div class="group">${undated.map((x) => itemCard(t, sec, x)).join('')}</div>` : ''}
     <div class="group" style="margin-top:12px">${add}</div>`;
 }
@@ -2496,6 +2498,7 @@ Object.assign(ACTIONS, {
   'import-note': () => importNote(),
   'open-entry': (el, e) => { if (e.target.closest('.copy-btn')) return; openEntry(getTrip(el.dataset.id), el.dataset.sec, el.dataset.item); },
   'add-item': (el) => itemForm(el.dataset.id, el.dataset.sec),
+  'add-pic': (el) => Pics.addSheet(el.dataset.id, el.dataset.sec),
   'parked-here': (el) => parkedHere(el.dataset.id),
   'item-expense': (el) => { const t = getTrip(el.dataset.id), x = t.data[el.dataset.sec].find((y) => y.id === el.dataset.item); Money.expenseForm(t.id, null, { amount: x.price, currency: x.currency || settings.home, cat: el.dataset.sec === 'housing' ? 'lodging' : el.dataset.sec === 'car' || el.dataset.sec === 'transport' ? 'transport' : el.dataset.sec, text: x.title || typeInfo(el.dataset.sec, x.type)[2], date: x.date || todayISO(), payer: tripMembers(t.id).length > 1 ? Sync.state.userId : '', fromItem: { sec: el.dataset.sec, id: x.id } }); },
   'edit-item': (el, e) => { if (e.target.closest('.copy-btn, a')) return; const t = getTrip(el.dataset.id); itemForm(t.id, el.dataset.sec, t.data[el.dataset.sec].find((x) => x.id === el.dataset.item)); },
