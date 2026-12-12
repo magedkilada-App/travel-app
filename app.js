@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 105;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 106;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -769,6 +769,7 @@ function sheet({ title, body, onSave, saveLabel = 'Save', onDelete, deleteLabel 
   let saving = false;
   const doSave = async () => {
     if (saving) return; saving = true;
+    form.querySelectorAll('input[type=date]').forEach(fixYear);
     try { const r = await onSave(vals(), form); if (r !== false) close(); }
     catch (e) { console.warn('save', e); if (e?.message !== 'view only') toast('Could not save: ' + (e?.message || e), 6000); }
     finally { saving = false; }
@@ -787,6 +788,17 @@ function sheet({ title, body, onSave, saveLabel = 'Save', onDelete, deleteLabel 
   else if (first) setTimeout(() => first.focus(), 60);
   return { close, form };
 }
+// A year typed short is saved by the browser as year 6 or 26. "26" means 2026; anything else takes the year that
+// puts the date nearest the open trip (or today). Expiry dates are never guessed.
+function fixYear(el) {
+  const m = /^(\d{4,6})-(\d\d-\d\d)$/.exec(el?.value || ''), y = m ? +m[1] : 0;
+  if (!m || (y >= 1900 && y < 2200)) return;
+  if (y >= 10 && y < 100) { el.value = `${2000 + y}-${m[2]}`; return; }
+  if (/^expir/.test(el.name)) return;
+  const near = getTrip(/^#\/trip\/([^/]+)/.exec(location.hash)?.[1])?.data.start || todayISO(), n = +near.slice(0, 4);
+  el.value = [n - 1, n, n + 1].map((x) => `${x}-${m[2]}`).sort((a, b) => Math.abs(daysBetween(near, a)) - Math.abs(daysBetween(near, b)))[0];
+}
+document.addEventListener('focusout', (e) => { if (e.target.matches?.('input[type=date]')) fixYear(e.target); });
 const fld = (label, html, cls = '') => `<div class="field ${cls}"><label>${label}</label>${html}</div>`;
 const inp = (name, val = '', attrs = '') => `<input name="${name}" value="${esc(val)}" ${attrs}>`;
 const sel = (name, opts, val) => `<select name="${name}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${v === val ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
