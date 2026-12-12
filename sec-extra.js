@@ -262,7 +262,7 @@ const Cover = (() => {
       <div class="cv-top"><button class="cv-btn" data-act="cover-change" data-id="${t.id}" aria-label="Choose another photo for this trip">Change photo</button>${u && d.cover?.kind !== 'upload' ? `<button class="cv-btn" data-act="cover-info" data-id="${t.id}" aria-label="Photo credit and licence">ⓘ</button>` : ''}</div>
       <div class="name">${esc(d.emoji || '')} ${esc(d.name)}</div>
       ${d.destinations.length ? `<div class="dest">${esc(d.destinations.map((x) => x.name).join(' · '))}</div>` : d.destination ? `<div class="dest">${esc(d.destination)}</div>` : ''}
-      <div class="when"><span>${esc(fmtRange(d.start, d.end))}</span><span class="count">${esc(s.label)}</span></div></div>`;
+      <div class="when"><span>${esc(fmtRange(d.start, d.end).split(' – ').map((x) => x.replace(/ /g, '\u00a0')).join('\u00a0– '))}</span><span class="count">${esc(s.label)}</span></div></div>`;
   }
   const thumb = (t) => { setTimeout(() => ensure(t), 0); const u = urls.get(t.id); return u ? `<div class="emoji cv-th" style="background:center/cover url('${u.url}')">${usImg(t, 'cv-us-th')}</div>` : `<div class="emoji" style="background:${gradient(mainDest(t.data) || t.data.name)};color:#fff;font-size:18px;font-weight:700">${esc(initials(mainDest(t.data) || t.data.name))}</div>`; };
 
