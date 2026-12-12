@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 100;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 101;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -1494,6 +1494,19 @@ const Ocr = (() => {
     window.Tesseract.createWorker('eng', 1, { errorHandler: (e) => console.warn('ocr', e) }),
     new Promise((_, no) => setTimeout(() => no(new Error('The text reader did not start. Check the internet connection and try again.')), 90000)),
   ])).catch((e) => { loading = null; throw e; }));
+  // One reading at a time, each with its own settings: the passport check reads with only the letters of a passport's
+  // code lines, and can still be busy when the same picture is read as a ticket.
+  // layout 6: the page as one block, so a ticket's table is read row by row; 3: the reader finds the columns itself
+  let last = Promise.resolve();
+  const recognize = (img, out, { layout = '6', letters = '' } = {}) => {
+    const job = last.then(async () => {
+      const w = await worker();
+      await w.setParameters({ tessedit_char_whitelist: letters, tessedit_pageseg_mode: layout });
+      return w.recognize(img, {}, out);
+    });
+    last = job.catch(() => {});
+    return job;
+  };
   // A camera photo is far bigger than the reader needs; a smaller copy is read many times faster
   async function sized(file) {
     try {
@@ -1516,20 +1529,23 @@ const Ocr = (() => {
     return { text: parts.map((p) => p.text).join('\n\n').trim(), clean: parts.map((p) => p.clean).join('\n\n').trim(), doubts: parts.flatMap((p) => p.doubts) };
   }
   async function scanPicture(file, quick) {
-    const first = await readOne(await sized(file));
+    const src = await sized(file), first = await readOne(src);
     // A printed ticket has its flights on grey bands, which the reader garbles: when the page has shaded areas and
     // reads like a ticket or booking, it is read again with the shading taken out, and the fuller reading is kept.
     if (quick || !/ticket|flight|passenger|boarding|itinerary|reservation|booking/i.test(first.text)) return first;
     try {
-      const c = await unshaded(file); if (!c) return first;
-      const second = await readOne(c);
-      return filled(second) > filled(first) ? second : first;
+      const c = await unshaded(file);
+      let best = first;
+      const better = (r) => { if (filled(r) > filled(best)) best = r; };
+      if (c) better(await readOne(c));
+      if (!filled(best)) better(await readOne(c || src, '3'));   // nothing found: once more, letting the reader find the columns
+      return best;
     } catch (e) { console.warn('second reading', e); return first; }
   }
   // how much of a booking a reading gives
   const filled = (r) => Extract.bookings(r.clean, '').reduce((n, b) => n + 1 + ['date', 'time', 'endDate', 'endTime', 'conf', 'place'].filter((k) => b.data[k]).length, 0);
-  async function readOne(src) {
-    const w = await worker(); const { data } = await w.recognize(src, {}, { text: true, blocks: true });
+  async function readOne(src, layout) {
+    const { data } = await recognize(src, { text: true, blocks: true }, { layout });
     const { clean, doubts } = Extract.readLines((data.blocks || []).flatMap((b) => b.paragraphs).flatMap((p) => p.lines));
     const text = (data.text || '').replace(/[ \t]+\n/g, '\n').trim();
     // a doubtful house number is shown for checking with the line it was read from
@@ -1555,10 +1571,9 @@ const Ocr = (() => {
   // The two code lines at the bottom of a passport photo page: read the lower part of the picture, enlarged, in
   // grey, with only the letters those lines use. Upside-down photos are tried too. Returns the text of each try.
   async function mrzTexts(file) {
-    const w = await worker(), bmp = await createImageBitmap(file), out = [];
+    const bmp = await createImageBitmap(file), out = [];
     const variants = [[0.55, 0], [0.55, 180], [0, 0]];   // [where the crop starts (share of height), rotation]
     try {
-      await w.setParameters({ tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<', tessedit_pageseg_mode: '6' });
       for (const [from, rot] of variants) {
         const sy = rot ? 0 : Math.round(bmp.height * from), sh = bmp.height - (rot ? Math.round(bmp.height * from) : sy) || bmp.height;
         const sc = Math.min(3, 2200 / bmp.width), c = document.createElement('canvas');
@@ -1566,13 +1581,12 @@ const Ocr = (() => {
         const g = c.getContext('2d'); g.filter = 'grayscale(1) contrast(1.4)';
         if (rot) { g.translate(c.width, c.height); g.rotate(Math.PI); }
         g.drawImage(bmp, 0, sy, bmp.width, sh, 0, 0, c.width, c.height);
-        const { data } = await w.recognize(c);
+        const { data } = await recognize(c, { text: true }, { letters: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<' });
         out.push(data.text || '');
         if (typeof MyDocs !== 'undefined' && MyDocs.mrz(data.text)) break;
       }
     } finally {
       bmp.close?.();
-      await w.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '3' }).catch(() => {});
     }
     return out;
   }

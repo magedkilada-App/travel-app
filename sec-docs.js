@@ -47,10 +47,14 @@ const Docs = (() => {
     if (!pdf && !/^image\//.test(f.type || '')) return false;
     try {
       const slow = (p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('slow')), 30000))]);
+      // filed as a ticket or booking and plainly one: no need for the slow search for a passport's code lines
+      const filed = ['ticket', 'boarding', 'booking'].includes(docType);
+      const page = !pdf && filed ? String(await slow(Ocr.read(f, true)) || '') : '';
+      if (/\b(?:booking ref|e-?ticket|ticket (?:number|receipt)|boarding pass|itinerary|reservation|check-?in)/i.test(page) && !/<<|P</.test(page) && !MyDocs.mrz(page) && !Extract.personal(page)) return false;
       if (!pdf && await slow(MyDocs.readPassport(f))) return true;
-      const text = await slow(pdf ? Pdf.text(f) : Ocr.read(f, true));   // a PDF: the text it carries
+      const text = page || await slow(pdf ? Pdf.text(f) : Ocr.read(f, true));   // a PDF: the text it carries
       const flat = String(text || '').toUpperCase().replace(/\s+/g, '');
-      return !!MyDocs.mrz(text) || /P[<«][A-Z]{3}[A-Z<«]{8,}/.test(flat) || (!['ticket', 'boarding', 'booking'].includes(docType) && /PASSPORT|PASSEPORT|PASAPORTE|REISEPASS|หนังสือเดินทาง|جواز/.test(String(text || '').toUpperCase()));
+      return !!MyDocs.mrz(text) || /P[<«][A-Z]{3}[A-Z<«]{8,}/.test(flat) || (!filed && /PASSPORT|PASSEPORT|PASAPORTE|REISEPASS|หนังสือเดินทาง|جواز/.test(String(text || '').toUpperCase()));
     } catch { return false; }
   }
   async function saveFiles(tripId, files, { docType = 'other', shared = false, title = '', traveller = '', ids: fixedIds = null } = {}) {
