@@ -8,6 +8,7 @@
   --label3: #AEAEB2;
   --sep: rgba(60, 60, 67, 0.18);
   --blue: #007AFF;
+  --back: #0F766E; --back-ink: #0F766E;   /* every Back button; blue is for adding and doing */
   --green: #34C759;
   --red: #FF3B30;
   --orange: #FF9500;
@@ -28,6 +29,7 @@
     --label3: #636366;
     --sep: rgba(84, 84, 88, 0.6);
     --blue: #0A84FF;
+    --back: #0F7F76; --back-ink: #2DD4BF;
     --green: #30D158;
     --red: #FF453A;
     --orange: #FF9F0A;
@@ -57,7 +59,7 @@ a { color: var(--blue); text-decoration: none; }
 
 /* ---------- headers ---------- */
 .topbar { display: flex; align-items: center; justify-content: space-between; min-height: 44px; gap: 8px; }
-.topbar .back { display: inline-flex; align-items: center; gap: 4px; font-size: 17px; font-weight: 600; min-height: 40px; padding: 0 16px 0 10px; margin: 2px 0; border-radius: 20px; color: #fff; background: var(--blue); border: 0; cursor: pointer; box-shadow: 0 1px 4px rgba(0, 0, 0, .18); }
+.topbar .back { display: inline-flex; align-items: center; gap: 4px; font-size: 17px; font-weight: 600; min-height: 40px; padding: 0 16px 0 10px; margin: 2px 0; border-radius: 20px; color: #fff; background: var(--back); border: 0; cursor: pointer; box-shadow: 0 1px 4px rgba(0, 0, 0, .18); }
 .topbar .back::before { content: "‹"; font-size: 30px; line-height: 17px; margin-top: -3px; }
 .topbar .right { display: flex; gap: 4px; }
 .icon-btn { min-width: 44px; min-height: 44px; border: 0; background: none; color: var(--blue); font-size: 17px; cursor: pointer; border-radius: 10px; }
@@ -179,8 +181,8 @@ mark { background: rgba(255,204,0,.45); color: inherit; border-radius: 3px; padd
 #tabbar a, #tabbar button { display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 11px; font-weight: 500; color: var(--label2); min-width: 80px; padding: 3px 0; }
 #tabbar a .ti { font-size: 23px; filter: grayscale(1); opacity: .65; }
 #tabbar a.on { color: var(--blue); }
-#tabbar button { border: 0; background: none; font-family: inherit; color: var(--blue); cursor: pointer; }
-#tabbar button .ti { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 17px; background: var(--blue); color: #fff; font-size: 30px; line-height: 1; font-weight: 600; padding: 0 3px 4px 0; box-sizing: border-box; }
+#tabbar button { border: 0; background: none; font-family: inherit; color: var(--back-ink); cursor: pointer; }
+#tabbar button .ti { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 17px; background: var(--back); color: #fff; font-size: 30px; line-height: 1; font-weight: 600; padding: 0 3px 4px 0; box-sizing: border-box; }
 #tabbar button { font-weight: 700; }
 #tabbar button:disabled { color: var(--label2); opacity: .35; cursor: default; }
 #tabbar button:disabled .ti { background: var(--label2); }
@@ -233,7 +235,7 @@ input[type=date], input[type=time] { -webkit-appearance: none; appearance: none;
 .viewer { position: fixed; inset: 0; z-index: 60; background: #000; display: flex; flex-direction: column; }
 .viewer .vbar { display: flex; justify-content: space-between; align-items: center; padding: calc(var(--safe-t) + 4px) 8px 4px; color: #fff; gap: 8px; }
 .viewer .vbar button { border: 0; background: rgba(255,255,255,.16); color: #fff; padding: 9px 14px; border-radius: 10px; font-size: 16px; min-height: 40px; cursor: pointer; }
-.viewer .vbar button.vback { display: inline-flex; align-items: center; gap: 4px; flex: none; font: inherit; font-size: 17px; font-weight: 600; padding: 0 16px 0 10px; border-radius: 20px; background: var(--blue); }
+.viewer .vbar button.vback { display: inline-flex; align-items: center; gap: 4px; flex: none; font: inherit; font-size: 17px; font-weight: 600; padding: 0 16px 0 10px; border-radius: 20px; background: var(--back); }
 .viewer .vbar button.vback::before { content: "‹"; font-size: 30px; line-height: 17px; margin-top: -3px; }
 .viewer .vbar .nm { flex: 1; text-align: center; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .viewer .vbody { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; display: flex; align-items: center; justify-content: center; padding-bottom: var(--safe-b); }
