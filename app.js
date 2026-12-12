@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 109;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 110;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -179,7 +179,7 @@ async function linkForPeople() {
 
 // One-way upgrades of a trip's data; every old item ends up somewhere, ids kept.
 function migrateTrip(d, tripId) {
-  const before = JSON.stringify(d);
+  const before = structuredClone(d);
   for (const k of [...SEC_KEYS, 'todo', 'packing', 'expenses', 'shopping', 'itinerary', 'destinations', 'notebook', 'settlements', 'tips', 'phrases', 'travellers']) if (!Array.isArray(d[k])) d[k] = [];
   if (!d.dayOrder || typeof d.dayOrder !== 'object' || Array.isArray(d.dayOrder)) d.dayOrder = {};
   const have = new Set(SEC_KEYS.flatMap((k) => d[k].map((x) => x.id)));
@@ -234,7 +234,9 @@ function migrateTrip(d, tripId) {
   tidy(d, ['name']);
   if (!d.destinations.length && d.destination) d.destinations.push({ id: tripId + '-dest', name: d.destination, start: d.start || '', end: d.end || d.start || '' });
   d.schema = 4;
-  return JSON.stringify(d) !== before;
+  // Not compared as text: the cloud hands fields back in its own order, so every trip looked upgraded on every
+  // load, and two open devices saved it back and forth for ever, undoing each other's changes
+  return !Merge.eq(d, before);
 }
 
 // One-time repair: photos pasted from Apple Notes by older versions were saved as text (encoded picture bytes in
@@ -298,7 +300,7 @@ async function saveDoc(doc, quiet) {
       doc.data = Merge.merge3(mem.data, doc.data, cur.data, true);
       doc.updated_at = Math.max(doc.updated_at, cur.updated_at + 1);
     }
-    doc.base = cur.base; if (cur.user_id && !doc.user_id) doc.user_id = cur.user_id;
+    doc.base = cur.base; doc.rev = cur.rev; if (cur.user_id && !doc.user_id) doc.user_id = cur.user_id;
   }
   if (doc.kind === 'trip' && Sync.state.userId && doc.data?.lastBy !== Sync.state.userId) doc.data = { ...doc.data, lastBy: Sync.state.userId };
   if (forKind(doc) && isMineDoc(doc)) doc.for_user = forUserOf(doc);

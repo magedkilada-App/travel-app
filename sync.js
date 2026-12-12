@@ -183,6 +183,7 @@ const Sync = (() => {
 
   function schedule(ms = 1500) { clearTimeout(timer); timer = setTimeout(() => { timer = null; run(); }, ms); }
 
+  let mergedInPush = false;   // another device's change arrived while sending ours
   async function run() {
     if (running) { again = true; return; }
     const c = getClient(); if (!c) return;
@@ -194,7 +195,9 @@ const Sync = (() => {
       changed = await syncMembers(c, u) || changed;
       changed = await pull(c) || changed;
       state.reverted = 0;
+      mergedInPush = false;
       const pushedTrips = await push(c);
+      if (mergedInPush) changed = true;
       if (state.reverted) { changed = true; window.dispatchEvent(new CustomEvent('view-only-reverted', { detail: state.reverted })); }
       if (pushedTrips) changed = await syncMembers(c, u) || changed; // new trips now have their owner row
       await fetchMissingBlobs(c);
@@ -246,6 +249,7 @@ const Sync = (() => {
 
   // Changes other people made, collected during one sync and announced once at the end ("Zara added …")
   let remote = [];
+  const putIfSame = async (l, next) => { const cur = await DB.get('docs', next.id); if ((cur?.updated_at ?? null) !== (l?.updated_at ?? null) || !!cur?.dirty !== !!l?.dirty) return false; await DB.put('docs', next); return true; };
   async function mergeRow(r, notify) {
     r.updated_at = Number(r.updated_at);
     const l = await DB.get('docs', r.id);
@@ -258,21 +262,27 @@ const Sync = (() => {
     let next;
     if (!l) next = { ...r, dirty: false, base: r.data };
     else if (!l.dirty) {
-      if (Merge.eq(l.data, r.data) && !!l.deleted === !!r.deleted && (l.for_user || null) === (r.for_user || null)) next = null;
+      if (Merge.eq(l.data, r.data) && !!l.deleted === !!r.deleted && (l.for_user || null) === (r.for_user || null)) {
+        next = null;
+        if (r.kind === 'trip' && l.rev !== r.updated_at) await putIfSame(l, { ...l, rev: r.updated_at });
+      }
       else next = { ...r, dirty: false, base: r.data };
     } else if (l.deleted || r.deleted) {
       next = l.updated_at >= r.updated_at ? { ...l, base: r.data } : { ...r, dirty: false, base: r.data };
     } else {
       const data = Merge.merge3(l.base || {}, l.data, r.data, l.updated_at >= r.updated_at);
-      next = { ...l, data, base: r.data, updated_at: Math.max(l.updated_at, r.updated_at) + 1, dirty: true };
+      // the same as the cloud's already: nothing to send (sending it anyway makes the other devices answer, and so on)
+      if (r.kind === 'trip' && Merge.eq(data, r.data)) next = { ...r, dirty: false, base: r.data };
+      else next = { ...l, data, base: r.data, updated_at: Math.max(l.updated_at, r.updated_at) + 1, dirty: true };
     }
+    if (next && r.kind === 'trip') next.rev = r.updated_at;   // the cloud version this device has seen: see pushTrip
     if (r.kind === 'file' && r.deleted) {
       if (next ? next.deleted : true) await DB.del('blobs', r.id);
       else { const b = await DB.get('blobs', r.id); if (b) await DB.put('blobs', { ...b, uploaded: false }); }   // our edit won over a deletion elsewhere: the cloud copy is gone, send ours again
     }
     if (!next) return false;
     delete next.synced_at;
-    await DB.put('docs', next);
+    if (!await putIfSame(l, next)) return mergeRow(r);   // edited on this device in the meantime: merge with that instead
     return true;
   }
 
@@ -320,6 +330,24 @@ const Sync = (() => {
     }
     return ok;
   }
+  // A trip is one row, so saving it replaces the whole plan. If someone else saved it after this device last looked,
+  // that would silently undo their change: save only on top of the version we know, otherwise merge and try again.
+  async function pushTrip(c, d) {
+    for (let i = 0; i < 6; i++) {
+      if (d.rev == null || i) {
+        const { data, error } = await c.from(TABLE).select('id,kind,data,updated_at,deleted,synced_at,visibility,user_id,for_user').eq('id', d.id);
+        if (error) throw error;
+        if (!data.length) return upsertRows(c, [d]);          // new to the cloud
+        await mergeRow(data[0]); mergedInPush = true;
+        d = await DB.get('docs', d.id); if (!d?.dirty) return d ? [d] : [];
+      }
+      if (roleIn(d.id) === 'viewer') return upsertRows(c, [d]);
+      const { data, error } = await c.from(TABLE).update({ data: d.data, updated_at: d.updated_at, deleted: !!d.deleted }).eq('id', d.id).eq('updated_at', d.rev).select('id');
+      if (error) return upsertRows(c, [d]);                   // refused: the same path as before says why
+      if (data.length) return [d];
+    }
+    again = true; return [];                                  // very busy trip: next round
+  }
   // View only on this trip: the server will never take this change, so undo it on this device
   // (back to the last version from the server, or gone if it never reached the server).
   async function revert(d) {
@@ -337,7 +365,8 @@ const Sync = (() => {
     const done = [];
     // Trips first (a new trip creates its membership), then other rows, then file
     // contents: storage access is checked against the file's row, so the row goes first.
-    done.push(...await upsertRows(c, docs.filter((d) => d.kind === 'trip' || d.kind === 'template')));
+    for (const d of docs) if (d.kind === 'trip') done.push(...await pushTrip(c, d));
+    done.push(...await upsertRows(c, docs.filter((d) => d.kind === 'template')));
     done.push(...await upsertRows(c, docs.filter((d) => d.kind === 'item' || d.kind === 'file')));
     // Also retries uploads that failed on an earlier run.
     const synced = new Set(docs.filter((x) => !done.includes(x)).map((x) => x.id)); // still unsynced rows: skip
@@ -388,7 +417,8 @@ const Sync = (() => {
     await DB.meta('uploadsPending', uploadFailed);
     for (const d of done) {
       const cur = await DB.get('docs', d.id);
-      if (cur && cur.updated_at === d.updated_at) await DB.put('docs', { ...cur, dirty: false, base: cur.data });
+      if (cur && cur.updated_at === d.updated_at) await DB.put('docs', { ...cur, dirty: false, base: cur.data, ...(d.kind === 'trip' ? { rev: d.updated_at } : {}) });
+      else if (cur && d.kind === 'trip') await DB.put('docs', { ...cur, base: d.data, rev: d.updated_at });   // edited again while sending
     }
     return done.some((d) => d.kind === 'trip' && !d.deleted && !members.some((m) => m.trip_id === d.id));
   }

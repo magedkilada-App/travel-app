@@ -53,6 +53,12 @@ function fakeClient(uid) {
           }
           return res({ error: null });
         }
+        if (name === 'travel_docs' && op === 'update') {
+          const hit = [...server.docs.values()].filter((r) => canSee(uid, r) && match(r)), bad = hit.find((r) => r.kind === 'trip' && payload.deleted && !r.deleted && !isOwner(uid, r.id));
+          if (bad) return res({ data: null, error: { message: 'Only the trip owner can delete a trip' } });
+          for (const r of hit) { server.writes = (server.writes || 0) + 1; server.docs.set(r.id, { ...r, ...JSON.parse(JSON.stringify(payload)), synced_at: now() }); }
+          return res({ data: hit.map((r) => ({ id: r.id })), error: null });
+        }
         if (name === 'travel_docs') {
           const all = [...server.docs.values()].filter((r) => canSee(uid, r) && match(r) && (!since || r.synced_at >= since)).sort((a, b) => a.synced_at.localeCompare(b.synced_at));
           return res({ data: all.slice(lo, hi + 1).map((r) => JSON.parse(JSON.stringify(r))), error: null });
@@ -261,6 +267,18 @@ const edit = async (dev, id, fn) => { const d = dev.get(id); fn(d.data); await d
   const as = A.get('t2'); as.data.shopping.find((x) => x.id === 's2').done = true; await A.save(as);   // at the same time, another tick elsewhere
   await G.sync(); await A.sync(); await A2.sync(); await G.sync();
   assert([A, A2, G].every((d) => { const x = d.get('t2').data; return x.shopping.length === 1 && x.shopping[0].id === 's2' && x.shopping[0].done && x.expenses.length === 1; }), 'a removed bought item is gone everywhere, the other tick and the logged expense are kept');
+
+  // Another device saves between our look and our save: neither change may be lost
+  const at2 = A.get('t2');
+  at2.data.transport = [{ id: 'fx', title: 'LH1', who: ['p1'] }]; await A.save(at2);
+  // A2 looks, then A's change lands, then A2 saves
+  const a2 = A2.get('t2'); a2.data.shopping[0].text = 'Wool socks'; await A2.save(a2);
+  const merge0 = A2.ctx.DB.all; let once = true;
+  A2.ctx.DB.all = async (s) => { if (s === 'docs' && once) { once = false; await A.sync(); } return merge0(s); };
+  await A2.sync(); A2.ctx.DB.all = merge0; await A.sync(); await A2.sync();
+  assert([A, A2].every((d) => { const x = d.get('t2').data; return x.transport?.[0]?.who?.[0] === 'p1' && x.shopping[0].text === 'Wool socks'; }) && server.docs.get('t2').data.transport?.length === 1, 'a save that lands just before ours is merged, not overwritten');
+  const w0 = server.writes; for (let i = 0; i < 4; i++) { await A.sync(); await A2.sync(); await G.sync(); }
+  assert(server.writes === w0, 'devices that agree stop saving');
 
   // The cloud returns fields in its own order: that is not a change, and must not undo a deletion
   const M = A.ctx.Merge;
