@@ -40,8 +40,9 @@ check('tour booking', `Your booking is confirmed\nCastle Tour and Gardens\n4.6 *
 check('restaurant letter with a table', `Dear Guest,\nThank you for choosing Green Garden Restaurant.\nYour reservation is confirmed.\nDate: 18 Dec 2026\nTime: 19:00\nGuests: 2\nTel +00 555 0100 20`, T, [{ sec: 'food', title: /Green Garden Restaurant/, date: '2026-12-18', time: '19:00' }]);
 check('e-ticket', `Booking reference: ABC123\nLH123 Rome (FCO) → London (LHR)\n2 Jan 2027 20:15 - 22:15`, T, [{ sec: 'transport', date: '2027-01-02', time: '20:15', conf: 'ABC123' }]);
 check('hotel', `Hotel Sample Palace\nConfirmation number: 73920183\nCheck-in: 14 Dec 2026 15:00\nCheck-out: 2 Jan 2027 12:00`, T, [{ sec: 'housing', date: '2026-12-14', endDate: '2027-01-02', conf: '73920183' }]);
-check('airline app: the date sits above a blank line', `Booking reference: QHDXAS\nOUTBOUND\n\n25 Dec 2026\n\nCairo to Dubai EK0922\n\nCAI 03 hours 45 minutes DXB\n\n16:30 22:15\n\nTerminal 2 Terminal 3`, T, [{ sec: 'transport', title: 'EK922 Cairo → Dubai', date: '2026-12-25', time: '16:30', endTime: '22:15', conf: 'QHDXAS' }]);
+check('airline app: the date sits above a blank line', `Booking reference: QHDXAB\nOUTBOUND\n\n25 Dec 2026\n\nCairo to Dubai EK0922\n\nCAI 03 hours 45 minutes DXB\n\n16:30 22:15\n\nTerminal 2 Terminal 3`, T, [{ sec: 'transport', title: 'EK922 Cairo → Dubai', date: '2026-12-25', time: '16:30', endTime: '22:15', conf: 'QHDXAB' }]);
 check('ticket table read row by row: the terminal that starts its line is the departure', `Booking ref : 7MWPKK\nHURGHADA HURGHADA\tCAIRO CAIRO INTL\tSM33\t15:35\t17:15\nINTL.\tTerminal: 3\t19Feb2027\t19Feb2027\nTerminal: 2\nClass: Y`, T, [{ sec: 'transport', title: 'SM33 Hurghada → Cairo', date: '2027-02-19', time: '15:35', endTime: '17:15', place: 'Dep T2 · Arr T3' }]);
+check('the day the ticket was issued, on the line above the first flight, is not the flight date', `Booking ref: 7MWPKK\tSample sales office\nAgent Info: 1234AB\tDate: 02Dec2026\nHURGHADA HURGHADA INTL.\tCAIRO CAIRO INTL\tSM33\t12:10\t13:25\nTerminal: 2\tTerminal: 3\t25Dec(Fri)\t25Dec(Fri)\nClass: Y\nCAIRO CAIRO INTL\tHURGHADA HURGHADA INTL. SM32\t10:20\t11:20\nTerminal: 3\tTerminal: 2\t03Jan(Sun)\t03Jan(Sun)`, '2026-12-25', [{ sec: 'transport', title: 'SM33 Hurghada → Cairo', date: '2026-12-25', time: '12:10', endTime: '13:25', conf: '7MWPKK', place: 'Dep T2 · Arr T3' }, { title: 'SM32 Cairo → Hurghada', date: '2027-01-03', time: '10:20', endTime: '11:20' }]);
 check('terminals on their own lines in order stay in order', `Booking ref : 7MWPKK\nCAIRO CAIRO INTL\tHURGHADA HURGHADA\tSM32\t13:20\t14:50\nTerminal: 3\tINTL.\t01Mar2027\t01Mar2027\nTerminal: 2`, '2027-02-19', [{ sec: 'transport', title: 'SM32 Cairo → Hurghada', date: '2027-03-01', place: 'Dep T3 · Arr T2' }]);
 check('stay laid out as a form, read in two columns (Agoda)', `agoda\tBooking Confirmation\nBooking ID :\t2067700000\tNumber of Rooms:\t1\nClient :\tSample Guest\nPremium King Room\nProperty :\t(Sample\nhin:\tGarden Point Bangkok)\nAddress :\t100 Sample Road, #15, Ngan,\nProperty Contact Number :\nArrival :\tDeparture :\nlagu:\tFebruary 25, 2027\tFebruary 28, 2027\nMasterCard\nBooked And Payable Through :\nAgoda Company Pte, Ltd.`, '2027-02-19', [{ sec: 'housing', title: 'Sample Garden Point Bangkok', place: '100 Sample Road', date: '2027-02-25', endDate: '2027-02-28', conf: '2067700000', details: 'Premium King Room · Booked via Agoda' }]);
 check('stay form with the dates beside their labels', `Property: Hotel Sample Bay\nCheck-in: 3 Mar 2027\nCheck-out: 5 Mar 2027\nBooking number: 55512345`, '2027-02-19', [{ sec: 'housing', title: 'Hotel Sample Bay', date: '2027-03-03', endDate: '2027-03-05', conf: '55512345' }]);
@@ -51,6 +52,15 @@ check('a screen titled Booking with no details gives nothing', `Booking\nPlease 
 // ---- a house number followed by a character the reader does not know ("18號" → "185%"), and scraps of a map.
 // Sizes and positions as measured on a screenshot at several scales; the street is made up.
 const assert = (ok, name, extra = '') => { console.log(ok ? 'ok ' : 'BAD', '-', name, ok ? '' : extra); if (!ok) bad++; };
+// ---- a page with a grey band: the band turns white, its letters stay dark; a plain page or a dark screen is left alone
+{
+  const W = 400, H = 400, page = (bg, ink, band) => { const px = new Uint8ClampedArray(W * H * 4).fill(255); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; px[i] = px[i + 1] = px[i + 2] = x % 8 === 0 && y % 20 < 10 ? ink : band && y >= 150 && y < 230 ? band : bg; } return px; };
+  const at = (px, x, y) => px[(y * W + x) * 4];
+  const a = page(225, 40, 140), b = page(225, 40), c = page(20, 230, 60);
+  assert(Extract.evenOut(a, W, H) && at(a, 4, 190) > 240 && at(a, 8, 185) < 60 && at(a, 4, 50) > 240, 'a grey band is taken out', [at(a, 4, 190), at(a, 8, 185)].join());
+  assert(!Extract.evenOut(b, W, H) && at(b, 4, 50) === 225, 'a plain page is left as it is');
+  assert(!Extract.evenOut(c, W, H) && at(c, 4, 50) === 20, 'a dark screen is left as it is');
+}
 const word = ([text, confidence, x0, y0, x1, y1]) => ({ text, confidence, bbox: { x0, y0, x1, y1 } });
 const line = (ws) => ({ words: ws.map(word), bbox: { x0: ws[0][2], y0: ws[0][3], x1: ws[ws.length - 1][4], y1: ws[ws.length - 1][5] } });
 const page = (icon, num, rest, l2) => [line([['17', 94, 101, 10, 166, 57], ['Your', 89, 219, 12, 327, 52], ['reservation', 95, 344, 12, 611, 52]]), line([['DEC', 34, 108, 70, 160, 91], ['Thu', 84, 222, 70, 286, 94], ['20:00', 93, 318, 70, 402, 94], ['Party', 96, 512, 70, 590, 101], ['of', 96, 603, 70, 631, 94], ['2', 96, 645, 70, 661, 94]]),
@@ -113,10 +123,10 @@ check('airline app: each code above its time', 'TK686 · 3 Jan 2027\nIST\n22:25\
   [{ sec: 'transport', from: 'Istanbul (IST)', to: 'Cairo (CAI)', date: '2027-01-03', time: '22:25', endTime: '23:55' }]);
 
 // ---- e-ticket receipt: airports by name, dates as 25Dec(Fri), an issuing office "near national hotel" (not a stay)
-const ET = 'SAMPLEAIR\nPassenger: SAMPLE NAME MR (ADT) Issuing office:\nBooking ref: YS49FO Hurghada sales office, Tourism center..near national\nTicket number: 077 1234567890 hotel, Hurghada\nAgent Info: 1234AB HRGMS0100 Date: 20Aug2026\nELECTRONIC TICKET RECEIPT\nFrom To Flight Departure Arrival Last check-in\nHURGHADA HURGHADA INTL. CAIRO CAIRO INTL MS45 07:55 09:05\nTerminal: 2 Terminal: 3 25Dec(Fri) 25Dec(Fri)\nClass: Y Booking status: OK Baggage: 1PC Duration: 01:10\nCAIRO CAIRO INTL HURGHADA HURGHADA INTL. MS46 10:20 11:20\nTerminal: 3 Terminal: 2 04Jan(Mon) 04Jan(Mon)\nClass: Y Booking status: OK Baggage: 1PC Duration: 01:00\nFare: EGP 5726.00';
+const ET = 'SAMPLEAIR\nPassenger: SAMPLE NAME MR (ADT) Issuing office:\nBooking ref: XS49FO Hurghada sales office, Tourism center..near national\nTicket number: 077 1234567890 hotel, Hurghada\nAgent Info: 1234AB HRGMS0100 Date: 20Aug2026\nELECTRONIC TICKET RECEIPT\nFrom To Flight Departure Arrival Last check-in\nHURGHADA HURGHADA INTL. CAIRO CAIRO INTL MS45 07:55 09:05\nTerminal: 2 Terminal: 3 25Dec(Fri) 25Dec(Fri)\nClass: Y Booking status: OK Baggage: 1PC Duration: 01:10\nCAIRO CAIRO INTL HURGHADA HURGHADA INTL. MS46 10:20 11:20\nTerminal: 3 Terminal: 2 04Jan(Mon) 04Jan(Mon)\nClass: Y Booking status: OK Baggage: 1PC Duration: 01:00\nFare: EGP 5726.00';
 check('e-ticket receipt: two flights by airport name, no hotel', ET, '2026-12-20', [
-  { sec: 'transport', from: 'Hurghada (HRG)', to: 'Cairo (CAI)', date: '2026-12-25', time: '07:55', endTime: '09:05', conf: 'YS49FO', place: 'Dep T2 · Arr T3' },
-  { sec: 'transport', from: 'Cairo (CAI)', to: 'Hurghada (HRG)', date: '2027-01-04', time: '10:20', endTime: '11:20', conf: 'YS49FO' }]);
+  { sec: 'transport', from: 'Hurghada (HRG)', to: 'Cairo (CAI)', date: '2026-12-25', time: '07:55', endTime: '09:05', conf: 'XS49FO', place: 'Dep T2 · Arr T3' },
+  { sec: 'transport', from: 'Cairo (CAI)', to: 'Hurghada (HRG)', date: '2027-01-04', time: '10:20', endTime: '11:20', conf: 'XS49FO' }]);
 assert(!Extract.run(ET).items.some((x) => x.sec === 'housing'), 'an issuing office "near national hotel" is not a hotel stay');
 assert(Extract.run('Grand Sample Hotel\nCheck-in: 25 Dec 2026\nCheck-out: 28 Dec 2026\nConfirmation: 12345678').items.some((x) => x.sec === 'housing'), 'a real hotel is still read');
 
@@ -135,13 +145,13 @@ assert(!ctx.Parse.dates('Room 2Jun').length && ctx.Parse.dates('25Dec(Fri)').len
 // ---- a picture of bookings already on the trip (Pics.known): the right flights, and only those
 {
   const F = (id, title, from, to, date, conf = '') => ({ id, title, from, to, date, conf, fileIds: [] });
-  const hk = { transport: [F('ms45', 'MS45 Hurghada → Cairo', 'Hurghada (HRG)', 'Cairo (CAI)', '2026-12-25', 'YS49FO'), F('tk7880', 'TK7880 Cairo → Istanbul', 'Cairo (CAI)', 'Istanbul (IST)', '2026-12-25', 'U8M4GU'),
-    F('tk70', 'TK70 Istanbul → Hong Kong', 'Istanbul (IST)', 'Hong Kong (HKG)', '2026-12-26'), F('tg638', 'TG638 Bangkok → Hong Kong', 'Bangkok Suvarnabhumi (BKK)', 'Hong Kong (HKG)', '2026-12-26', 'EB4ZXB'),
-    F('tk171', 'TK171 Hong Kong → Istanbul', 'Hong Kong (HKG)', 'Istanbul (IST)', '2027-01-02'), F('tg601', 'TG601 Hong Kong → Bangkok', 'Hong Kong (HKG)', 'Bangkok (BKK)', '2027-01-02', 'EB4ZXB'),
-    F('tk686', 'TK686 Istanbul → Cairo', 'Istanbul (IST)', 'Cairo (CAI)', '2027-01-03'), F('ms46', 'MS46 Cairo → Hurghada', 'Cairo (CAI)', 'Hurghada (HRG)', '2027-01-04', 'YS49FO')], housing: [], food: [], activities: [], car: [] };
+  const hk = { transport: [F('ms45', 'MS45 Hurghada → Cairo', 'Hurghada (HRG)', 'Cairo (CAI)', '2026-12-25', 'XS49FO'), F('tk7880', 'TK7880 Cairo → Istanbul', 'Cairo (CAI)', 'Istanbul (IST)', '2026-12-25', 'U8M4GX'),
+    F('tk70', 'TK70 Istanbul → Hong Kong', 'Istanbul (IST)', 'Hong Kong (HKG)', '2026-12-26'), F('tg638', 'TG638 Bangkok → Hong Kong', 'Bangkok Suvarnabhumi (BKK)', 'Hong Kong (HKG)', '2026-12-26', 'EB4ZXC'),
+    F('tk171', 'TK171 Hong Kong → Istanbul', 'Hong Kong (HKG)', 'Istanbul (IST)', '2027-01-02'), F('tg601', 'TG601 Hong Kong → Bangkok', 'Hong Kong (HKG)', 'Bangkok (BKK)', '2027-01-02', 'EB4ZXC'),
+    F('tk686', 'TK686 Istanbul → Cairo', 'Istanbul (IST)', 'Cairo (CAI)', '2027-01-03'), F('ms46', 'MS46 Cairo → Hurghada', 'Cairo (CAI)', 'Hurghada (HRG)', '2027-01-04', 'XS49FO')], housing: [], food: [], activities: [], car: [] };
   Object.assign(ctx, { getTrip: () => ({ data: hk }), addDays: (iso, n) => { const d = new Date(iso + 'T12:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); } });
   const ids = (text) => Pics.known('t', [{ text }]).map((m) => m.id).sort().join(' ');
-  assert(ids('TG638 EB4ZXB Economy 26 Dec 2026\nTG601 EB4ZXB Economy 02 Jan 2027') === 'tg601 tg638', 'Thai app: both Thai flights');
+  assert(ids('TG638 EB4ZXC Economy 26 Dec 2026\nTG601 EB4ZXC Economy 02 Jan 2027') === 'tg601 tg638', 'Thai app: both Thai flights');
   assert(ids('Reservation code (PNR):\nDEC\n25 2026 CAI IST HKG\n14:20 +1 day(s) 17:05\nJAN\n2 2027 HKG IST CAI\n09:45 +1 day(s) 23:55') === 'tk171 tk686 tk70 tk7880', 'Turkish app, month above the day: all four legs');
   assert(ids('Booking ref: Y S49F0\nM845 07:55 25Dec(Fri)\nMSe A020 04Jan(Mon)') === 'ms45 ms46', 'a blurred paper ticket: both EgyptAir flights by reference and day');
   assert(ids('MS48 Cairo → Luxor 9 Feb 2027\nBooking ref: QQ12345') === '', 'another flight number that only looks alike (MS48 for MS45) is not matched');

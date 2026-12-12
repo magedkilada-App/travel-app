@@ -186,7 +186,7 @@ const MyDocs = (() => {
   async function readPassport(blob) {
     let r = null;
     for (const t of await Ocr.mrzTexts(blob)) { r = mrz(t); if (r) break; }
-    const page = await Ocr.read(blob).catch(() => '');
+    const page = await Ocr.read(blob, true).catch(() => '');
     if (!r) r = mrz(page);
     if (!r) return null;
     const key = [...r.number].map(same10).join('');

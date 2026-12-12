@@ -257,7 +257,7 @@ const Pics = (() => {
   // may still name bookings already on the trip: their reference, or a flight number. It is attached to them.
   function known(tripId, read) {
     const d = getTrip(tripId)?.data; if (!d) return [];
-    // letters and digits a photo's scan mixes up (YS49F0 for YS49FO, M845 for MS45) count as the same
+    // letters and digits a photo's scan mixes up (XS49F0 for XS49FO, M845 for MS45) count as the same
     const fold = (t) => t.toUpperCase().replace(/[0Q]/g, 'O').replace(/[1L|]/g, 'I').replace(/[5S8B]/g, 'S').replace(/2/g, 'Z');
     const raw = read.map((p) => p.text || '').join('\n'), text = fold(raw), tight = fold(raw.replace(/[^A-Za-z0-9\n]/g, ''));
     const word = (w) => { w = fold(w); return new RegExp(`(^|[^A-Z0-9])${w}([^A-Z0-9]|$)`).test(text) || w.length >= 6 && tight.includes(w); };

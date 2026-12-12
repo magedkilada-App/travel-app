@@ -410,6 +410,32 @@ const Extract = (() => {
     }
     return { clean: out.join('\n'), doubts };
   }
+  // Takes grey bands and shadows out of a photographed page (px: RGBA, changed in place): every spot is measured
+  // against the paper around it. false, with nothing changed, when no part of the page is shaded or it is dark.
+  function evenOut(px, w, h) {
+    const tile = Math.max(8, Math.round(Math.max(w, h) / 40)), tw = Math.ceil(w / tile), th = Math.ceil(h / tile);
+    const gray = new Uint8Array(w * h), paper = new Float32Array(tw * th), hist = new Uint32Array(256);
+    for (let i = 0; i < gray.length; i++) gray[i] = (px[i * 4] * 77 + px[i * 4 + 1] * 150 + px[i * 4 + 2] * 29) >> 8;
+    for (let ty = 0; ty < th; ty++) for (let tx = 0; tx < tw; tx++) {
+      hist.fill(0); let n = 0, c = 0, v = 255;
+      for (let y = ty * tile; y < Math.min(h, (ty + 1) * tile); y++) for (let x = tx * tile; x < Math.min(w, (tx + 1) * tile); x++) { hist[gray[y * w + x]]++; n++; }
+      for (; v > 0; v--) { c += hist[v]; if (c >= n * 0.3) break; }
+      paper[ty * tw + tx] = Math.max(v, 30);
+    }
+    const sorted = [...paper].sort((a, b) => a - b), page = sorted[Math.floor(sorted.length * 0.75)];
+    if (page < 110 || sorted.filter((v) => v < page * 0.85).length < sorted.length * 0.03) return false;
+    const at = (v, n) => { const f = Math.min(n - 1, Math.max(0, (v + 0.5) / tile - 0.5)), a = Math.floor(f); return [a, Math.min(n - 1, a + 1), f - a]; };
+    const cols = Array.from({ length: w }, (_, x) => at(x, tw));
+    for (let y = 0; y < h; y++) {
+      const [y0, y1, b] = at(y, th);
+      for (let x = 0; x < w; x++) {
+        const [x0, x1, a] = cols[x];
+        const p = (paper[y0 * tw + x0] * (1 - a) + paper[y0 * tw + x1] * a) * (1 - b) + (paper[y1 * tw + x0] * (1 - a) + paper[y1 * tw + x1] * a) * b;
+        const i = (y * w + x) * 4; px[i] = px[i + 1] = px[i + 2] = Math.max(0, Math.min(255, 255 * (gray[y * w + x] / p - 0.3) / 0.55));
+      }
+    }
+    return true;
+  }
   // Two addresses that are the same street: 'same', or 'number' when only the house number differs
   function sameAddress(a, b) {
     const p = (s) => ({ n: (/(?:^|[\s,])(\d+)/.exec(s || '') || [])[1] || '', w: [...new Set(String(s || '').toLowerCase().replace(/\bstreet\b/g, 'st').replace(/\broad\b/g, 'rd').replace(/\bavenue\b/g, 'ave').match(/\p{L}[\p{L}\p{M}'’-]*/gu) || [])].filter((x) => !/^[號号]$/.test(x)) });
@@ -495,7 +521,11 @@ const Extract = (() => {
         for (let k = i + 1; k < Math.min(lines.length, i + 8); k++) { if (!lines[k].trim()) { if (!lines[k + 1]?.trim()) break; continue; } if (flightCandidates(lines[k]).some((g) => g.no !== f.no) || HOTEL_RE.test(lines[k])) break; b = k; }
         let a = i; if (i > 0 && lines[i - 1].trim() && !flightCandidates(lines[i - 1]).length && !used.has(i - 1)) a = i - 1;
         const w = lines.slice(a, b + 1).join('\n');
-        const r = route(w) || routeByName(lines[i]), ds = Parse.dates(w).map((d) => d.iso), ts = times(w);
+        const r = route(w) || routeByName(lines[i]), ts = times(w);
+        // the line above can hold the day the ticket was issued ("Agent Info …  Date: 12Dec2026"): not the flight's
+        const own = Parse.dates(lines.slice(i, b + 1).join('\n')).map((d) => d.iso);
+        const issued = a < i && (own.length > 1 || /\b(?:agent info|issu(?:ed?|ing)|ticket n(?:o|umber)|booking date)\b/i.test(lines[a]));
+        const ds = issued ? own : Parse.dates(w).map((d) => d.iso);
         // airline apps put the date on its own line a little above, past a blank line ("25 Dec 2026", "", "Cairo to Dubai EK0922")
         if (!ds.length) for (let k = a - 1; k >= Math.max(0, a - 4); k--) {
           if (!lines[k].trim()) continue;
@@ -687,5 +717,5 @@ const Extract = (() => {
     const unsorted = [...(plain.name && plain.name !== 'Imported trip' && rest.trim() ? [plain.name] : []), ...plain.unsorted].filter((l) => l !== name && /\p{L}{2}/u.test(l));
     return { name, start: ds[0] || plain.start || '', end: ds[ds.length - 1] || plain.end || '', items, unsorted };
   }
-  return { run, times, bookings, personal, houseNumber, readLines, sameAddress };
+  return { run, times, bookings, personal, houseNumber, readLines, sameAddress, evenOut };
 })();

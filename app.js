@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 99;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 100;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -1506,21 +1506,45 @@ const Ocr = (() => {
   }
   // text: everything read. clean: without the scraps read off photos, maps and icons (the reader is unsure of those)
   // a PDF: its own text when it has some, else its first pages read like photos
-  async function scan(file) {
-    if (!Pdf.isPdf(file)) return scanPicture(file);
+  // quick: one reading only (is this a passport?)
+  async function scan(file, quick = false) {
+    if (!Pdf.isPdf(file)) return scanPicture(file, quick);
     const own = await Pdf.text(file);
     if (Pdf.hasText(own)) return { text: own, clean: own, doubts: [] };
     const parts = [];
-    for (const c of await Pdf.pictures(file)) parts.push(await scanPicture(c));
+    for (const c of await Pdf.pictures(file)) parts.push(await scanPicture(c, quick));
     return { text: parts.map((p) => p.text).join('\n\n').trim(), clean: parts.map((p) => p.clean).join('\n\n').trim(), doubts: parts.flatMap((p) => p.doubts) };
   }
-  async function scanPicture(file) {
-    const w = await worker(), src = await sized(file); const { data } = await w.recognize(src, {}, { text: true, blocks: true });
+  async function scanPicture(file, quick) {
+    const first = await readOne(await sized(file));
+    // A printed ticket has its flights on grey bands, which the reader garbles: when the page has shaded areas and
+    // reads like a ticket or booking, it is read again with the shading taken out, and the fuller reading is kept.
+    if (quick || !/ticket|flight|passenger|boarding|itinerary|reservation|booking/i.test(first.text)) return first;
+    try {
+      const c = await unshaded(file); if (!c) return first;
+      const second = await readOne(c);
+      return filled(second) > filled(first) ? second : first;
+    } catch (e) { console.warn('second reading', e); return first; }
+  }
+  // how much of a booking a reading gives
+  const filled = (r) => Extract.bookings(r.clean, '').reduce((n, b) => n + 1 + ['date', 'time', 'endDate', 'endTime', 'conf', 'place'].filter((k) => b.data[k]).length, 0);
+  async function readOne(src) {
+    const w = await worker(); const { data } = await w.recognize(src, {}, { text: true, blocks: true });
     const { clean, doubts } = Extract.readLines((data.blocks || []).flatMap((b) => b.paragraphs).flatMap((p) => p.lines));
     const text = (data.text || '').replace(/[ \t]+\n/g, '\n').trim();
     // a doubtful house number is shown for checking with the line it was read from
     for (const d of doubts) { try { d.img = await crop(src, d.box); } catch {} }
     return { text, clean: clean || text, doubts };
+  }
+  // The picture with grey bands and shadows evened out to white; null when the page has none, or is a dark screen
+  async function unshaded(file) {
+    const bmp = await createImageBitmap(file), s = Math.min(2, 2400 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+    const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+    const d = g.getImageData(0, 0, c.width, c.height);
+    if (!Extract.evenOut(d.data, c.width, c.height)) return null;
+    g.putImageData(d, 0, 0);
+    return c;
   }
   async function crop(src, b) {
     const im = src instanceof Blob ? await createImageBitmap(src) : src, pad = (b.y1 - b.y0) * 0.3 | 0;
@@ -1552,7 +1576,7 @@ const Ocr = (() => {
     }
     return out;
   }
-  return { scan, read: async (file) => (await scan(file)).text, mrzTexts };
+  return { scan, read: async (file, quick) => (await scan(file, quick)).text, mrzTexts };
 })();
 const imageFiles = (list) => [...(list || [])].filter((f) => /^image\//.test(f.type) || Pdf.isPdf(f));   // pictures and PDFs: both can be read
 // The same four ways in wherever something can be added: the photo library, the camera, Files (a PDF or
