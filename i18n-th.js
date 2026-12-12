@@ -279,6 +279,7 @@ window.TH = {
 "Deleted": "ลบแล้ว",
 "Deodorant": "ยาระงับกลิ่นกาย",
 "Departs": "ออกเดินทาง",
+"· arrives": "· ถึง",
 "Departs in": "ออกเดินทางในอีก",
 "Departure time has passed": "เลยเวลาออกเดินทางแล้ว",
 "Destination": "จุดหมาย",
