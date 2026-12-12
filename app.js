@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 107;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 108;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -2137,6 +2137,9 @@ function viewSettings() {
   const nDocs = signedIn ? MyDocs.all().length : 0;
   return `<h1 class="large" style="margin-top:8px">Settings</h1>
   <div class="group" style="margin-top:12px"><a class="row" href="#/mydocs"><span class="lead">🛂</span><div class="grow"><div class="title"><b>My documents</b></div><div class="meta">${nDocs ? plural(nDocs, 'document') + ' · ' : ''}Passport, ID and insurance, kept once for every trip</div></div><span class="chev"></span></a></div>
+  <h2 class="section">App version</h2>
+  <div class="group"><div class="row" style="cursor:default"><span class="lead">🔄</span><div class="grow"><div class="title"><b>Version <span data-build></span></b></div><div class="meta" data-newest>Checking for a newer version…</div></div><button type="button" class="btn primary" data-act="force-update">Update now</button></div></div>
+
   <h2 class="section">Sync & sharing</h2>
   <div class="group">
     ${c.url ? `<div class="row" style="cursor:default"><div class="grow"><div class="title"><span class="sync-dot ${dot}"></span>${signedIn ? esc(s.name || s.email || 'Guest') : 'Not signed in'}</div>
@@ -2175,7 +2178,7 @@ function viewSettings() {
 
   <h2 class="section">Install Trips on a device</h2>
   ${Device.installHTML()}
-  <p class="hint" style="text-align:center;margin-top:20px">Trips ${APP_VERSION} <span data-build></span> · <button type="button" data-act="force-update" style="background:none;border:0;padding:0;font:inherit;color:var(--blue, #007aff);cursor:pointer">Update now</button> · Weather data by <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> · <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener">Rates By Exchange Rate API</a> · Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</p>`;
+  <p class="hint" style="text-align:center;margin-top:20px">Trips ${APP_VERSION} (v${BUILD}) · Weather data by <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> · <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener">Rates By Exchange Rate API</a> · Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</p>`;
 }
 function signInSheet() {
   const c = Sync.cfg() || {};
@@ -2737,15 +2740,31 @@ async function showBuild() {
   const el = $('[data-build]'); if (!el || !('caches' in window)) return;
   // the code running now; when the saved copy for next time is older, say so (Update now replaces it)
   const v = (await caches.keys()).filter((k) => /^trips-v\d+$/.test(k)).map((k) => +k.slice(7)).sort((a, b) => b - a)[0];
-  el.textContent = v && v < BUILD ? `(v${BUILD}, saved copy v${v}: tap Update now)` : `(v${BUILD})`;
+  el.textContent = v && v < BUILD ? `${BUILD} (saved copy ${v})` : String(BUILD);
+  const newest = await newestOnline();
+  const m = $('[data-newest]'); if (!m) return;
+  m.textContent = newest > BUILD ? `Version ${newest} is ready: tap Update now` : newest ? 'This is the newest version' : 'Could not check: no internet connection';
+  if (newest > BUILD) m.style.color = 'var(--red)';
 }
-// Get the newest version now: drop this device's cached copy of the app and load it again (trips and data stay)
-ACTIONS['force-update'] = async () => {
-  if (!confirm('Load the newest version of the app now? Your trips and documents stay; only the app itself is downloaded again.')) return;
-  try { await Sync.run?.(); } catch {}
+// The newest version on the website (sw.js is never served from the saved copy); 0 when it cannot be reached
+async function newestOnline() {
+  try { return +(/trips-v(\d+)/.exec(await (await fetch('sw.js?t=' + Date.now(), { cache: 'no-store', signal: AbortSignal.timeout?.(8000) })).text()) || [])[1] || 0; } catch { return 0; }
+}
+// Go straight to the newest version: drop this device's saved copy of the app and load it again (trips and data stay)
+async function freshLoad() {
+  try { await Promise.race([Sync.run?.(), new Promise((ok) => setTimeout(ok, 5000))]); } catch {}
   for (const r of (await navigator.serviceWorker?.getRegistrations?.()) || []) await r.unregister();
-  for (const k of (await caches.keys())) if (/^trips-v/.test(k)) await caches.delete(k);
+  // the browser keeps its own copies for some minutes too: replace them
+  const files = ['./', ...[...document.querySelectorAll('script[src], link[rel=stylesheet]')].map((e) => e.src || e.href).filter((u) => u.startsWith(location.origin))];
+  await Promise.all(files.map((u) => fetch(u, { cache: 'reload' }).catch(() => {})));
+  for (const k of await caches.keys()) if (/^trips-v/.test(k)) await caches.delete(k);
   location.reload();
+}
+ACTIONS['force-update'] = async () => {
+  if (!await newestOnline()) { toast('No internet connection: the app stays as it is', 4000); return; }   // never drop the saved copy offline
+  if (!confirm('Load the newest version of the app now? Your trips and documents stay; only the app itself is downloaded again.')) return;
+  toast('Updating…', 8000);
+  await freshLoad();
 };
 // The version number of a waiting worker (0 when it does not answer: workers before v77, which are older anyway)
 function swVersion(w) {
@@ -2765,26 +2784,26 @@ function registerSW() {
     const show = async () => {
       const w = reg.waiting;
       if (!w || !navigator.serviceWorker.controller) return;
-      const v = await swVersion(w);
+      const v = await swVersion(w) || await newestOnline();   // iOS: a sleeping worker may not answer
       if (reg.waiting !== w) return;
       if (v > BUILD) { offered = v; $('#update-banner').hidden = false; }
       else if (v === BUILD) w.postMessage('SKIP_WAITING');
     };
     show();
+    // the website has a newer version but no worker offered it: show the banner anyway
+    const look = async () => { const n = await newestOnline(); if (n > BUILD) { offered = Math.max(offered, n); $('#update-banner').hidden = false; } };
+    setTimeout(look, 20e3);
     reg.addEventListener('updatefound', () => { const w = reg.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed') show(); }); });
     setInterval(() => reg.update().catch(() => {}), 30 * 60e3);
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { reg.update().catch(() => {}); setTimeout(look, 20e3); } });
     $('#update-reload').onclick = async () => {
       $('#update-banner').hidden = true;
       // tapped Reload for this same version a few minutes ago and it is still waiting (iOS): load it fresh instead
       let last = {}; try { last = JSON.parse(localStorage.getItem('trips-upd-tap') || '{}'); } catch {}
       try { localStorage.setItem('trips-upd-tap', JSON.stringify({ v: offered, at: Date.now() })); } catch {}
-      if (last.v === offered && Date.now() - last.at < 10 * 60e3) {
-        try { await Sync.run?.(); } catch {}
-        for (const r of (await navigator.serviceWorker.getRegistrations()) || []) await r.unregister();
-        for (const k of await caches.keys()) if (/^trips-v/.test(k)) await caches.delete(k);
-        return location.reload();
-      }
+      // … or the waiting one is missing or no longer the newest: go straight to the newest, not one step at a time
+      const newest = await newestOnline(), ready = reg.waiting ? await swVersion(reg.waiting) : 0;
+      if (newest && (ready < newest || (last.v === offered && Date.now() - last.at < 10 * 60e3))) { toast('Updating…', 8000); return freshLoad(); }
       if (reg.waiting) reg.waiting.postMessage('SKIP_WAITING');
       setTimeout(() => location.reload(), 2500); // iOS does not always fire controllerchange
     };

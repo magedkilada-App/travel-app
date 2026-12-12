@@ -1,6 +1,6 @@
 // Bump VERSION on every change to an app file so devices pick up the update
 // (they show a "new version ready" banner with a Reload button).
-const VERSION = 'trips-v107';
+const VERSION = 'trips-v108';
 const SHELL = [
   './', 'index.html', 'app.css', 'app.js', 'sec-money.js', 'sec-docs.js', 'sec-mydocs.js', 'sec-places.js', 'sec-extra.js', 'sec-pics.js', 'sec-suggest.js', 'sec-lock.js', 'clean.js', 'main.js', 'db.js', 'merge.js', 'sync.js', 'importer.js', 'i18n.js', 'i18n-th.js', 'thai-en.js',
   'vendor/supabase.js', 'vendor/leaflet.js', 'vendor/leaflet.css', 'manifest.webmanifest',
@@ -26,6 +26,7 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin) return; // Supabase, exchange rates: straight to network
+  if (url.pathname.endsWith('/sw.js')) return; // Settings asks the website which version is newest
   e.respondWith((async () => {
     const cache = await caches.open(VERSION);
     if (req.mode === 'navigate') {
