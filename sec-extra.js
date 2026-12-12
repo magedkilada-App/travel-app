@@ -333,7 +333,7 @@ const Countdown = (() => {
     const d = t.data, s = tripStatus(t), place = Cover.mainDest(d) || d.name;
     const big = s.group === 'now' ? (d.start === todayISO() ? 'Today!' : s.label) : s.n === 1 ? `${place} tomorrow` : `${place} in ${s.n} days`;
     const today = todayISO();
-    const items = datedEntries(t).filter((e) => ['transport', 'housing', 'car'].includes(e.sec) && e.date >= today).sort((a, b) => a.date.localeCompare(b.date) || (a.time || '99').localeCompare(b.time || '99')).slice(0, 2);
+    const items = datedEntries(t).filter((e) => ['transport', 'housing', 'car'].includes(e.sec) && isFor(t, e.x, meOnTrip(t)?.id) && e.date >= today).sort((a, b) => a.date.localeCompare(b.date) || (a.time || '99').localeCompare(b.time || '99')).slice(0, 2);
     return `<a class="widget" href="#/trip/${t.id}" style="${Cover.style(t)}">
       <div class="w-top">${esc(d.emoji || '✈️')} ${esc(d.name)}</div>
       <div class="w-big">${esc(big)}</div>

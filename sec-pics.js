@@ -154,6 +154,14 @@ const Pics = (() => {
     load();
     if (!items.length) return false;
     const urls = read.map((p) => URL.createObjectURL(p.file)), fresh = read.some((p) => !p.id);
+    // chosen here; else as it was; else the one traveller whose name is on the ticket
+    const whoFor = (b) => {
+      if (b.who) return b.who;
+      if (b.update && b.match?.who) return b.match.who;
+      const text = b.pics.map((n) => read[n]?.text || '').join(' ').toLowerCase().split(/[^\p{L}]+/u);
+      const on = goers(trip()).filter((p) => [p.name, p.full].some((n) => n && text.includes(n.trim().toLowerCase().split(/\s+/)[0])));
+      return on.length === 1 ? [on[0].id] : [];
+    };
     const typeOf = (b) => { const ty = SEC[b.sec].types; return (b.update && b.match?.type) || (ty ? (ty.some((x) => x[0] === b.data.type) ? b.data.type : b.sec === 'transport' ? 'other' : ty[0][0]) : undefined); };
     const card = (b, i) => {
       const old = b.update ? b.match : null, v = { ...merged(old, b.data), ...b.edit }, d = trip()?.data;
@@ -172,6 +180,7 @@ const Pics = (() => {
         }).join('')}</div>
         ${b.warnDay ? `<p class="hint" style="color:var(--orange)">⚠️ ${w('The picture')} says ${esc(b.warnDay)}, but this date is a ${esc(fmtDay(b.data.date, { weekday: 'long' }))}. Check the date.</p>` : ''}
         ${out ? '<p class="hint" style="color:var(--orange)">⚠️ This date is outside the trip.</p>' : ''}
+        ${b.sec === 'transport' && goers(trip()).length > 1 ? `<div class="small muted" style="margin:10px 4px 4px">Who is it for?</div><div class="chips">${whoChips(trip(), whoFor(b), i)}</div>` : ''}
         ${b.plans.map((x) => `<label class="row" style="gap:10px;background:var(--card);border-radius:12px;margin-top:8px"><input type="checkbox" name="b${i}_plan_${esc(x.id)}" ${x.text.length <= 70 && (!b.match || NOT_BOOKED.test(x.text) || (b.match.date && x.date === b.match.date)) ? 'checked' : ''} style="width:22px;height:22px;flex:none"><div class="grow"><div class="small">Take the old plan off the itinerary:</div><div class="meta" data-no-tr>${esc([x.date && fmtDay(x.date), x.time, x.text].filter(Boolean).join(' · '))}</div></div></label>`).join('')}
       </div>`;
     };
@@ -194,6 +203,8 @@ const Pics = (() => {
         form.addEventListener('click', async (e) => {
           const m = e.target.closest('[data-pmode]');
           if (m) { const b = items[+m.dataset.pmode]; b.update = !!m.dataset.up; paint(); }
+          const wh = e.target.closest('[data-who-n]');
+          if (wh) { const b = items[+wh.dataset.whoN]; b.who = whoPick(trip(), whoFor(b), wh.dataset.who); paint(); }
           const num = e.target.closest('[data-num]'), ua = e.target.closest('[data-useaddr]');
           if (num) { const b = items[+num.closest('[data-dbt]').dataset.dbt]; b.edit.place = swapNumber(b.edit.place ?? b.data.place, b.doubt, num.dataset.num); paint(); }
           if (ua) { const b = items[+ua.dataset.useaddr]; b.edit.place = b.data.place; paint(); }
@@ -224,6 +235,7 @@ const Pics = (() => {
             if (vals[i].place !== undefined && vals[i].place !== (y.place || '') && y.locQ === '__manual') { delete y.locQ; delete y.loc; }   // a new address is looked up again
             it = Object.assign(y, vals[i]);
           } else { it = { title: '', date: '', time: '', endDate: '', endTime: '', place: '', conf: '', link: '', details: '', ...b.data, ...vals[i], id: uid() }; it.type = typeOf(b); d[b.sec].push(it); }
+          if (b.sec === 'transport' && id === to && goers(trip()).length > 1 && (b.who || whoFor(b).length)) it.who = whoFor(b);
           attachTo(it, files);
           const off = new Set(Object.keys(v).filter((k) => k.startsWith(`b${i}_plan_`)).map((k) => k.slice(`b${i}_plan_`.length)));
           if (off.size) d.itinerary = d.itinerary.filter((x) => !off.has(x.id));

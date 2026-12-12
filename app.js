@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 108;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 109;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -656,14 +656,17 @@ function listsStrip(t) {
   const who = Travellers.chip(t);
   return chips.length || who ? `<div class="passes" role="group" aria-label="Travellers and lists">${who}${chips.map(([k, i, l, n]) => `<a class="pass-chip" href="#/trip/${t.id}/${k}">${i} <span>${l}</span> <b>${n || '✓'}</b></a>`).join('')}</div>` : '';
 }
-// "Next up": the next dated thing from now, so the trip home is useful at a glance
+// "Next up": the next dated thing from now for the person looking (not another traveller's flight), so the trip home is useful at a glance
 function nextUp(t) {
-  const now = todayISO(), hm = new Date().toTimeString().slice(0, 5);
-  const e = datedEntries(t).filter((x) => x.sec !== 'todo' && (x.date > now || (x.date === now && (!x.time || x.time >= hm))))
-    .sort((a, b) => a.date.localeCompare(b.date) || (a.time || '99').localeCompare(b.time || '99'))[0];
-  if (!e) return '';
-  return `<div class="group" style="margin-bottom:12px"><div class="row" data-act="open-entry" data-id="${t.id}" data-sec="${e.sec}" data-item="${e.x.id}" role="button" tabindex="0">
-    <span class="lead">${e.icon}</span><div class="grow"><div class="meta">Next up · ${esc(e.date === now ? 'Today' : fmtDay(e.date))}${e.time ? ' ' + esc(e.time) : ''}</div><div class="title"><b>${esc(e.label)}</b></div>
+  const now = todayISO(), hm = new Date().toTimeString().slice(0, 5), pid = whose(t, 'next'), chips = whoseChips(t, 'next');
+  const all = datedEntries(t).filter((x) => x.sec !== 'todo' && (x.date > now || (x.date === now && (!x.time || x.time >= hm))))
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.time || '99').localeCompare(b.time || '99'));
+  if (!all.length) return '';
+  const e = all.find((x) => isFor(t, x.x, pid)), p = goers(t).find((x) => x.id === pid);
+  const head = `<span>${p ? (p === meOnTrip(t) ? 'Next up for you' : `Next up for ${esc(p.name)}`) : 'Next up'}</span>`;
+  if (!e) return `${chips}<div class="group" style="margin-bottom:12px"><div class="row" style="cursor:default"><span class="lead">✓</span><div class="grow"><div class="meta">${head}</div><div class="title">Nothing more planned</div></div></div></div>`;
+  return `${chips}<div class="group" style="margin-bottom:12px"><div class="row" data-act="open-entry" data-id="${t.id}" data-sec="${e.sec}" data-item="${e.x.id}" role="button" tabindex="0">
+    <span class="lead">${e.icon}</span><div class="grow"><div class="meta">${head} · <span>${esc(e.date === now ? 'Today' : fmtDay(e.date))}</span>${e.time ? ' ' + esc(e.time) : ''}</div><div class="title"><b>${esc(e.label)}</b></div>
     ${e.x.conf ? `<div class="conf"><code>${esc(e.x.conf)}</code><button class="copy-btn" data-act="copy" data-text="${esc(e.x.conf)}">Copy</button></div>` : ''}</div><span class="chev"></span></div></div>`;
 }
 function viewSection(t, sec) {
@@ -715,6 +718,7 @@ function itemCard(t, sec, x) {
   return `<div class="row" data-act="edit-item" data-id="${t.id}" data-sec="${sec}" data-item="${x.id}" role="button" tabindex="0">
     <span class="lead">${icon}</span><div class="grow">
     <div class="title"><b>${esc(x.title || rt || typeInfo(sec, x.type)[2])}</b></div>
+    ${whoTag(t, x)}
     ${rt && x.title ? `<div class="meta">${esc(rt)}</div>` : ''}
     ${when.length ? `<div class="meta">${esc(when.join('  '))}</div>` : ''}
     ${x.place ? `<div class="meta">${sec === 'transport' ? '📍 ' + linkify(x.place) : Places.placeLink(sec, x.title, x.place) + (x.dropPlace ? ' → ' + Places.placeLink(sec, '', x.dropPlace) : '')}</div>` : ''}
@@ -845,6 +849,48 @@ function travellerUser(tripId, x) {
 const travellerForUser = (tripId, uid) => uid ? tripTravellers(tripId).find((x) => travellerUser(tripId, x) === uid) || null : null;
 const whoName = (tripId, v) => travellerOf(tripId, v)?.name || v;                       // short name for lists
 const whoFull = (tripId, v) => { const x = travellerOf(tripId, v); return x ? (x.full ? `${x.name} (${x.full})` : x.name) : v; };
+// Whose booking or plan it is: x.who = traveller ids. Empty = everyone. Not chosen yet: a title or note that starts
+// with one traveller's name ("Zara: Bangkok → Vienna", "Zara’s flight home · …") is taken as theirs.
+const goers = (t) => (t?.data.travellers || []).filter((p) => p.name && !/^claude$/i.test(p.name.trim()));
+function whoOf(t, x) {
+  const all = goers(t); if (all.length < 2 || !x) return [];
+  let ids = Array.isArray(x.who) ? all.filter((p) => x.who.includes(p.id)).map((p) => p.id) : null;
+  if (!ids) {
+    const rx = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const starts = (s, p) => [p.name, p.full].filter(Boolean).some((n) => new RegExp(`^\\s*${rx(n.trim())}(?![\\p{L}\\p{N}])(?!\\s*(?:and\\b|&|\\+|,|/|และ))`, 'iu').test(s || ''));
+    const p = [x.title || x.text, x.details].map((s) => all.find((y) => starts(s, y))).find(Boolean);
+    ids = p ? [p.id] : [];
+  }
+  return ids.length === all.length ? [] : ids;
+}
+const whoNames = (t, x) => whoOf(t, x).map((id) => goers(t).find((p) => p.id === id).name).join(' + ');
+const whoTag = (t, x) => { const n = whoNames(t, x); return n ? `<div class="meta"><span>👤</span> <span data-no-tr>${esc(n)}</span></div>` : ''; };
+// Is it for this traveller (or for everyone)? No traveller = no filter
+const isFor = (t, x, pid) => { const w = pid ? whoOf(t, x) : []; return !w.length || w.includes(pid); };
+const meOnTrip = (t) => { const me = travellerForUser(t.id, Sync.state.userId); return me && goers(t).includes(me) ? me : null; };
+// Whose plans are on screen: mine first, then whoever is tapped. Kept until the app is opened again.
+// where: 'next' (Next up) or 'plan' (Itinerary, which can also show Everyone). Someone who is not travelling sees everyone's.
+const whoseView = new Map();
+function whose(t, where) {
+  if (goers(t).length < 2) return '';
+  const v = whoseView.get(where + ':' + t.id);
+  return v === 'all' || goers(t).some((p) => p.id === v) ? (v === 'all' ? '' : v) : meOnTrip(t)?.id || '';
+}
+function whoseChips(t, where) {
+  const all = goers(t), me = meOnTrip(t), now = whose(t, where); if (all.length < 2) return '';
+  const list = [...all].sort((a, b) => (b === me) - (a === me)).map((p) => [p.id, p === me ? 'You' : p.name, p !== me]);
+  if (where === 'plan' || !me) list.push(['all', 'Everyone']);
+  return `<div class="chips whose" role="group" aria-label="Whose plans to show">${list.map(([id, l, raw]) => { const on = id === (now || 'all'); return `<button type="button" class="chip small ${on ? 'on' : ''}" data-act="whose" data-id="${t.id}" data-where="${where}" data-p="${id}" aria-pressed="${on}"${raw ? ' data-no-tr' : ''}>${esc(l)}</button>`; }).join('')}</div>`;
+}
+// "Who is it for?": Everyone, or one or more of the travellers. state.who is what gets saved
+const whoChips = (t, ids, n = '') => [['', 'Everyone', !ids.length], ...goers(t).map((p) => [p.id, p.name, ids.includes(p.id)])]
+  .map(([id, l, on]) => `<button type="button" class="chip ${on ? 'on' : ''}" data-who="${esc(id)}" data-who-n="${n}" aria-pressed="${on}"${id ? ' data-no-tr' : ''}>${esc(l)}</button>`).join('');
+const whoPick = (t, ids, id) => { const all = goers(t).length; if (!id) return []; const w = ids.includes(id) ? ids.filter((y) => y !== id) : [...ids, id]; return w.length === all ? [] : w; };
+const whoBox = (t, ids) => goers(t).length < 2 ? '' : `<h2 class="section">Who is it for?</h2><div class="chips" data-who-box>${whoChips(t, ids)}</div><p class="hint">Next up and Itinerary show each person their own plans first.</p>`;
+function whoBind(form, t, state) {
+  const box = $('[data-who-box]', form); if (!box) return;
+  box.addEventListener('click', (e) => { const c = e.target.closest('[data-who]'); if (!c) return; state.who = whoPick(t, state.who || whoOf(t, state), c.dataset.who); box.innerHTML = whoChips(t, state.who); });
+}
 // My travellers: one personal list of the people I travel with, to pick from on every trip. It is kept in
 // my preferences (so it follows me to my devices and nobody else sees it), and anyone named on one of my
 // trips is in it without being typed again. Removed ones stay as hidden entries so a trip does not bring them back.
@@ -1047,6 +1093,7 @@ function itemForm(tripId, sec, item, prefill, draft) {
     title: (item ? 'Edit · ' : 'New · ') + S.label,
     body: `<div data-pic-note></div>${S.types ? `<div class="chips" id="types">${S.types.map(([k, i, l]) => `<button type="button" class="chip ${k === x.type ? 'on' : ''}" data-type="${k}">${i} ${l}</button>`).join('')}</div><input type="hidden" name="type" value="${esc(x.type)}">` : ''}
       <div class="group">${fields.map(fieldHTML).join('')}</div>
+      ${whoBox(t, whoOf(t, x))}
       <h2 class="section">On the map</h2>
       <div class="group">${twoLoc ? locRow('loc', sec === 'car' ? 'Pick-up' : 'From') + locRow('loc2', sec === 'car' ? 'Drop-off' : 'To') : locRow('loc', 'Location')}</div>
       <p class="hint">Looked up once from the ${sec === 'transport' ? 'From / To' : 'address or name'} when you save. Tap Set pin to pick the right place, or paste an Apple / Google Maps link as the address.</p>
@@ -1056,6 +1103,7 @@ function itemForm(tripId, sec, item, prefill, draft) {
         ${canBring ? `<h2 class="section">Remind to bring</h2><div class="chips" id="bring-pick">${bringHTML()}</div>` : ''}
         <div class="toolbar"><button type="button" class="btn" data-upload-here>＋ ${sec === 'car' && x.type === 'parking' ? 'Add photo' : sec === 'food' ? 'Add picture of the reservation' : 'Add ticket or confirmation'}</button></div>`,
     onOpen(form) {
+      whoBind(form, t, x);
       $('#types', form)?.addEventListener('click', (e) => {
         const c = e.target.closest('[data-type]'); if (!c) return;
         if (S.fieldsByType && c.dataset.type !== x.type) {       // different fields: reopen with what was typed so far
@@ -1109,6 +1157,7 @@ function itemForm(tripId, sec, item, prefill, draft) {
       if (S.types) it.type = v.type;
       for (const [k] of fields) it[k] = String(v[k] ?? '').trim();
       if (v.currency) it.currency = v.currency;
+      if (x.who) it.who = x.who;
       for (const k of ['loc', 'loc2', 'locQ', 'loc2Q', 'parkedAt']) if (x[k] !== undefined) it[k] = x[k];
       if (sec === 'transport' && !it.title && !it.from && !it.to && !it.conf) { toast('Add a title, a route or a confirmation number'); return false; }
       // typed in new, but the place is on the trip already (planned, not booked yet): update it or add a second one?
@@ -2760,6 +2809,7 @@ async function freshLoad() {
   for (const k of await caches.keys()) if (/^trips-v/.test(k)) await caches.delete(k);
   location.reload();
 }
+ACTIONS.whose = (el) => { whoseView.set(el.dataset.where + ':' + el.dataset.id, el.dataset.p); render(); };
 ACTIONS['force-update'] = async () => {
   if (!await newestOnline()) { toast('No internet connection: the app stays as it is', 4000); return; }   // never drop the saved copy offline
   if (!confirm('Load the newest version of the app now? Your trips and documents stay; only the app itself is downloaded again.')) return;

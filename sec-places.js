@@ -400,8 +400,8 @@ const Places = (() => {
   }
 
   // ------------------------------------------------------------ itinerary
-  function dayEntries(t, iso) {
-    const all = datedEntries(t).filter((e) => e.date === iso);
+  function dayEntries(t, iso, pid) {
+    const all = datedEntries(t).filter((e) => e.date === iso && (e.sec === 'todo' || isFor(t, e.x, pid)));
     const timed = all.filter((e) => e.time).sort((a, b) => a.time.localeCompare(b.time));
     const order = t.data.dayOrder[iso] || [];
     const untimed = all.filter((e) => !e.time).sort((a, b) => ((order.indexOf(a.key) + 1) || 999) - ((order.indexOf(b.key) + 1) || 999));
@@ -425,7 +425,7 @@ const Places = (() => {
   }
   function entryRow(t, e, iso, canMove, idx, n) {
     return `<div class="row" data-act="open-entry" data-id="${t.id}" data-sec="${e.sec}" data-item="${e.x.id}" role="button" tabindex="0" style="border-left:4px solid ${SEC_COLOR[e.sec]}">
-      <span class="time">${esc(e.time || '')}</span><div class="grow"><div class="title ${struck(e)}">${e.icon} ${esc(e.label)}</div>${tripTimes(e)}
+      <span class="time">${esc(e.time || '')}</span><div class="grow"><div class="title ${struck(e)}">${e.icon} ${esc(e.label)}</div>${e.sec === 'todo' ? '' : whoTag(t, e.x)}${tripTimes(e)}
       <div class="meta">${esc(e.sec === 'itinerary' ? 'Plan' : e.sec === 'todo' ? 'To-do' : SEC[e.sec].label)}${e.x.conf ? ' · ' + esc(e.x.conf) : ''}</div>${addressLine(e)}</div>
       ${!e.time && n > 1 ? `<button class="edit-mini" data-act="day-move" data-id="${t.id}" data-day="${iso}" data-key="${esc(e.key)}" data-dir="-1" aria-label="Move up" ${idx === 0 ? 'disabled' : ''}>↑</button><button class="edit-mini" data-act="day-move" data-id="${t.id}" data-day="${iso}" data-key="${esc(e.key)}" data-dir="1" aria-label="Move down" ${idx === n - 1 ? 'disabled' : ''}>↓</button>` : ''}
       ${canMove ? `<button class="edit-mini" data-act="day-change" data-id="${t.id}" data-sec="${e.sec}" data-item="${e.x.id}" aria-label="Move to another day">⋯</button>` : ''}</div>`;
@@ -441,14 +441,14 @@ const Places = (() => {
   }
   VIEWS.itinerary = (t) => {
     const d = t.data, days = tripDays(d), today = todayISO();
-    const all = datedEntries(t);
+    const pid = whose(t, 'plan'), all = datedEntries(t).filter((e) => e.sec === 'todo' || isFor(t, e.x, pid));
     const before = all.filter((e) => d.start && e.date < d.start), after = all.filter((e) => d.start && e.date > (d.end || d.start));
-    const loose = d.itinerary.filter((x) => !x.date);
+    const loose = d.itinerary.filter((x) => !x.date && isFor(t, x, pid));
     const listOf = (es) => `<div class="group">${es.sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || '')).map((e) => `<div class="row" data-act="open-entry" data-id="${t.id}" data-sec="${e.sec}" data-item="${e.x.id}" role="button" tabindex="0"><span class="time">${esc(fmtDay(e.date, { day: 'numeric', month: 'short' }))}</span><div class="grow"><div class="title ${struck(e)}">${e.icon} ${esc(e.label)}</div></div></div>`).join('')}</div>`;
     if (!days.length) return `<div class="empty small">Add the trip’s dates (Edit on the trip page) to see it day by day.</div>${loose.length ? `<div class="group">${loose.map((x) => `<div class="row" data-act="edit-plan" data-id="${t.id}" data-item="${x.id}" role="button" tabindex="0"><span class="lead">📍</span><div class="grow">${esc(x.text)}</div></div>`).join('')}</div>` : ''}`;
-    return `${before.length ? `<h2 class="section">Before the trip</h2>${listOf(before)}` : ''}
+    return `${whoseChips(t, 'plan')}${before.length ? `<h2 class="section">Before the trip</h2>${listOf(before)}` : ''}
       ${days.map((iso, i) => {
-        const { timed, untimed } = dayEntries(t, iso);
+        const { timed, untimed } = dayEntries(t, iso, pid);
         const dest = destOn(d, iso), w = dayWx(t, iso);
         const stops = [...timed, ...untimed].map(locOf).filter(Boolean);
         return `<div class="day-card" id="day-${iso}"><div class="day-h ${iso === today ? 'today' : ''}"><span class="d">Day ${i + 1} · ${esc(fmtDay(iso))}</span>
@@ -468,15 +468,16 @@ const Places = (() => {
   };
   function planForm(tripId, item, day) {
     const x = item || { text: '', date: day || '', time: '', place: '' };
-    const t = getTrip(tripId);
+    const t = getTrip(tripId), pick = { ...x };
     sheet({
       title: item ? 'Plan' : 'Add plan',
       body: `<div class="group">${fld('What', inp('text', x.text, 'placeholder="e.g. Walk around Trastevere" autofocus'))}
         ${fld('Day', sel('date', [['', 'No day yet'], ...tripDays(t.data).map((iso, i) => [iso, `Day ${i + 1} · ${fmtDay(iso)}`])], x.date))}
-        ${fld('Time', inp('time', x.time, 'type="time"'))}${fld('Where', inp('place', x.place, 'placeholder="Address or Maps link (optional)"'))}</div>`,
+        ${fld('Time', inp('time', x.time, 'type="time"'))}${fld('Where', inp('place', x.place, 'placeholder="Address or Maps link (optional)"'))}</div>${whoBox(t, whoOf(t, x))}`,
+      onOpen(form) { whoBind(form, t, pick); },
       async onSave(v) {
         if (!v.text.trim()) return false;
-        const it = { ...(item || {}), id: item?.id || uid(), text: v.text.trim(), date: v.date, time: v.time, place: v.place.trim() };
+        const it = { ...(item || {}), id: item?.id || uid(), text: v.text.trim(), date: v.date, time: v.time, place: v.place.trim(), ...(pick.who ? { who: pick.who } : {}) };
         await updateTrip(tripId, (d) => { if (item) d.itinerary = d.itinerary.map((y) => y.id === item.id ? it : y); else d.itinerary.push(it); });
         autoLocate(tripId, 'itinerary', it.id);
         render();
@@ -603,9 +604,9 @@ const Places = (() => {
     'edit-plan': (el) => { const t = getTrip(el.dataset.id); planForm(t.id, t.data.itinerary.find((x) => x.id === el.dataset.item)); },
     'day-move': async (el) => {
       const { id, day, key, dir } = el.dataset;
-      const t = getTrip(id), keys = dayEntries(t, day).untimed.map((e) => e.key);
-      const i = keys.indexOf(key), j = i + +dir;
-      if (i < 0 || j < 0 || j >= keys.length) return;
+      const t = getTrip(id), of = (p) => dayEntries(t, day, p).untimed.map((e) => e.key), keys = of(), seen = of(whose(t, 'plan'));
+      const i = keys.indexOf(key), j = keys.indexOf(seen[seen.indexOf(key) + +dir]);   // the next one on screen, which may skip another traveller's
+      if (i < 0 || j < 0) return;
       [keys[i], keys[j]] = [keys[j], keys[i]];
       await updateTrip(id, (d) => { d.dayOrder = { ...d.dayOrder, [day]: keys }; });
       render();
