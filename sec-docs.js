@@ -192,7 +192,7 @@ const Docs = (() => {
     const v = document.createElement('div');
     const pass = isImg && PASS_TYPES.includes(f.data.docType);
     v.className = 'viewer' + (isImg ? ' v-img' : '') + (pass ? ' v-pass' : '');
-    v.innerHTML = `<div class="vbar"><button data-v="close">‹ <span>Back</span></button><span class="nm">${esc(f.data.title || f.data.name)}<br><small style="opacity:.7">${esc(lockNote(f))}</small></span>${mine || !isPrivate(f) ? '<button data-v="info">Details</button>' : ''}<button data-v="share">Share</button>${canDelete(f) ? '<button data-v="del" aria-label="Delete">🗑</button>' : ''}</div>
+    v.innerHTML = `<div class="vbar"><button class="vback" data-v="close"><span>Back</span></button><span class="nm">${esc(f.data.title || f.data.name)}<br><small style="opacity:.7">${esc(lockNote(f))}</small></span>${mine || !isPrivate(f) ? '<button data-v="info">Details</button>' : ''}<button data-v="share">Share</button>${canDelete(f) ? '<button data-v="del" aria-label="Delete">🗑</button>' : ''}</div>
       <div class="vbody">${isImg ? `<img src="${url}" alt="${esc(f.data.title || f.data.name)}" data-v="zoom">` : isPdf ? `<iframe src="${url}" title="${esc(f.data.name)}"></iframe>` : `<div style="color:#fff;text-align:center;padding:30px">📎 ${esc(f.data.name)}<br><br><a href="${url}" download="${esc(f.data.name)}" style="color:#64D2FF">Open / save file</a></div>`}</div>`;
     if (isImg) v.insertAdjacentHTML('beforeend', `<div class="vtip">${pass ? 'Turn your screen brightness up for the scanner · ' : ''}Tap the picture to zoom</div>`);
     document.body.appendChild(v); document.body.classList.add('sheet-open');
@@ -289,7 +289,13 @@ const Docs = (() => {
         <div class="meta">${f && !f.deleted ? `<button class="chip small" data-act="open-file" data-file="${f.id}">${isPrivate(f) ? '🔒' : '📎'} ${esc(f.data.title || f.data.name)}</button> ` : ''}${isPrivate(c) ? '🔒 only you' : isShared(t.id) ? '👥 shared' : ''}</div></div>
         <button class="edit-mini" data-act="dc-edit" data-item="${c.id}" aria-label="Edit">⋯</button></div>`;
     };
-    return `<h2 class="section">Checklist — tick each one when it is ready</h2>
+    // folded to one line until it is opened; the choice is mine alone, per trip. A paper that runs out is still named.
+    const open = !!getPrefs().collapsed?.[t.id]?.includes('checklist-open');
+    const late = list.filter((c) => c.data.expiry && c.data.expiry <= (t.data.end || t.data.start || todayISO())).length;
+    const head = `<div class="group" style="margin:22px 0 ${open ? 10 : 0}px"><button class="row" data-act="collapse" data-id="${t.id}" data-key="checklist-open" aria-expanded="${open}"><span class="lead">☑️</span><div class="grow"><div class="title"><b>${list.length ? `Checklist · ${list.filter((c) => c.data.packed).length} of ${list.length} ready` : 'Checklist · nothing on it yet'}</b></div>
+      ${late ? `<div class="meta" style="color:var(--red)">${late === 1 ? '⚠️ 1 paper expires before the trip ends' : `⚠️ ${late} papers expire before the trip ends`}</div>` : ''}</div><span class="tg-chev">${open ? 'Hide' : 'Show'}<span class="ar">${open ? '▾' : '▸'}</span></span></button></div>`;
+    if (!open) return head;
+    return `${head}<p class="hint">Tick each one when it is ready.</p>
       ${list.length ? Object.entries(byWho).map(([who, l]) => `${Object.keys(byWho).length > 1 || isShared(t.id) ? `<div class="sub" style="margin:10px 4px 6px">${esc(who)} · ${l.filter((c) => c.data.packed).length} of ${l.length} ticked</div>` : ''}<div class="group">${l.map(row).join('')}</div>`).join('')
         : '<div class="group"><div class="row muted small" style="cursor:default">No checklist yet — start from the template below.</div></div>'}
       <div class="toolbar"><button class="btn primary" data-act="dc-template" data-id="${t.id}">＋ Checklist from template</button><button class="btn" data-act="dc-add" data-id="${t.id}">＋ Item</button>

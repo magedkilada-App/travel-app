@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 102;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 103;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -747,7 +747,7 @@ function tabSection(t, sec) {
   const dated = list.filter((x) => x.date), undated = list.filter((x) => !x.date);
   const add = `<button class="row add" data-act="add-item" data-id="${t.id}" data-sec="${sec}">＋ ${esc(SEC[sec].add)}</button>${sec === 'car' ? `<button class="row add" data-act="parked-here" data-id="${t.id}">📍 I parked here</button>` : ''}`;
   // first thing on the page: the ticket or booking itself, which fills in the entry and is kept in Documents
-  const pic = `<button class="btn primary block" data-act="add-pic" data-id="${t.id}" data-sec="${sec}" style="margin:0 0 14px">${sec === 'transport' ? '📷 Add a ticket (photo or PDF)' : '📷 Add a booking (photo or PDF)'}</button>`;
+  const pic = `<button class="btn primary block" data-act="add-pic" data-id="${t.id}" data-sec="${sec}" style="margin:0 0 14px">📷 ${esc(Pics.ADD[sec])} (photo or PDF)</button>`;
   if (!list.length) return `${pic}<div class="group">${add}</div><p class="hint">${esc(SEC[sec].empty)}</p>`;
   return `${pic}${dated.length ? `<div class="group">${dated.map((x) => itemCard(t, sec, x)).join('')}</div>` : ''}
     ${undated.length ? `<h2 class="section">${dated.length ? 'No date yet' : SEC[sec].label}</h2><div class="group">${undated.map((x) => itemCard(t, sec, x)).join('')}</div>` : ''}

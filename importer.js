@@ -486,15 +486,116 @@ const Extract = (() => {
   }
   // Passport / ID / visa page rather than a booking: never turned into anything
   const personal = (text) => /[A-Z0-9<]{6,}<<[A-Z0-9<]{3,}/.test(text) || [/\bnationality\b/i, /\b(?:date|place) of birth\b/i, /\bpassport\s*(?:no|number|#)/i, /\b(?:surname|given names?)\b/i, /\bdate of (?:issue|expiry)\b/i, /\b(?:identity card|residence permit|type of visa)\b/i].filter((r) => r.test(text)).length >= 2;
-  // Bookings on one picture, for a known trip (its dates give a missing year)
+  // ---- an event, museum or attraction ticket: what, when, where, the seat and the order number
+  const RESELLER = /^\W*(?:klook|kkday|get\s?your\s?guide|viator|ticketmaster|eventbrite|tiqets|headout|cityline|urbtix|hk ?ticketing|ticketek|stubhub|viagogo|see tickets|axs|eventim|thai ?ticket ?major|tazkarti|ticketsmarche|platinumlist)(?:\.com)?\W*$/i;
+  const VENUE = /\b(?:hall|theat(?:re|er)|stadium|arena|museum|cent(?:re|er)|park|opera house|auditorium|gallery|palace|gardens?|temple|tower|zoo|aquarium|pavilion|colosseum|coliseum|cathedral|castle|playhouse|cinema|club|observatory)\b/i;
+  const SEAT = /\b(?:section|sec|row|seats?|gate|block|stand|stalls|balcony|circle|zone|tier|level)\b\.?\s*[:#]?\s*(?:[A-Z]{0,2}\d+|[A-Z]{1,2}\b)/i;
+  const QTY = /\b(\d{1,2})\s*(?:x|×)?\s*(adults?|child(?:ren)?|seniors?|students?|tickets?|persons?|people|pax|guests?)\b/i;
+  const NOT_EVENT = /\b(?:registration|e-?tickets?|tickets?|admission|admit|general entry|entry time|order|receipt|booking|booked|reservation|confirm(?:ed|ation)|voucher|reference|barcode|qr|scan|print|valid|terms|conditions|refund\w*|non-?transferable|price|total|paid|fee|tax|name|holder|customer|purchased?|issued?|doors?|thank|please|your|you|www|https?|e?mail|phone|tel|visit date|details|payment|visa|mastercard|adults?|child(?:ren)?|seniors?|students?)\b|\.com\b|@/i;
+  const EVENT_SIGN = /\b(?:e-?tickets?|tickets?|admission|admit one|entry (?:time|pass)|visit date|performance|seat)\b/i;
+  const orderNo = (text) => { const m = /\b(?:order|booking|ticket|reservation|reference|ref|confirmation|voucher|barcode)\b\.?(?:\s*(?:number|no\.?|id|code|ref(?:erence)?|#))?(?:[ \t]*[:#№]\s*|[ \t]*)(?=[A-Z0-9/-]*\d)([A-Z0-9][A-Z0-9/-]{4,24})\b/gi;
+    for (const x of text.matchAll(m)) if (!Parse.dates(x[1]).length && !/^\d{1,2}[/-]\d{1,2}/.test(x[1])) return x[1].toUpperCase(); return ''; };
+  function event(text, asked) {
+    const ls = text.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (!ls.length || ls.length > 80 || (!asked && (!EVENT_SIGN.test(text) || /\b(?:passenger|boarding|airlines?|airways|flight|check[\s-]?out|train|railway|ferry|passport)\b/i.test(text)))) return null;
+    const paper = /\b(?:order(?:ed)? (?:date|on)|issued?|purchased?|booked on|booking date|printed|valid until|expir\w*)\b/i;   // the day it was bought
+    const dayLines = ls.map((l, k) => [k, paper.test(l) ? [] : Parse.dates(l).map((d) => d.iso)]).filter(([, d]) => d.length);
+    if (!dayLines.length || (!asked && new Set(dayLines.flatMap(([, d]) => d)).size > 2)) return null;
+    const main = dayLines.find(([k]) => /\b(?:date|visit|show|performance|event|when)\b/i.test(ls[k])) || dayLines[0], date = main[1][0];
+    const early = /\b(?:doors?|gates? open|opening hours|open(?:s|ing)?|clos\w+|printed|issued)\b/i;
+    const order = [main[0], ...ls.map((_, k) => k).sort((a, b) => Math.abs(a - main[0]) - Math.abs(b - main[0]))];
+    const tAt = order.find((k) => !early.test(ls[k]) && !paper.test(ls[k]) && Parse.time(ls[k])), time = tAt === undefined ? '' : Parse.time(ls[tAt]);
+    const doors = ls.find((l) => /\b(?:doors?|gates?) open|\bdoors\b/i.test(l) && Parse.time(l));
+    const cells = ls.flatMap((l, k) => l.split('\t').map((c) => ({ k, t: tidy(c.replace(/^[^\p{L}\d]+|[^\p{L}\d)!?.'’]+$/gu, '')) })));
+    const label = (re) => { const c = cells.find((x) => re.test(x.t)); return c ? tidy(c.t.replace(re, '')) : ''; };
+    const good = cells.filter(({ t }) => t.length >= 3 && t.length <= 80 && /\p{L}{3}/u.test(t) && !NOT_EVENT.test(t) && !RESELLER.test(t) && !SEAT.test(t) && !Parse.dates(t).length && !Parse.time(t) && !Parse.money(t) && !/\d{6}/.test(t)
+      && !/^(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?\b/i.test(t));
+    const isAddr = (t) => addressLine(t) && !VENUE.test(t.split(',')[0]);
+    const named = label(/^(?:event|show|performance|attraction|activity|tour|exhibition)\s*[:：]\s*/i), at = label(/^(?:venue|location|where|meeting point|place|address)\s*[:：]\s*/i);
+    const what = good.filter(({ t }) => !isAddr(t) && !/^(?:venue|location|where|meeting point|place|address)\s*[:：]/i.test(t)), titles = what.filter(({ t }) => !VENUE.test(t));
+    const hall = what.find(({ t }) => VENUE.test(t));
+    let title = named || titles[0]?.t || hall?.t || '';
+    // "Sample Orchestra" / "New Year Concert": the two lines of a title
+    if (!named && titles[1] && titles[1].k === titles[0].k + 1 && `${title} ${titles[1].t}`.length <= 70) title += (/\s/.test(titles[1].t) ? ' · ' : ' ') + titles[1].t;
+    if (!title) return null;
+    const street = good.find(({ t }) => isAddr(t))?.t || '';
+    const place = at || [hall && !title.includes(hall.t) ? hall.t : '', street].filter(Boolean).join(', ');
+    const seat = ls.filter((l) => SEAT.test(l) && !paper.test(l)).map((l) => tidy(l.replace(/\t/g, ' '))).slice(0, 2).join(' · '), qty = QTY.exec(text);
+    return { sec: 'activities', data: { title: title.slice(0, 80), date, time, place, conf: orderNo(text), link: '',
+      details: [seat, qty && `${qty[1]} × ${qty[2].toLowerCase()}`, doors && `Doors ${Parse.time(doors)}`].filter(Boolean).join(' · ') } };
+  }
+
+  // "Pick-up … Drop-off", "Check-in … Checkout": the lines that belong to each, one under the other or in two columns
+  function legs(ls, a, b) {
+    if (a !== b) { const cut = (x, y) => ls.slice(x, Math.min(y > x ? y : ls.length, x + 6)); return [cut(a, b), cut(b, a)]; }
+    const rows = [ls[a], ...ls.slice(a + 1, a + 7)], col = (n) => rows.map((r) => r.split('\t')[n] || '').filter(Boolean);
+    if (Parse.dates(col(1).join('\n')).length) return [col(0), col(1)];
+    const all = rows.join('\n'), d = Parse.dates(all), t = times(all.replace(/(\d)\s*([ap])\.m\.?/gi, '$1 $2m')); return [[d[0]?.iso || '', t[0] || ''], [d[1]?.iso || '', t[1] || '']];
+  }
+  const day = (r) => Parse.dates(r.join('\n'))[0]?.iso || '', hour = (r) => r.map((l) => Parse.time(l)).find(Boolean) || '';
+
+  // ---- a place to stay whose name does not say "hotel": Airbnb, an apartment, a villa, a guesthouse
+  const HOMES = /\b(airbnb|vrbo|homeaway|plum guide)\b/i, FLAT = /\b(?:apartments?|flat|studio|condo(?:minium)?|villa|entire (?:home|place|unit|rental unit)|loft|townhouse|house|cottage|chalet|g[iî]te|riad|homestay)\b/i;
+  const NOT_STAY = /\b(?:reservation|booking|booked|confirm\w*|check[\s-]?(?:in|out)|guests?|adults?|nights?|itinerary|total|price|paid|payment|cancel\w*|policy|message|directions|contact|phone|e?mail|thank|dear|hi|hello|your?|you['’]re|code|rules|show|details|manage|view|hosted by|host|wi-?fi|www|https?|map|entire|amount|receipt)\b|\.com\b|@/i;
+  function stay(text) {
+    const ls = text.split('\n').map((l) => l.trim()).filter(Boolean), IN = /\bcheck[\s-]?in\b|\barriv(?:al|ing)\b/i, OUT = /\bcheck[\s-]?out\b|\bdepart(?:ure|ing)\b/i;
+    const a = ls.findIndex((l) => IN.test(l)), b = ls.findIndex((l) => OUT.test(l)); if (a < 0 || b < 0 || ls.length > 100) return null;
+    const [one, two] = legs(ls, a, b), date = day(one), endDate = day(two); if (!date || !endDate || endDate <= date) return null;
+    const cells = ls.flatMap((l) => l.split('\t')).map((c) => tidy(c.replace(/^[^\p{L}\d]+|[^\p{L}\d)!'’]+$/gu, '')));
+    const label = (re) => { const c = cells.find((x) => re.test(x)); return c ? tidy(c.replace(re, '')) : ''; };
+    const name = label(/^(?:property|listing|accommodation|apartment|place|host(?:el)? name)\s*[:：]\s*/i)
+      || cells.find((c) => c.length >= 3 && c.length <= 80 && /\p{L}{3}/u.test(c) && !NOT_STAY.test(c) && !HOMES.test(c) && !addressLine(c) && !Parse.dates(c).length && !Parse.time(c) && !Parse.money(c) && !/\d{5}/.test(c)
+        && !/^(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?\b/i.test(c)) || '';
+    const via = HOMES.exec(text), addr = cells.find((c) => addressLine(c) && c !== name), host = cells.find((c) => /\bhosted by\b/i.test(c)), guests = /(\d+)\s*(guests?|adults?)/i.exec(text);
+    if (!name && !via) return null;
+    const brand = via && via[1][0].toUpperCase() + via[1].slice(1).toLowerCase();
+    return { sec: 'housing', data: { type: via || FLAT.test(text) ? 'apartment' : 'hotel', title: (name || `${brand} stay`).slice(0, 80), place: addr ? tidy(addr.replace(ADDR_LABEL, '')) : '', date, time: hour(one), endDate, endTime: hour(two), conf: conf(text) || orderNo(text), link: '',
+      details: [host && tidy(host), guests && guests[0], via && `Booked via ${brand}`].filter(Boolean).join(' · ') } };
+  }
+
+  // ---- a rental car: company, where and when it is picked up and brought back
+  const RENTAL = /\b(hertz|avis|sixt|europcar|enterprise|budget|alamo|national|thrifty|dollar|keddy|rentalcars|discover ?cars|localiza)\b/i;
+  function rental(text, asked) {
+    if (!asked && !RENTAL.test(text) && !/\b(?:car rental|rental car|car hire|rent[\s-]a[\s-]car)\b/i.test(text)) return null;
+    const ls = text.split('\n').map((l) => l.trim()).filter(Boolean), IN = /\b(?:pick[\s-]?up|collection)\b/i, OUT = /\b(?:drop[\s-]?off|return)\b/i;
+    const a = ls.findIndex((l) => IN.test(l)), b = ls.findIndex((l) => OUT.test(l)); if (a < 0 || b < 0) return null;
+    const bare2 = (c) => tidy(c.replace(/^.*?\b(?:pick[\s-]?up|collection|drop[\s-]?off|return)\b\s*(?:location|date|time|at|and|&|\s)*[:：]?\s*/i, ''));
+    const spot = (cs) => cs.map(bare2).find((c) => c.length > 4 && /\p{L}{3}/u.test(c) && !Parse.dates(c).length && !Parse.time(c) && !/\b(?:similar|confirmation|reservation|total|price|driver|name|class|group)\b|^(?:date|time|location)$/i.test(c)) || '';
+    const [one, two] = legs(ls, a, b);
+    const date = day(one); if (!date) return null;
+    const co = RENTAL.exec(text), place = spot(one), drop = spot(two), car = ls.find((l) => /\bor similar\b/i.test(l));
+    return { sec: 'car', data: { type: 'rental', title: co ? co[1][0].toUpperCase() + co[1].slice(1).toLowerCase() : 'Car rental', conf: conf(text) || orderNo(text), place, date, time: hour(one), endDate: day(two), endTime: hour(two),
+      dropPlace: drop && drop !== place ? drop : '', car: car ? tidy(car.replace(/^(?:car|vehicle)(?: (?:type|class))?\s*[:：]\s*/i, '')) : '', link: '', details: '' } };
+  }
+  // Booking.com prints a stay as a little calendar: "CHECK-IN CHECK-OUT ROOMS NIGHTS" / "26 30 1 4" / "DECEMBER DECEMBER"
+  function stayTable(text) {
+    const ls = text.split('\n');
+    for (let i = 0; i < ls.length - 2; i++) {
+      if (!/check[\s-]?in\b.*check[\s-]?out\b/i.test(ls[i]) || /\d/.test(ls[i])) continue;
+      const n = [i + 1, i + 2].find((k) => /^\W*\d{1,2}\s+\d{1,2}\b/.test(ls[k] || '')); if (!n) continue;
+      const months = new RegExp(`${Parse.MON_RE}\\W+${Parse.MON_RE}`, 'i'), k = [n + 1, n + 2].find((x) => months.test(ls[x] || '')); if (!k) continue;
+      const d = ls[n].match(/\d{1,2}/g), mo = months.exec(ls[k]);
+      ls.splice(i, k - i + 1, `Check-in: ${d[0]} ${mo[1]}`, `Check-out: ${d[1]} ${mo[2]}`);
+    }
+    return ls.join('\n').replace(/\b(\d{3,4})\.(\d{3})\.(\d{3})\b/g, '$1$2$3');
+  }
+
+  // Bookings on one picture, for a known trip (its dates give a missing year). sec: the section it was added in, if any
   const BOOK_SECS = ['transport', 'car', 'housing', 'activities', 'food'];
-  function bookings(text, tripStart) {
+  function bookings(text, tripStart, sec = '') {
     if (personal(text)) return [];
+    text = stayTable(text).split('\n').filter((l) => !RESELLER.test(l)).join('\n');
     return Parse.forTrip(tripStart, () => {
+      const hire = rental(text, sec === 'car'); if (hire) return [hire];
+      // Airbnb and the like, or a stay with no hotel word in its name
+      const home = HOMES.test(text) || !HOTEL_RE.test(text) ? !/\b(?:passenger|flight|boarding|property\s*:)/i.test(text) && stay(text) : null; if (home) return [home];
       const c = card(text);
       if (c) return [c];
-      return run(text).items.filter((x) => BOOK_SECS.includes(x.sec) && !x.off && (x.data.title || '').trim() && (x.data.date || x.data.conf)
+      const out = run(text).items.filter((x) => BOOK_SECS.includes(x.sec) && !x.off && (x.data.title || '').trim() && (x.data.date || x.data.conf)
         && !/^(?:your |my )?(?:booking|reservation|confirmation|ticket)s?(?: details| confirmed)?$/i.test(x.data.title.trim()));
+      const stays = out.filter((x) => x.sec === 'housing'); stays.forEach((x) => { if (FLAT.test(x.data.title)) x.data.type = 'apartment'; }); if (stays.length === 1 && !stays[0].data.conf) stays[0].data.conf = conf(text);
+      if (out.length) return out;
+      const ev = event(text, sec === 'activities'); return ev ? [ev] : [];
     });
   }
 
@@ -615,7 +716,7 @@ const Extract = (() => {
       items.push({ sec: 'housing', data: {
         type: 'hotel', title: tidy(lines[i].replace(/^(hotel|property|accommodation)\s*[:\-]\s*/i, '')).slice(0, 80), place: addr ? tidy(addr.replace(ADDR_LABEL, '')) : '',
         date: din, time: ci ? times(ci)[0] || '' : '', endDate: dout, endTime: co ? times(co)[0] || '' : '', conf: c, link: '',
-        details: [room && tidy(room), guests && guests[0], price && `${price.currency} ${price.amount.toLocaleString('en', { maximumFractionDigits: 2 })}`, /booking\.com/i.test(w) && 'Booked via Booking.com'].filter(Boolean).join(' · '),
+        details: [room && tidy(room), guests && !(room && room.includes(guests[0])) && guests[0], price && `${price.currency} ${price.amount.toLocaleString('en', { maximumFractionDigits: 2 })}`, /booking\.com/i.test(w) && 'Booked via Booking.com'].filter(Boolean).join(' · '),
       } });
       take(a, b);
     }

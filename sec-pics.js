@@ -8,6 +8,8 @@ const Pics = (() => {
   const READABLE = ['ticket', 'boarding', 'booking', 'other'];           // document types that may hold a booking
   const SECS = ['food', 'activities', 'housing', 'transport', 'car'];
   const MAIN = ['title', 'from', 'to', 'date', 'time', 'endDate', 'endTime', 'place', 'conf', 'details'];
+  const ADD = { transport: 'Add a ticket', housing: 'Add a place to stay', food: 'Add a restaurant reservation', activities: 'Add an event ticket', car: 'Add a car booking' };
+  const fileType = (sec) => ['transport', 'activities'].includes(sec) ? 'ticket' : 'booking';   // where it is filed in Documents
   const isPic = (f) => /^image\//.test(f?.type || '') || Pdf.isPdf(f);   // pictures and PDFs are both read
   // the words on screen say “PDF” when every file read was a PDF, else “picture”
   const wordsFor = (files) => files.length && files.every((f) => Pdf.isPdf(f)) ? (str) => str.replace(/\b(the|your|The|Your) picture\b/g, '$1 PDF') : (str) => str;
@@ -25,8 +27,8 @@ const Pics = (() => {
   }
   // The cleaned text leaves out words the reader was unsure of. A departure time beside the plane icon can be one of
   // them ("19:25 ✈ 00:40" read as "00:40"): when the full text has both times for the same flight, take them from there.
-  const found = (p, start) => {
-    const a = Extract.bookings(p.clean, start), b = Extract.bookings(p.text, start);
+  const found = (p, start, sec) => {
+    const a = Extract.bookings(p.clean, start, sec), b = Extract.bookings(p.text, start, sec);
     if (!a.length) return b;
     for (const x of a) {
       const y = b.find((z) => z.sec === x.sec && z.data.title === x.data.title);
@@ -35,9 +37,9 @@ const Pics = (() => {
     }
     return a;
   };
-  function bookingsOf(read, start) {
+  function bookingsOf(read, start, sec = '') {
     const out = [];
-    read.forEach((p, i) => found(p, start).forEach((b) => {
+    read.forEach((p, i) => found(p, start, sec).forEach((b) => {
       const same = out.find((x) => x.sec === b.sec && x.data.date === b.data.date && x.data.title.toLowerCase() === b.data.title.toLowerCase());
       if (same) same.pics.push(i); else out.push({ ...b, pics: [i] });
     }));
@@ -141,12 +143,14 @@ const Pics = (() => {
 
   // ------------------------------------------------------------ the confirm step
   // read: from scan(). Pictures with an id are in Documents already; the others are saved on confirming.
-  function confirmSheet(tripId, read, { fixed = !!tripId, onDone } = {}) {
+  function confirmSheet(tripId, read, { fixed = !!tripId, onDone, sec = '' } = {}) {
     let id = tripId || pickTrip(read), items = [];
     const w = wordsFor(read.map((p) => p.file));
     const all = trips().filter((t) => canEditTrip(t.id)), trip = () => id === 'new' ? null : getTrip(id);
     const aim = (b) => { b.match = existing(trip(), b.sec, { ...b.data, ...b.edit }, new Set(items.filter((x) => x !== b && x.update && x.match).map((x) => x.match.id))); b.doubt = doubtOf(read, b); b.update = !!b.match && !b.match.byAddress; b.plans = planLines(trip(), b.sec, { ...b.data, ...b.edit }); b.edit = b.edit || {}; };
-    const load = () => { items = bookingsOf(read, trip()?.data.start || ''); items.forEach(aim); };
+    // a dinner show or a food tour can read as either: added in Food or in Activities, it stays there
+    const either = ['food', 'activities'];
+    const load = () => { items = bookingsOf(read, trip()?.data.start || '', sec); if (either.includes(sec)) items.forEach((b) => { if (either.includes(b.sec)) b.sec = sec; }); items.forEach(aim); };
     load();
     if (!items.length) return false;
     const urls = read.map((p) => URL.createObjectURL(p.file)), fresh = read.some((p) => !p.id);
@@ -210,7 +214,7 @@ const Pics = (() => {
         if (again) { form.dispatchEvent(new Event('pics-paint')); toast('Already on the trip — update it, or add a second one?', 4000); return false; }
         const to = await target(vals.map((data) => ({ data })));
         // the pictures first: if anything fails later they are safe in Documents
-        const kind = /boarding\s*pass/i.test(read.map((p) => p.text).join(' ')) ? 'boarding' : items.every((b) => b.sec === 'transport') ? 'ticket' : 'booking';
+        const kind = /boarding\s*pass/i.test(read.map((p) => p.text).join(' ')) ? 'boarding' : items.every((b) => fileType(b.sec) === 'ticket') ? 'ticket' : 'booking';
         await savePics(to, kind, items.length === 1 ? vals[0].title : '', form.elements.shared ? form.elements.shared.checked : true, (i) => namesOf(items.map((b, n) => ({ sec: b.sec, title: vals[n].title || '', on: b.pics.includes(i) })).filter((m) => m.on)));
         const saved = [];
         await updateTrip(to, (d) => items.forEach((b, i) => {
@@ -320,11 +324,11 @@ const Pics = (() => {
   async function fromSection(tripId, sec, files) {
     const pics = await copies(files); if (!pics.length) return;
     const { read, error } = await scan(pics);
-    if (confirmSheet(tripId, read)) return;
+    if (confirmSheet(tripId, read, { sec })) return;
     if (read.some((p) => Extract.personal(p.text))) return toast('This looks like a passport or ID, so it was not used. Add it under Documents.', 6000);
-    if (await linkKnown(tripId, read, sec === 'transport' ? 'ticket' : 'booking')) return;   // a booking already on the trip
+    if (await linkKnown(tripId, read, fileType(sec))) return;   // a booking already on the trip
     // not understood: the picture is still kept, on a form to fill in by hand
-    const fileIds = await Docs.saveFiles(tripId, read.map((p) => p.file), { docType: sec === 'transport' ? 'ticket' : 'booking', shared: true });
+    const fileIds = await Docs.saveFiles(tripId, read.map((p) => p.file), { docType: fileType(sec), shared: true });
     itemForm(tripId, sec, null, { fileIds });
     const w = wordsFor(pics.map((p) => p.file));
     toast(error ? `${w('The picture')} is kept, but could not be read: ${error.message || error}` : w('The picture is attached, but I could not make out the booking. Please type the details.'), 7000);
@@ -353,7 +357,7 @@ const Pics = (() => {
     for (const id of ids) { const f = store.docs.get(id), b = f && READABLE.includes(f.data.docType) && isPic(f.data) && await DB.get('blobs', id); if (b?.blob?.size) pics.push({ id, file: b.blob }); }
     if (!pics.length) return false;
     const { read, error } = await scan(pics);
-    const list = bookingsOf(read, getTrip(tripId)?.data.start || ''), b = list.find((x) => x.sec === sec);
+    const list = bookingsOf(read, getTrip(tripId)?.data.start || '', sec), b = list.find((x) => x.sec === sec);
     if (!form.isConnected) { confirmSheet(tripId, read); return false; }     // saved or closed meanwhile
     const box = $('[data-pic-note]', form);
     const w = wordsFor(pics.map((p) => p.file));
@@ -380,7 +384,7 @@ const Pics = (() => {
   // The button at the top of a booking section: pick the picture, check what was read, done
   function addSheet(tripId, sec) {
     sheet({
-      title: sec === 'transport' ? 'Add a ticket' : 'Add a booking',
+      title: ADD[sec],
       body: `${pickButtons()}
         <textarea class="paste-box" data-paste rows="2" aria-label="Paste a PDF or picture here" placeholder="…or touch and hold here, then tap Paste"></textarea>
         <p class="hint">The details are filled in for you to check, and the picture or PDF is kept in Documents and attached to the booking by itself.</p>`,
@@ -401,5 +405,5 @@ const Pics = (() => {
       },
     });
   }
-  return { READABLE, known, found, fromDocuments, fromImport, fromSection, addSheet, fillForm, told, unbook, existing, pickTrip, merged, changes, apply, update, askTwin };
+  return { READABLE, ADD, known, found, fromDocuments, fromImport, fromSection, addSheet, fillForm, told, unbook, existing, pickTrip, merged, changes, apply, update, askTwin };
 })();

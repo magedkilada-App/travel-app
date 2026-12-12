@@ -17,9 +17,15 @@ window.TH = {
 "The PDF looks like a booking for {0}.": "ไฟล์ PDF นี้ดูเหมือนเป็นการจองของ {0}",
 "Your address is kept: the PDF only differs in the number. It reads:": "เก็บที่อยู่เดิมของคุณไว้ เพราะในไฟล์ PDF ต่างกันเพียงเลขที่ ในไฟล์ PDF อ่านได้ว่า:",
 "📷 Add a ticket (photo or PDF)": "📷 เพิ่มตั๋ว (รูปหรือ PDF)",
-"📷 Add a booking (photo or PDF)": "📷 เพิ่มการจอง (รูปหรือ PDF)",
+"📷 Add a place to stay (photo or PDF)": "📷 เพิ่มที่พัก (รูปหรือ PDF)",
+"📷 Add a restaurant reservation (photo or PDF)": "📷 เพิ่มการจองร้านอาหาร (รูปหรือ PDF)",
+"📷 Add an event ticket (photo or PDF)": "📷 เพิ่มตั๋วกิจกรรม (รูปหรือ PDF)",
+"📷 Add a car booking (photo or PDF)": "📷 เพิ่มการจองรถ (รูปหรือ PDF)",
 "Add a ticket": "เพิ่มตั๋ว",
-"Add a booking": "เพิ่มการจอง",
+"Add a place to stay": "เพิ่มที่พัก",
+"Add a restaurant reservation": "เพิ่มการจองร้านอาหาร",
+"Add an event ticket": "เพิ่มตั๋วกิจกรรม",
+"Add a car booking": "เพิ่มการจองรถ",
 "The details are filled in for you to check, and the picture or PDF is kept in Documents and attached to the booking by itself.": "ระบบจะกรอกรายละเอียดให้คุณตรวจสอบ และเก็บรูปหรือ PDF ไว้ในเอกสารพร้อมแนบกับการจองให้อัตโนมัติ",
 "Add from a picture or PDF of the booking": "เพิ่มจากรูปหรือ PDF ของการจอง",
 "📄 A PDF": "📄 ไฟล์ PDF หนึ่งไฟล์",
@@ -1357,7 +1363,11 @@ Object.assign(window.TH, {
   "Sync problem: {0}": "ซิงค์มีปัญหา: {0}"
 });
 Object.assign(window.TH, {
-  "Checklist — tick each one when it is ready": "เช็กลิสต์ — ติ๊กเมื่อพร้อมแล้ว",
+  "Checklist · {0} of {1} ready": "เช็กลิสต์ · พร้อมแล้ว {0} จาก {1}",
+  "Checklist · nothing on it yet": "เช็กลิสต์ · ยังไม่มีรายการ",
+  "Tick each one when it is ready.": "ติ๊กแต่ละรายการเมื่อพร้อมแล้ว",
+  "⚠️ 1 paper expires before the trip ends": "⚠️ มีเอกสาร 1 รายการหมดอายุก่อนจบทริป",
+  "⚠️ {0} papers expire before the trip ends": "⚠️ มีเอกสาร {0} รายการหมดอายุก่อนจบทริป",
   "checklist {0} of {1}": "เช็กลิสต์ {0} จาก {1}",
   "{0} · checklist {1} of {2}": "{0} · เช็กลิสต์ {1} จาก {2}",
   "{0} · {1} of {2} ticked": "{0} · ติ๊กแล้ว {1} จาก {2}"

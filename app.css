@@ -233,6 +233,8 @@ input[type=date], input[type=time] { -webkit-appearance: none; appearance: none;
 .viewer { position: fixed; inset: 0; z-index: 60; background: #000; display: flex; flex-direction: column; }
 .viewer .vbar { display: flex; justify-content: space-between; align-items: center; padding: calc(var(--safe-t) + 4px) 8px 4px; color: #fff; gap: 8px; }
 .viewer .vbar button { border: 0; background: rgba(255,255,255,.16); color: #fff; padding: 9px 14px; border-radius: 10px; font-size: 16px; min-height: 40px; cursor: pointer; }
+.viewer .vbar button.vback { display: inline-flex; align-items: center; gap: 4px; flex: none; font: inherit; font-size: 17px; font-weight: 600; padding: 0 16px 0 10px; border-radius: 20px; background: var(--blue); }
+.viewer .vbar button.vback::before { content: "‹"; font-size: 30px; line-height: 17px; margin-top: -3px; }
 .viewer .vbar .nm { flex: 1; text-align: center; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .viewer .vbody { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; display: flex; align-items: center; justify-content: center; padding-bottom: var(--safe-b); }
 .viewer img { max-width: 100%; max-height: 100%; object-fit: contain; }
