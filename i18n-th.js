@@ -1589,4 +1589,6 @@ Object.assign(window.TH, {
   "tap": "แตะ",
   "✅ {0}": "✅ {0}",
   "❌ {0}": "❌ {0}",
+  "You already have the newest version": "คุณใช้เวอร์ชันล่าสุดอยู่แล้ว",
+  "Updated: you now have version {0}": "อัปเดตแล้ว: ตอนนี้คุณใช้เวอร์ชัน {0}",
 });

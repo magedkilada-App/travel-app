@@ -37,6 +37,7 @@
   await Suggest.reconcile().catch((e) => console.warn('suggest', e));   // suggestions everyone agreed to while this device was away
   render();
   Countdown.badge();
+  updateDone();
   if (recovery) passwordSheet(recovery);
   else if (join) handleJoin(join);
   else if (setup) toast(Sync.state.userId ? 'Already signed in' : 'Sync details added — now sign in');

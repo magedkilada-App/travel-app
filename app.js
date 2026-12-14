@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 110;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 113;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -2787,15 +2787,26 @@ Sync.on(() => {
 
 // ---------------------------------------------------------------- service worker + update banner
 // The version this device runs (its cache name, trips-vNN), shown in Settings
-async function showBuild() {
-  const el = $('[data-build]'); if (!el || !('caches' in window)) return;
-  // the code running now; when the saved copy for next time is older, say so (Update now replaces it)
-  const v = (await caches.keys()).filter((k) => /^trips-v\d+$/.test(k)).map((k) => +k.slice(7)).sort((a, b) => b - a)[0];
-  el.textContent = v && v < BUILD ? `${BUILD} (saved copy ${v})` : String(BUILD);
-  const newest = await newestOnline();
+// Settings is redrawn after every sync: the last answer is kept, so the line does not go back to "Checking…" each time.
+let newestSeen = { v: 0, at: 0 };
+const savedBuild = async () => !('caches' in window) ? 0 : (await caches.keys()).filter((k) => /^trips-v\d+$/.test(k)).map((k) => +k.slice(7)).sort((a, b) => b - a)[0] || 0;
+function newestLine(newest) {
   const m = $('[data-newest]'); if (!m) return;
-  m.textContent = newest > BUILD ? `Version ${newest} is ready: tap Update now` : newest ? 'This is the newest version' : 'Could not check: no internet connection';
-  if (newest > BUILD) m.style.color = 'var(--red)';
+  const text = newest > BUILD ? `Version ${newest} is ready: tap Update now` : newest ? '✓ This is the newest version' : 'Could not check: no internet connection';
+  if (m.textContent !== I18N.tr(text)) m.textContent = text;
+  m.style.color = newest > BUILD ? 'var(--red)' : '';
+}
+async function showBuild() {
+  const el = $('[data-build]'); if (!el) return;
+  el.textContent = String(BUILD);
+  if (newestSeen.v) newestLine(newestSeen.v);   // before anything waits, so nothing flashes
+  // the code running now; when the saved copy for next time is older, say so (Update now replaces it)
+  const v = await savedBuild();
+  if (v && v < BUILD) el.textContent = `${BUILD} (saved copy ${v})`;
+  if (newestSeen.v && Date.now() - newestSeen.at < 60e3) return;
+  const newest = await newestOnline();
+  if (newest) newestSeen = { v: newest, at: Date.now() };
+  newestLine(newest);
 }
 // The newest version on the website (sw.js is never served from the saved copy); 0 when it cannot be reached
 async function newestOnline() {
@@ -2808,16 +2819,29 @@ async function freshLoad() {
   // the browser keeps its own copies for some minutes too: replace them
   const files = ['./', ...[...document.querySelectorAll('script[src], link[rel=stylesheet]')].map((e) => e.src || e.href).filter((u) => u.startsWith(location.origin))];
   await Promise.all(files.map((u) => fetch(u, { cache: 'reload' }).catch(() => {})));
-  for (const k of await caches.keys()) if (/^trips-v/.test(k)) await caches.delete(k);
+  if ('caches' in window) for (const k of await caches.keys()) if (/^trips-v/.test(k)) await caches.delete(k);
+  try { sessionStorage.setItem('trips-updated', '1'); } catch {}   // the reloaded app says it is done
   location.reload();
 }
 ACTIONS.whose = (el) => { whoseView.set(el.dataset.where + ':' + el.dataset.id, el.dataset.p); render(); };
-ACTIONS['force-update'] = async () => {
-  if (!await newestOnline()) { toast('No internet connection: the app stays as it is', 4000); return; }   // never drop the saved copy offline
-  if (!confirm('Load the newest version of the app now? Your trips and documents stay; only the app itself is downloaded again.')) return;
-  toast('Updating…', 8000);
-  await freshLoad();
+ACTIONS['force-update'] = async (el) => {
+  if (el.disabled) return;
+  el.disabled = true;
+  try {
+    const newest = await newestOnline(), saved = await savedBuild();
+    if (!newest) { toast('No internet connection: the app stays as it is', 4000); return; }   // never drop the saved copy offline
+    newestSeen = { v: newest, at: Date.now() }; newestLine(newest);
+    if (newest <= BUILD && !(saved && saved < BUILD)) { toast('✅ You already have the newest version', 4000); return; }   // nothing to download: no reload
+    if (!confirm('Load the newest version of the app now? Your trips and documents stay; only the app itself is downloaded again.')) return;
+    toast('Updating…', 8000);
+    await freshLoad();
+  } finally { el.disabled = false; }
 };
+// After an update: say that it finished, and which version it is now
+function updateDone() {
+  try { if (!sessionStorage.getItem('trips-updated')) return; sessionStorage.removeItem('trips-updated'); } catch { return; }
+  toast(`✅ Updated: you now have version ${BUILD}`, 5000);
+}
 // The version number of a waiting worker (0 when it does not answer: workers before v77, which are older anyway)
 function swVersion(w) {
   return new Promise((res) => {
@@ -2860,6 +2884,7 @@ function registerSW() {
       setTimeout(() => location.reload(), 2500); // iOS does not always fire controllerchange
     };
   }).catch(() => {});
-  let reloading = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloading) { reloading = true; location.reload(); } });
+  // with no worker in charge at the start (first visit, or just updated) this page is already the newest: no second reload
+  let reloading = false, had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had) { had = true; return; } if (!reloading) { reloading = true; location.reload(); } });
 }
