@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Claude's own login to Trips sync, so Claude can read a trip it was invited to and leave suggestions
-// that appear in the app as "🤖 Claude suggests N changes" (one tap to apply or dismiss).
+// that appear in the app as "🤖 Claude suggests N changes". Each change is agreed to by the people it affects.
 // Claude never edits the plan directly, and sees only trips someone invited it to (row-level security).
 // Files are different: `upload` puts a ticket or booking straight into the trip's Documents, for everyone on it.
 //
@@ -12,8 +12,14 @@
 //   node tools/claude-trips.mjs join '<invite link>'    after the trip owner invites Claude (Share)
 //   node tools/claude-trips.mjs list                    trips Claude is on
 //   node tools/claude-trips.mjs pull <tripId> <file>    trip plan → file (keep it OUTSIDE this repo)
-//   node tools/claude-trips.mjs suggest <file>          file = pulled file with "data" edited and a
-//                                                       "notes" array: one plain line per change
+//   node tools/claude-trips.mjs suggest <file>          file = pulled file with "data" edited and a "notes" array,
+//                                                       one entry per change:
+//                                                       { "text": "plain line", "who": ["<traveller>"], "items": ["<id>"] }
+//                                                       who: only these people are asked; leave out = everyone going.
+//                                                       items: ids of the bookings, plans… it adds, changes or removes
+//                                                       (give new ones an id), or a trip detail such as "end". Each
+//                                                       change can then be agreed to and applied on its own.
+//                                                       All notes as plain lines still works: one change, for everyone
 //   node tools/claude-trips.mjs upload <tripId> <file> <ticket|boarding|booking|other> '<title>' ['<traveller>']
 //                                                       prints the file id; to attach it to a booking, add that
 //                                                       id to the booking's "fileIds" in a suggestion
@@ -23,6 +29,7 @@ import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, extname } from 'node:path';
+import { split } from './split-plan.mjs';
 
 const SERVICE = 'trips-claude';
 const kc = {
@@ -118,14 +125,15 @@ if (cmd === 'setup') {
 } else if (cmd === 'suggest') {
   const j = JSON.parse(readFileSync(a1, 'utf8'));
   if (!j.trip?.id || !j.base || !j.data) die('Not a pulled trip file.');
-  const notes = (j.notes || []).map(String).filter(Boolean);
-  if (!notes.length) die('Add a "notes" array: one plain line per change, so people can see what they are applying.');
+  let changes; try { changes = split(j.base, j.data, j.notes || []); } catch (e) { die(e.message); }
   const { token, userId } = await login();
   const now = Date.now();
-  const row = { id: randomUUID(), kind: 'item', trip_id: j.trip.id, visibility: 'trip', deleted: false, updated_at: now, user_id: userId,
-    data: { tripId: j.trip.id, section: 'claude', added: now, by: 'Claude', notes, base: j.base, plan: j.data } };
-  await call('/rest/v1/travel_docs', { method: 'POST', token, body: row, headers: { Prefer: 'return=minimal' } });
-  console.log(`Suggested ${notes.length} change(s) on “${j.trip.name}”. It appears in the app as “🤖 Claude suggests…”.`);
+  const rows = changes.map((c, i) => ({ id: randomUUID(), kind: 'item', trip_id: j.trip.id, visibility: 'trip', deleted: false, updated_at: now, user_id: userId,
+    data: { tripId: j.trip.id, section: 'claude', added: now + i, by: 'Claude', status: 'open', patch: true, votes: {}, ...c } }));
+  await call('/rest/v1/travel_docs', { method: 'POST', token, body: rows, headers: { Prefer: 'return=minimal' } });
+  const name = (id) => j.base.travellers.find((p) => p.id === id).name;
+  for (const c of changes) console.log(`  ${c.notes.join(' · ')}  → asks ${c.who.length ? c.who.map(name).join(', ') : 'everyone going'}`);
+  console.log(`Suggested ${rows.length} change(s) on “${j.trip.name}”. They appear in the app as “🤖 Claude suggests…”.`);
 } else if (cmd === 'upload') {
   if (!a1 || !a2 || !a4) die("upload <tripId> <file> <type> '<title>' ['<traveller>']");
   if (!UPLOAD_TYPES.includes(a3)) die(`Type must be one of: ${UPLOAD_TYPES.join(', ')}. Passports, IDs, visas, insurance and health papers are added in the app by their owner.`);

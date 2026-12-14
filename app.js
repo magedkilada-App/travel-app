@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 113;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 114;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -640,7 +640,6 @@ function viewTripHome(t) {
       <button class="icon-btn lb" data-act="people" data-id="${t.id}" aria-label="${people.length > 1 ? `People on this trip (${people.length}) — share or invite` : 'Share this trip with family or friends'}">${people.length > 1 ? `<span class="ib-i">👥 ${people.length}</span><span class="ib-l">People</span>` : '<span class="ib-i">Share</span>'}</button>
       <button class="icon-btn lb" data-act="edit-trip" data-id="${t.id}" aria-label="Edit trip name, dates and places"><span class="ib-i">Edit</span></button></div></div>
     ${Cover.hero(t, s)}
-    ${claudeBanner(t)}
     ${Suggest.homeRow(t)}
     ${nextUp(t)}
     ${Docs.passesStrip(t)}
@@ -963,7 +962,11 @@ const Travellers = (() => {
     const logins = ms.length && before.length ? `<div class="sub" style="margin:14px 4px 6px">Login</div><div class="group">${before.map((x) => fld(esc(x.name),
         sel('uid-' + x.id, [['', 'Not on the app'], ...ms.map((m) => [m.user_id, `${memberName(m)}${m.email ? ' · ' + m.email : ''}${m.user_id === Sync.state.userId ? ' (me)' : ''}`])], travellerUser(tripId, x) || ''))).join('')}</div>
       <p class="hint">Each traveller’s login (their email on the app). Their documents and private files follow them by it. Found by name when you leave it.</p>` : '';
-    sheet({ title: 'Travellers', body: pickerHTML() + logins, onOpen(form) { pick = wire(form, before); },
+    const party = before.filter((x) => goers(t).includes(x)), partner = (x) => (x.party && party.find((y) => y !== x && y.party === x.party)?.id) || '';
+    const couples = party.length < 2 ? '' : `<div class="sub" style="margin:14px 4px 6px">Couples and families</div><div class="group">${party.map((x) => fld(esc(x.name),
+        sel('pt-' + x.id, [['', 'On their own'], ...party.filter((y) => y !== x).map((y) => [y.id, `Counts as one with ${y.name}`])], partner(x)))).join('')}</div>
+      <p class="hint">People who go together count as one when a change needs approval: one answer is enough, and the latest one counts. Set it for one of them.</p>`;
+    sheet({ title: 'Travellers', body: pickerHTML() + logins + couples, onOpen(form) { pick = wire(form, before); },
       async onSave(v) {
         const after = pick.value(); await remember(after);
         const shown = Object.fromEntries(before.map((x) => [x.id, travellerUser(tripId, x) || '']));
@@ -972,6 +975,7 @@ const Travellers = (() => {
           for (const x of d.travellers) { const k = 'uid-' + x.id; if (!(k in v)) continue;
             if (v[k] === shown[x.id]) continue;   // unchanged: a link found by name stays found by name
             if (v[k]) { d.travellers.forEach((y) => { if (y !== x && y.uid === v[k]) delete y.uid; }); x.uid = v[k]; } else x.uid = '-'; }   // '-': not on the app
+          for (const x of party) { const k = v['pt-' + x.id]; if (k !== undefined && k !== partner(x)) Approvals.join(d.travellers, x.id, k, uid()); }
         });
         render();
       } });
@@ -2422,15 +2426,17 @@ function exportForClaude(tripId) {
   });
 }
 // Compare a refined plan with the version it was made from: '' when nothing changed
-function planDiff(t, base0, edited0) {
-  const edited = structuredClone(edited0), base = structuredClone(base0);
-  migrateTrip(edited, t.id); migrateTrip(base, t.id);
+// sug = one of Claude's suggestions: its new items always get the same ids, so two devices applying it leave one copy;
+// and data.patch means base and plan hold only the items it touches (tools/split-plan.mjs), not the whole trip
+function planDiff(t, base0, edited0, sug) {
+  const edited = structuredClone(edited0), base = structuredClone(base0), patch = !!sug?.data.patch;
+  if (!patch) { migrateTrip(edited, t.id); migrateTrip(base, t.id); }
   const LISTS = [...SEC_KEYS, 'todo', 'packing', 'shopping', 'expenses', 'itinerary', 'destinations', 'notebook', 'tips', 'phrases', 'travellers'];
-  for (const k of LISTS) for (const it of edited[k]) if (it && typeof it === 'object' && !it.id) it.id = uid();
+  for (const k of LISTS) (edited[k] || []).forEach((it, i) => { if (it && typeof it === 'object' && !it.id) it.id = sug ? `${sug.id}-${k}-${i}` : uid(); });
   // What Claude changed, compared with the export
   let added = 0, changed = 0, removed = 0;
   for (const k of LISTS) {
-    const bm = new Map((base[k] || []).map((x) => [x.id, x])), em = new Map(edited[k].map((x) => [x.id, x]));
+    const bm = new Map((base[k] || []).map((x) => [x.id, x])), em = new Map((edited[k] || []).map((x) => [x.id, x]));
     for (const [id, x] of em) { if (!bm.has(id)) added++; else if (!Merge.eq(bm.get(id), x)) changed++; }
     for (const id of bm.keys()) if (!em.has(id)) removed++;
   }
@@ -2460,41 +2466,9 @@ async function mergeTripPlan(j) {
   toast(`Refinements applied: ${parts}`, 4000);
 }
 
-// ---------------------------------------------------------------- Claude's suggestions
-// Claude has its own login and is added to a trip like any other person. It never edits the trip
-// itself: it leaves ONE item (section 'claude') holding the plan it started from (base), its refined
-// plan, and a line per change. Everyone who can edit the trip sees a banner; one tap applies it
-// (same item-by-item merge as a restored file) and the change then syncs to every device.
-const claudeSuggestions = (tripId) => tripItems(tripId, 'claude').filter((x) => x.data.plan && x.data.base);
-function claudeBanner(t) {
-  if (!canEditTrip(t.id)) return '';
-  return claudeSuggestions(t.id).map((x) => {
-    const n = (x.data.notes || []).length;
-    return `<div class="group" style="margin-bottom:12px"><button class="row" data-act="claude-review" data-id="${x.id}">
-      <span class="lead">🤖</span><div class="grow"><div class="title"><b>Claude suggests ${n ? `${n} change${n === 1 ? '' : 's'}` : 'changes'}</b></div><div class="meta">Tap to see them, then apply or dismiss</div></div><span class="chev"></span></button></div>`;
-  }).join('');
-}
-function claudeReview(id) {
-  const x = store.docs.get(id); if (!x || x.deleted) return;
-  const t = getTrip(x.data.tripId); if (!t) return;
-  if (!canEditTrip(t.id)) { toast(VIEW_ONLY_MSG, 3500); return; }
-  const { parts, base, edited } = planDiff(t, x.data.base, x.data.plan);
-  const notes = (x.data.notes || []).map((n) => `<div class="row"><span class="lead small">•</span><div class="grow small">${esc(n)}</div></div>`).join('');
-  sheet({
-    title: 'Claude’s suggestions',
-    saveLabel: 'Apply',
-    deleteLabel: 'Dismiss',
-    body: `${notes ? `<div class="group">${notes}</div>` : ''}
-      <p class="hint">${parts ? esc(parts[0].toUpperCase() + parts.slice(1)) + '.' : 'Nothing left to change: the trip already has these.'} Applying merges them item by item: anything changed in the app since Claude looked is kept, and where both changed the same thing, the app’s version wins. Everyone on the trip then sees the result.</p>`,
-    async onSave() {
-      if (parts) await applyPlan(t, base, edited);
-      await saveDoc({ ...x, deleted: true });
-      await loadAll(); render();
-      toast(parts ? `Applied: ${parts}` : 'Done', 4000);
-    },
-    async onDelete() { await saveDoc({ ...x, deleted: true }); await loadAll(); render(); toast('Dismissed'); },
-  });
-}
+// Claude's suggestions: Claude has its own login and is added to a trip like any other person. It never edits the
+// trip itself: it leaves one item (section 'claude') per change, with a line saying what it is, who it affects and
+// the items it touches before and after. They are approved like any other suggestion: sec-suggest.js.
 async function restoreBackup(file) {
   try {
     const j = JSON.parse(await file.text());
@@ -2617,7 +2591,6 @@ Object.assign(ACTIONS, {
   'setup-link': () => setupLink(),
   export: () => exportBackup(),
   'export-claude': () => exportForClaude(),
-  'claude-review': (el) => claudeReview(el.dataset.id),
   templates: () => manageTemplates(),
 });
 
@@ -2707,7 +2680,7 @@ const Unseen = (() => {
   const write = (o) => { try { localStorage.setItem(key(), JSON.stringify(o)); } catch {} };
   const TRIP_TILE = { transport: 'transport', car: 'car', housing: 'housing', activities: 'activities', food: 'food', todo: 'todo', packing: 'packing', shopping: 'shopping',
     expenses: 'expenses', settlements: 'expenses', itinerary: 'itinerary', notebook: 'notes', tips: 'tips', phrases: 'tips' };
-  const ITEM_TILE = { doccheck: 'documents', health: 'health', suggest: 'suggest' };
+  const ITEM_TILE = { doccheck: 'documents', health: 'health', suggest: 'suggest', claude: 'suggest' };
   function tilesOf(c) {
     const out = new Set();
     if (c.deleted) return out;
