@@ -24,6 +24,8 @@
 //                                                       prints the file id; to attach it to a booking, add that
 //                                                       id to the booking's "fileIds" in a suggestion
 //   node tools/claude-trips.mjs remove <fileId>         take back a file Claude uploaded
+//   node tools/claude-trips.mjs withdraw <tripId> '<words>'  take back Claude's own suggestions still open
+//                                                       whose text contains <words> (lists them first)
 //   node tools/claude-trips.mjs selftest <tripId>       upload, read back and remove a tiny file only Claude can see
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -155,6 +157,16 @@ if (cmd === 'setup') {
   if (f.user_id !== userId) die('Claude did not upload that file, so it stays. Delete it in the app.');
   const del = await removeFile(token, f.trip_id, f.id);
   console.log(`Removed “${f.data.title || f.data.name}”.${del.ok ? '' : ' Its stored copy could not be deleted: ' + del.why}`);
+} else if (cmd === 'withdraw') {
+  if (!a1 || !a2) die("withdraw <tripId> '<words>'");
+  const { token, userId } = await login();
+  const rows = await call(`/rest/v1/travel_docs?select=id,data&kind=eq.item&deleted=eq.false&trip_id=eq.${encodeURIComponent(a1)}&user_id=eq.${encodeURIComponent(userId)}`, { token });
+  const hit = rows.filter((r) => r.data.section === 'claude' && r.data.status === 'open' && (r.data.notes || []).join(' ').toLowerCase().includes(a2.toLowerCase()));
+  if (!hit.length) die('No open suggestion of Claude’s matches that.');
+  for (const r of hit) {
+    await call(`/rest/v1/travel_docs?id=eq.${encodeURIComponent(r.id)}`, { method: 'PATCH', token, body: { deleted: true, updated_at: Date.now() }, headers: { Prefer: 'return=minimal' } });
+    console.log('  withdrawn:', r.data.notes.join(' · '));
+  }
 } else if (cmd === 'selftest') {
   if (!a1) die('selftest <tripId>');
   const { token, userId } = await login();

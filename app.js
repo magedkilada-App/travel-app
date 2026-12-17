@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 114;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 116;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -202,7 +202,7 @@ function migrateTrip(d, tripId) {
   }
   delete d.bookings; delete d.plan;
   // v1 packing already has this shape; v2 kept packing inside To-do (group = category)
-  d.packing = d.packing.map((x) => ({ id: x.id, text: x.text || '', cat: x.cat || 'Other', done: !!x.done }));
+  d.packing = d.packing.map((x) => ({ id: x.id, text: x.text || '', cat: x.cat || 'Other', done: !!x.done, ...(Array.isArray(x.who) && x.who.length ? { who: x.who } : {}) }));
   const packIds = new Set(d.packing.map((x) => x.id));
   const keep = [];
   for (const x of d.todo) {
@@ -606,7 +606,7 @@ function tileStatus(t, k) {
     case 'map': { const n = [...SEC_KEYS.flatMap((s) => d[s]), ...d.itinerary].filter((x) => x.loc || x.loc2).length; return n ? plural(n, 'place') + ' pinned' : ''; }
     case 'weather': return Places.weatherLine(t);
     case 'todo': { const left = d.todo.filter((x) => !x.done).length; return d.todo.length ? (left ? `${left} left` : 'All done ✓') : ''; }
-    case 'packing': return ofDone(d.packing, 'packed');
+    case 'packing': return ofDone(myPacking(t, meOnTrip(t)?.id || ''), 'packed');
     case 'shopping': return ofDone(d.shopping, 'bought');
     case 'notes': return d.notebook.length ? plural(d.notebook.length, 'note') : '';
     case 'tips': return [d.tips.length && plural(d.tips.length, 'tip'), d.phrases.length && plural(d.phrases.length, 'phrase')].filter(Boolean).join(', ');
@@ -652,7 +652,7 @@ function viewTripHome(t) {
 // The lists in use, within reach at the top of the trip (their tiles are further down the page)
 function listsStrip(t) {
   const d = t.data, left = (l) => l.filter((x) => !x.done).length;
-  const chips = [['shopping', '🛍', 'Shopping', left(d.shopping), d.shopping.length], ['todo', '✅', 'To-do', left(d.todo), d.todo.length], ['packing', '🧳', 'Packing', left(d.packing), d.packing.length],
+  const chips = [['shopping', '🛍', 'Shopping', left(d.shopping), d.shopping.length], ['todo', '✅', 'To-do', left(d.todo), d.todo.length], ['packing', '🧳', 'Packing', left(myPacking(t, meOnTrip(t)?.id || '')), myPacking(t, meOnTrip(t)?.id || '').length],
     ['expenses', '💵', 'Expenses', d.expenses.length, d.expenses.length]].filter((c) => c[4]);
   const who = Travellers.chip(t);
   return chips.length || who ? `<div class="passes" role="group" aria-label="Travellers and lists">${who}${chips.map(([k, i, l, n]) => `<a class="pass-chip" href="#/trip/${t.id}/${k}">${i} <span>${l}</span> <b>${n || '✓'}</b></a>`).join('')}</div>` : '';
@@ -1238,16 +1238,31 @@ VIEWS.todo = (t) => {
     ${Places.offlineMapSuggestion(t)}
     <p class="hint">Things to do before or during the trip. Tap one to tick it off; tap again to untick. Tap ⋯ to give one a date — it then shows on the Itinerary and Calendar.</p>`;
 };
+// Each traveller packs from their own list (x.who = traveller ids, as on bookings; none = for everyone).
+// On a trip with two or more travellers the page is one folding list per person, mine first and open,
+// then "For everyone". Whether a list is open is my own choice, per trip (prefs.collapsed, key pack-flip-<id>).
+const packFor = (t) => meOnTrip(t)?.id || '';
+const myPacking = (t, pid = packFor(t)) => t.data.packing.filter((x) => isFor(t, x, pid));
 VIEWS.packing = (t) => {
-  const p = t.data.packing;
-  const cats = [...new Set(p.map((x) => x.cat || 'Other'))].sort((a, b) => (PACK_CATS.indexOf(a) + 1 || 99) - (PACK_CATS.indexOf(b) + 1 || 99));
-  return `${progress(p, 'packed')}
-    ${Places.packingHints(t)}
-    ${cats.map((c) => `<h2 class="section">${esc(c)}</h2><div class="group">${p.filter((x) => (x.cat || 'Other') === c).map((x) => checkRow(t, 'packing', x)).join('')}</div>`).join('')}
-    ${addBar(t, 'add-packing', 'Add item…', `<select name="cat" aria-label="Category">${PACK_CATS.map((c) => `<option>${c}</option>`).join('')}</select>`)}
-    <div class="toolbar"><button class="btn" data-act="use-template" data-id="${t.id}">Add from template</button>
-      ${p.length ? `<button class="btn" data-act="save-template" data-id="${t.id}">Save as template</button><button class="btn" data-act="untick" data-id="${t.id}">Untick all</button>` : ''}</div>
+  const all = t.data.packing, people = goers(t), me = meOnTrip(t);
+  const byCat = (p) => [...new Set(p.map((x) => x.cat || 'Other'))].sort((a, b) => (PACK_CATS.indexOf(a) + 1 || 99) - (PACK_CATS.indexOf(b) + 1 || 99))
+    .map((c) => `<h2 class="section">${esc(c)}</h2><div class="group">${p.filter((x) => (x.cat || 'Other') === c).map((x) => checkRow(t, 'packing', x)).join('')}</div>`).join('');
+  const tools = `<div class="toolbar"><button class="btn" data-act="use-template" data-id="${t.id}">Add from template</button>
+      ${all.length ? `<button class="btn" data-act="save-template" data-id="${t.id}">Save as template</button><button class="btn" data-act="untick" data-id="${t.id}">Untick all</button>` : ''}</div>
     <p class="hint">Passport, tickets and other papers have their own checklist under Documents.</p>`;
+  const catSel = `<select name="cat" aria-label="Category">${PACK_CATS.map((c) => `<option>${c}</option>`).join('')}</select>`;
+  if (people.length < 2) return `${progress(all, 'packed')}${Places.packingHints(t)}${byCat(all)}${addBar(t, 'add-packing', 'Add item…', catSel)}${tools}`;
+  const flipped = getPrefs().collapsed?.[t.id] || [];
+  const order = [...people].sort((a, b) => (b === me) - (a === me));
+  const lists = [...order.map((p) => [p.id, p === me ? `${p.name} (you)` : p.name, all.filter((x) => { const w = whoOf(t, x); return w.length && w.includes(p.id); }), p === me || !me]),
+    ['everyone', 'For everyone', all.filter((x) => !whoOf(t, x).length), !me]];
+  const fold = ([id, label, p, openByDefault]) => {
+    const open = openByDefault !== flipped.includes('pack-flip-' + id);
+    const done = p.filter((x) => x.done).length;
+    return `<div class="group" style="margin:16px 0 ${open ? 6 : 0}px"><button class="row" data-act="collapse" data-id="${t.id}" data-key="pack-flip-${esc(id)}" aria-expanded="${open}"><span class="lead">🧳</span><div class="grow"><div class="title"><b${id === 'everyone' ? '' : ' data-no-tr'}>${esc(label)}</b></div><div class="meta">${p.length ? `${done} of ${p.length} packed` : 'Nothing on it yet'}</div></div><span class="tg-chev">${open ? 'Hide' : 'Show'}<span class="ar">${open ? '▾' : '▸'}</span></span></button></div>${open ? byCat(p) : ''}`;
+  };
+  const forSel = `<select name="pfor" aria-label="Whose list">${order.map((p) => `<option value="${esc(p.id)}"${p === me ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}<option value=""${me ? '' : ' selected'}>Everyone</option></select>`;
+  return `${Places.packingHints(t)}${lists.map(fold).join('')}${addBar(t, 'add-packing', 'Add item…', catSel + forSel)}${tools}`;
 };
 // Who a shopping item can be for: the trip's travellers, or (none listed yet) its members
 const shopPeople = (tripId) => { const tr = tripTravellers(tripId).map((x) => x.name); return tr.length ? tr : [...new Set([myName(), ...tripMembers(tripId).map(memberName)])].filter(Boolean); };
@@ -1290,10 +1305,17 @@ function todoForm(tripId, item) {
   });
 }
 function packForm(tripId, item) {
+  const t = getTrip(tripId), state = { ...item };
   sheet({
     title: 'Edit item',
-    body: `<div class="group">${fld('Item', inp('text', item.text, 'autofocus'))}${fld('Category', sel('cat', PACK_CATS.map((c) => [c, c]), item.cat || 'Other'))}</div>`,
-    async onSave(v) { if (!v.text.trim()) return false; await updateTrip(tripId, (d) => { d.packing = d.packing.map((x) => x.id === item.id ? { ...x, text: v.text.trim(), cat: v.cat } : x); }); render(); },
+    body: `<div class="group">${fld('Item', inp('text', item.text, 'autofocus'))}${fld('Category', sel('cat', PACK_CATS.map((c) => [c, c]), item.cat || 'Other'))}</div>${goers(t).length < 2 ? '' : `<h2 class="section">Whose list?</h2><div class="chips" data-who-box>${whoChips(t, whoOf(t, item))}</div>`}`,
+    onOpen(form) { whoBind(form, t, state); },
+    async onSave(v) {
+      if (!v.text.trim()) return false;
+      const who = state.who ?? whoOf(t, item);
+      await updateTrip(tripId, (d) => { d.packing = d.packing.map((x) => { if (x.id !== item.id) return x; const y = { ...x, text: v.text.trim(), cat: v.cat }; if (who.length) y.who = who; else delete y.who; return y; }); });
+      render();
+    },
     onDelete: async () => { await updateTrip(tripId, (d) => { d.packing = d.packing.filter((x) => x.id !== item.id); }); render(); },
   });
 }
@@ -1337,8 +1359,9 @@ function templatePicker(tripId, type = 'packing', onPick) {
         if (onPick) return onPick(tp);
         let added = 0;
         await updateTrip(tripId, (d) => {
-          const have = new Set(d.packing.map((x) => x.text.toLowerCase()));
-          tp.data.items.forEach((it) => { if (!have.has(it.text.toLowerCase())) { d.packing.push({ id: uid(), text: it.text, cat: it.cat || 'Other', done: false }); added++; } });
+          const pid = packFor(getTrip(tripId));
+          const have = new Set(d.packing.filter((x) => isFor(getTrip(tripId), x, pid)).map((x) => x.text.toLowerCase()));
+          tp.data.items.forEach((it) => { if (!have.has(it.text.toLowerCase())) { d.packing.push({ id: uid(), text: it.text, cat: it.cat || 'Other', done: false, ...(pid ? { who: [pid] } : {}) }); added++; } });
         });
         render(); toast(`${added} item${added === 1 ? '' : 's'} added`);
       });
@@ -2565,7 +2588,7 @@ Object.assign(ACTIONS, {
   'new-shopping': (el) => shopForm(el.dataset.id, null, { forWhom: el.dataset.who, cat: el.dataset.cat }),
   'shop-expense': (el) => Money.fromShopping(el.dataset.id, el.dataset.item),
   'use-template': (el) => templatePicker(el.dataset.id),
-  'save-template': (el) => saveTemplate(getTrip(el.dataset.id).data.packing),
+  'save-template': (el) => saveTemplate(myPacking(getTrip(el.dataset.id))),
   untick: async (el) => { if (confirm('Untick every item?')) { await updateTrip(el.dataset.id, (d) => d.packing.forEach((p) => { p.done = false; })); render(); } },
   'add-note': (el) => noteForm(el.dataset.id),
   'edit-note': (el) => noteForm(el.dataset.id, getTrip(el.dataset.id).data.notebook.find((x) => x.id === el.dataset.item)),
@@ -2612,14 +2635,14 @@ document.addEventListener('submit', async (e) => {
   e.preventDefault();
   const list = f.dataset.form.slice(4);
   const text = f.elements.text.value.replace(/\s+/g, ' ').trim(); if (!text) return;
-  const cat = f.elements.cat?.value, who = f.elements.who?.value;
+  const cat = f.elements.cat?.value, who = f.elements.who?.value, pfor = f.elements.pfor?.value;
   await updateTrip(f.dataset.id, (d) => {
-    if (list === 'packing') d.packing.push({ id: uid(), text, cat, done: false });
+    if (list === 'packing') d.packing.push({ id: uid(), text, cat, done: false, ...(pfor ? { who: [pfor] } : {}) });
     else if (list === 'todo') d.todo.push({ id: uid(), text, done: false, due: Parse.dates(text)[0]?.iso || '' });
     else d.shopping.push(newShop(f.dataset.id, text, who));
   });
   render();
-  const again = $(`[data-form=add-${list}] [name=text]`); if (again) { again.focus(); if (cat) $(`[data-form=add-${list}] select`).value = cat; if (who) $(`[data-form=add-${list}] select`).value = who; }
+  const again = $(`[data-form=add-${list}] [name=text]`); if (again) { again.focus(); if (cat) $(`[data-form=add-${list}] select`).value = cat; if (who) $(`[data-form=add-${list}] select`).value = who; const pf = $(`[data-form=add-${list}] [name=pfor]`); if (pf && pfor !== undefined) pf.value = pfor; }
 });
 document.addEventListener('change', (e) => {
   const box = e.target.name === 'who' && e.target.closest('form, .sheet')?.querySelector('[data-who-other]');
