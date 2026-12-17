@@ -1255,7 +1255,7 @@ VIEWS.packing = (t) => {
   const flipped = getPrefs().collapsed?.[t.id] || [];
   const order = [...people].sort((a, b) => (b === me) - (a === me));
   const lists = [...order.map((p) => [p.id, p.name, all.filter((x) => { const w = whoOf(t, x); return w.length && w.includes(p.id); }), p === me || !me]),
-    ['for-all', 'For everyone', all.filter((x) => !whoOf(t, x).length), true]];
+    ['for-all', 'For everyone', all.filter((x) => !whoOf(t, x).length), true]].filter(([id, , p]) => p.length || id === me?.id || id === 'for-all'); // someone else's empty list is left out (e.g. a traveller who lives there); "Whose list" below can still start one
   const fold = ([id, label, p, openByDefault]) => {
     const open = openByDefault !== flipped.includes('pack-flip-' + id);
     const done = p.filter((x) => x.done).length;
