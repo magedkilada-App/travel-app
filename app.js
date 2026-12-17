@@ -1254,12 +1254,12 @@ VIEWS.packing = (t) => {
   if (people.length < 2) return `${progress(all, 'packed')}${Places.packingHints(t)}${byCat(all)}${addBar(t, 'add-packing', 'Add item…', catSel)}${tools}`;
   const flipped = getPrefs().collapsed?.[t.id] || [];
   const order = [...people].sort((a, b) => (b === me) - (a === me));
-  const lists = [...order.map((p) => [p.id, p === me ? `${p.name} (you)` : p.name, all.filter((x) => { const w = whoOf(t, x); return w.length && w.includes(p.id); }), p === me || !me]),
+  const lists = [...order.map((p) => [p.id, p.name, all.filter((x) => { const w = whoOf(t, x); return w.length && w.includes(p.id); }), p === me || !me]),
     ['for-all', 'For everyone', all.filter((x) => !whoOf(t, x).length), true]];
   const fold = ([id, label, p, openByDefault]) => {
     const open = openByDefault !== flipped.includes('pack-flip-' + id);
     const done = p.filter((x) => x.done).length;
-    return `<div class="group" style="margin:16px 0 ${open ? 6 : 0}px"><button class="row" data-act="collapse" data-id="${t.id}" data-key="pack-flip-${esc(id)}" aria-expanded="${open}"><span class="lead">🧳</span><div class="grow"><div class="title"><b${id === 'for-all' ? '' : ' data-no-tr'}>${esc(label)}</b></div><div class="meta">${p.length ? `${done} of ${p.length} packed` : 'Nothing on it yet'}</div></div><span class="tg-chev">${open ? 'Hide' : 'Show'}<span class="ar">${open ? '▾' : '▸'}</span></span></button></div>${open ? byCat(p) : ''}`;
+    return `<div class="group" style="margin:16px 0 ${open ? 6 : 0}px"><button class="row" data-act="collapse" data-id="${t.id}" data-key="pack-flip-${esc(id)}" aria-expanded="${open}"><span class="lead">🧳</span><div class="grow"><div class="title"><b${id === 'for-all' ? '' : ' data-no-tr'}>${esc(label)}</b>${me && id === me.id ? ' <span>(you)</span>' : ''}</div><div class="meta">${p.length ? `${done} of ${p.length} packed` : 'Nothing on it yet'}</div></div><span class="tg-chev">${open ? 'Hide' : 'Show'}<span class="ar">${open ? '▾' : '▸'}</span></span></button></div>${open ? byCat(p) : ''}`;
   };
   const forSel = `<select name="pfor" aria-label="Whose list">${order.map((p) => `<option value="${esc(p.id)}"${p === me ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}<option value=""${me ? '' : ' selected'}>Everyone</option></select>`;
   return `${Places.packingHints(t)}${lists.map(fold).join('')}${addBar(t, 'add-packing', 'Add item…', catSel + forSel)}${tools}`;
