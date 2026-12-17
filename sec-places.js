@@ -552,17 +552,63 @@ const Places = (() => {
     }).join('');
     return `${legend}${tools}<div class="cal-grid ${mode}">${head}${body}</div><p class="hint">Tap anything to open it. Hotel nights show as bands from check-in to the last night.</p>`;
   };
-  // .ics: built on the device and handed to the share sheet / Calendar — only when tapped
+  // .ics: built on the device and handed to the share sheet / Calendar — only when tapped.
+  // Times are written in UTC from the place each thing happens: a flight leaves in its departure airport's zone
+  // and lands in its arrival airport's zone; anything else uses the zone of the destination it is in. Without a
+  // zone (an airport not in the list, no destination added) a time is left "floating", as before.
+  const AIRPORT_TZ = (() => {
+    const z = {
+      'Africa/Cairo': 'CAI HRG SSH LXR ASW HBE RMF SPX', 'Asia/Dubai': 'DXB DWC AUH SHJ RKT', 'Asia/Qatar': 'DOH', 'Asia/Riyadh': 'RUH JED DMM MED',
+      'Asia/Bahrain': 'BAH', 'Asia/Kuwait': 'KWI', 'Asia/Muscat': 'MCT', 'Asia/Amman': 'AMM', 'Asia/Beirut': 'BEY', 'Asia/Jerusalem': 'TLV',
+      'Europe/Istanbul': 'IST SAW AYT ESB ADB', 'Asia/Bangkok': 'BKK DMK HKT CNX USM KBV', 'Asia/Hong_Kong': 'HKG', 'Asia/Macau': 'MFM',
+      'Asia/Singapore': 'SIN', 'Asia/Kuala_Lumpur': 'KUL', 'Asia/Jakarta': 'CGK', 'Asia/Makassar': 'DPS', 'Asia/Manila': 'MNL',
+      'Asia/Ho_Chi_Minh': 'SGN HAN DAD', 'Asia/Phnom_Penh': 'PNH', 'Asia/Tokyo': 'NRT HND KIX ITM CTS FUK NGO', 'Asia/Seoul': 'ICN GMP',
+      'Asia/Shanghai': 'PEK PKX PVG SHA CAN SZX CTU', 'Asia/Taipei': 'TPE', 'Asia/Kolkata': 'DEL BOM BLR MAA', 'Asia/Colombo': 'CMB',
+      'Indian/Maldives': 'MLE', 'Asia/Kathmandu': 'KTM',
+      'Europe/London': 'LHR LGW STN LTN MAN EDI', 'Europe/Paris': 'CDG ORY NCE MRS LYS TLS BOD AJA BIA CLY', 'Europe/Vienna': 'VIE SZG INN',
+      'Europe/Budapest': 'BUD', 'Europe/Berlin': 'BER MUC FRA HAM DUS', 'Europe/Amsterdam': 'AMS', 'Europe/Brussels': 'BRU', 'Europe/Zurich': 'ZRH GVA',
+      'Europe/Rome': 'FCO MXP LIN VCE NAP', 'Europe/Madrid': 'MAD BCN AGP PMI', 'Europe/Lisbon': 'LIS OPO', 'Europe/Athens': 'ATH', 'Europe/Prague': 'PRG',
+      'Europe/Warsaw': 'WAW KRK', 'Europe/Copenhagen': 'CPH', 'Europe/Stockholm': 'ARN', 'Europe/Oslo': 'OSL', 'Europe/Helsinki': 'HEL', 'Europe/Dublin': 'DUB',
+      'America/New_York': 'JFK EWR LGA BOS MIA IAD', 'America/Chicago': 'ORD', 'America/Los_Angeles': 'LAX SFO', 'America/Toronto': 'YYZ',
+      'Africa/Johannesburg': 'JNB CPT', 'Africa/Nairobi': 'NBO', 'Africa/Casablanca': 'CMN RAK', 'Africa/Addis_Ababa': 'ADD',
+      'Australia/Sydney': 'SYD', 'Australia/Melbourne': 'MEL',
+    };
+    const m = {}; for (const [tz, codes] of Object.entries(z)) for (const c of codes.split(' ')) m[c] = tz; return m;
+  })();
+  // The zone of a place's text: an airport code ("Dubai (DXB)" or just "DXB"), else a destination named in it
+  function zoneOfText(d, text) {
+    const s = String(text || ''), code = (/\(([A-Z]{3})\)/.exec(s) || /^\s*([A-Z]{3})\s*$/.exec(s) || [])[1];
+    if (code && AIRPORT_TZ[code]) return AIRPORT_TZ[code];
+    const low = s.toLowerCase(), word = (w) => new RegExp(`(^|[^\\p{L}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}])`, 'u').test(low);
+    return d.destinations.find((x) => x.tz && x.name && word(x.name.split(',')[0].trim().toLowerCase()))?.tz || '';
+  }
+  // The zone for something on a day: its place, else the destination for that day, else the trip's only zone
+  function zoneOfDay(d, iso, place) {
+    const zs = [...new Set(d.destinations.map((x) => x.tz).filter(Boolean))];
+    return (place && zoneOfText(d, place)) || destOn(d, iso)?.tz || (zs.length === 1 ? zs[0] : '');
+  }
+  // Local wall time in a zone → UTC "YYYYMMDDTHHMMSSZ" (handles summer time)
+  function utcStamp(iso, time, tz) {
+    const [y, mo, da] = iso.split('-').map(Number), [h, mi] = time.split(':').map(Number);
+    const want = Date.UTC(y, mo - 1, da, h, mi);
+    const f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const off = (ms) => { const p = Object.fromEntries(f.formatToParts(new Date(ms)).map((x) => [x.type, x.value])); return Date.UTC(+p.year, p.month - 1, +p.day, +p.hour % 24, +p.minute) - ms; };
+    let ms = want - off(want); ms = want - off(ms);
+    return new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  }
   function ics(t) {
     const d = t.data, L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Trips//Travel app//EN', 'CALSCALE:GREGORIAN', `X-WR-CALNAME:${icsText(d.name)}`];
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
     const dt = (iso, time) => time ? `${iso.replace(/-/g, '')}T${time.replace(':', '')}00` : iso.replace(/-/g, '');
+    const at = (iso, time, tz) => tz ? `:${utcStamp(iso, time, tz)}` : `:${dt(iso, time)}`;
     const plusMin = (iso, time, mins) => { const x = new Date(`${iso}T${time}:00`); x.setMinutes(x.getMinutes() + mins); return [isoOf(x), `${pad(x.getHours())}:${pad(x.getMinutes())}`]; };
-    const ev = (id, title, iso, time, endIso, endTime, where, desc) => {
-      L.push('BEGIN:VEVENT', `UID:${id}@trips`, `DTSTAMP:${stamp}`, `SUMMARY:${icsText(title)}`);
+    // tz / endTz: zones for the start and the end; both or neither, so a time is never half UTC, half floating
+    const ev = (id, title, iso, time, endIso, endTime, where, desc, tz = '', endTz = tz) => {
+      L.push('BEGIN:VEVENT', `UID:${id}-${iso.replace(/-/g, '')}@trips`, `DTSTAMP:${stamp}`, `SUMMARY:${icsText(title)}`);
       if (time) {
         const [ei, et] = endIso && endTime ? [endIso, endTime] : plusMin(iso, time, 90);
-        L.push(`DTSTART:${dt(iso, time)}`, `DTEND:${dt(ei, et)}`);
+        const z1 = tz && endTz ? tz : '', z2 = tz && endTz ? (endIso && endTime ? endTz : tz) : '';
+        L.push(`DTSTART${at(iso, time, z1)}`, `DTEND${at(ei, et, z2)}`);
       } else L.push(`DTSTART;VALUE=DATE:${dt(iso)}`, `DTEND;VALUE=DATE:${dt(endIso && endIso > iso ? endIso : addDays(iso, 1))}`);
       if (where) L.push(`LOCATION:${icsText(where)}`);
       if (desc) L.push(`DESCRIPTION:${icsText(desc)}`);
@@ -574,10 +620,14 @@ const Places = (() => {
       const desc = [x.conf && 'Confirmation: ' + x.conf, x.details, x.link].filter(Boolean).join('\n');
       if (sec === 'housing') ev(x.id, title, x.date, '', x.endDate || addDays(x.date, 1), '', x.place, desc);
       else if (sec === 'car' && !x.time) ev(x.id, title, x.date, '', x.endDate ? addDays(x.endDate, 1) : '', '', x.place, desc);
-      else if (sec === 'transport' || sec === 'car') ev(x.id, title, x.date, x.time, x.time && x.endTime ? (x.endDate || x.date) : '', x.time && x.endTime ? x.endTime : '', [x.from, x.to].filter(Boolean).join(' → '), desc);
-      else ev(x.id, title, x.date, x.time, '', '', x.place, desc);
+      else if (sec === 'transport' || sec === 'car') {
+        const hasEnd = x.time && x.endTime;
+        const tz = (x.from && zoneOfText(d, x.from)) || zoneOfDay(d, x.date, x.place);
+        const endTz = (x.to && zoneOfText(d, x.to)) || (x.type === 'flight' ? '' : tz);
+        ev(x.id, title, x.date, x.time, hasEnd ? (x.endDate || x.date) : '', hasEnd ? x.endTime : '', [x.from, x.to].filter(Boolean).join(' → '), desc, tz, hasEnd ? endTz : tz);
+      } else ev(x.id, title, x.date, x.time, '', '', x.place, desc, zoneOfDay(d, x.date, x.place));
     }
-    for (const x of d.itinerary) if (x.date) ev(x.id, '📍 ' + x.text, x.date, x.time, '', '', x.place, '');
+    for (const x of d.itinerary) if (x.date) ev(x.id, '📍 ' + x.text, x.date, x.time, '', '', x.place, '', zoneOfDay(d, x.date, x.place));
     L.push('END:VCALENDAR');
     return L.map(fold).join('\r\n');
   }
