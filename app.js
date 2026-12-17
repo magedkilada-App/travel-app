@@ -1240,7 +1240,7 @@ VIEWS.todo = (t) => {
 };
 // Each traveller packs from their own list (x.who = traveller ids, as on bookings; none = for everyone).
 // On a trip with two or more travellers the page is one folding list per person, mine first and open,
-// then "For everyone". Whether a list is open is my own choice, per trip (prefs.collapsed, key pack-flip-<id>).
+// then "For everyone" (also open: it holds most items, and folded it looked like an empty list). Whether a list is open is my own choice, per trip (prefs.collapsed, key pack-flip-<id>; "For everyone" is pack-flip-for-all, so a fold opened under v116 is not flipped shut).
 const packFor = (t) => meOnTrip(t)?.id || '';
 const myPacking = (t, pid = packFor(t)) => t.data.packing.filter((x) => isFor(t, x, pid));
 VIEWS.packing = (t) => {
@@ -1255,11 +1255,11 @@ VIEWS.packing = (t) => {
   const flipped = getPrefs().collapsed?.[t.id] || [];
   const order = [...people].sort((a, b) => (b === me) - (a === me));
   const lists = [...order.map((p) => [p.id, p === me ? `${p.name} (you)` : p.name, all.filter((x) => { const w = whoOf(t, x); return w.length && w.includes(p.id); }), p === me || !me]),
-    ['everyone', 'For everyone', all.filter((x) => !whoOf(t, x).length), !me]];
+    ['for-all', 'For everyone', all.filter((x) => !whoOf(t, x).length), true]];
   const fold = ([id, label, p, openByDefault]) => {
     const open = openByDefault !== flipped.includes('pack-flip-' + id);
     const done = p.filter((x) => x.done).length;
-    return `<div class="group" style="margin:16px 0 ${open ? 6 : 0}px"><button class="row" data-act="collapse" data-id="${t.id}" data-key="pack-flip-${esc(id)}" aria-expanded="${open}"><span class="lead">🧳</span><div class="grow"><div class="title"><b${id === 'everyone' ? '' : ' data-no-tr'}>${esc(label)}</b></div><div class="meta">${p.length ? `${done} of ${p.length} packed` : 'Nothing on it yet'}</div></div><span class="tg-chev">${open ? 'Hide' : 'Show'}<span class="ar">${open ? '▾' : '▸'}</span></span></button></div>${open ? byCat(p) : ''}`;
+    return `<div class="group" style="margin:16px 0 ${open ? 6 : 0}px"><button class="row" data-act="collapse" data-id="${t.id}" data-key="pack-flip-${esc(id)}" aria-expanded="${open}"><span class="lead">🧳</span><div class="grow"><div class="title"><b${id === 'for-all' ? '' : ' data-no-tr'}>${esc(label)}</b></div><div class="meta">${p.length ? `${done} of ${p.length} packed` : 'Nothing on it yet'}</div></div><span class="tg-chev">${open ? 'Hide' : 'Show'}<span class="ar">${open ? '▾' : '▸'}</span></span></button></div>${open ? byCat(p) : ''}`;
   };
   const forSel = `<select name="pfor" aria-label="Whose list">${order.map((p) => `<option value="${esc(p.id)}"${p === me ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}<option value=""${me ? '' : ' selected'}>Everyone</option></select>`;
   return `${Places.packingHints(t)}${lists.map(fold).join('')}${addBar(t, 'add-packing', 'Add item…', catSel + forSel)}${tools}`;
