@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 121;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 122;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -2229,7 +2229,7 @@ function viewSettings() {
   </div>
   <p class="hint">${c.url ? 'Trips are saved on this device first and copied to your own private Supabase project whenever you are online. Shared trips update live for everyone on them.' : 'Without sync, trips stay on this device only and cannot be shared. Use Export below to move them.'}</p>
 
-  <h2 class="section">Units</h2>
+  <h2 class="section">Language and units</h2>
   <div class="group"><div class="field"><label data-no-tr>Language · ภาษา</label>${I18N.pickerHTML()}</div>
     <label class="field"><span class="grow" style="text-align:left">Translate Thai into English<div class="meta muted small">What people write in Thai is shown in English, marked 🌐. Translated once by Claude and saved in the trip.</div></span><input type="checkbox" id="thai-en" class="switch" ${ThaiEn.on ? 'checked' : ''}></label>
     <div class="field"><label>Home currency</label><select id="home-cur">${CURRENCIES.map((x) => `<option ${x === settings.home ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
