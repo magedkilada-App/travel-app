@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 122;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 123;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -2231,7 +2231,7 @@ function viewSettings() {
 
   <h2 class="section">Language and units</h2>
   <div class="group"><div class="field"><label data-no-tr>Language · ภาษา</label>${I18N.pickerHTML()}</div>
-    <label class="field"><span class="grow" style="text-align:left">Translate Thai into English<div class="meta muted small">What people write in Thai is shown in English, marked 🌐. Translated once by Claude and saved in the trip.</div></span><input type="checkbox" id="thai-en" class="switch" ${ThaiEn.on ? 'checked' : ''}></label>
+    <label class="field"><span class="grow" style="text-align:left">Translate what people write<div class="meta muted small">In English, what people write in Thai is shown in English; in Thai, what they write in English is shown in Thai. Marked 🌐. Translated once by Claude and saved in the trip.</div></span><input type="checkbox" id="thai-en" class="switch" ${ThaiEn.on ? 'checked' : ''}></label>
     <div class="field"><label>Home currency</label><select id="home-cur">${CURRENCIES.map((x) => `<option ${x === settings.home ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
     <div class="field"><label>Temperature</label><select id="units">${[['C', '°C'], ['F', '°F']].map(([v, l]) => `<option value="${v}" ${v === settings.units ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
 
@@ -2653,7 +2653,7 @@ document.addEventListener('input', (e) => {
   if (e.target.matches('[data-form=add-packing] [name=text]')) { const s = $('[data-form=add-packing] select'); if (s && !s.dataset.touched) s.value = guessPackCat(e.target.value); }
 });
 document.addEventListener('change', (e) => {
-  if (e.target.id === 'thai-en') { ThaiEn.set(e.target.checked); toast(e.target.checked ? 'Thai will be shown in English' : 'Thai is shown as written'); }
+  if (e.target.id === 'thai-en') { ThaiEn.set(e.target.checked); toast(e.target.checked ? 'What people write will be translated' : 'What people write is shown as written'); }
   if (e.target.id === 'home-cur') { settings.home = e.target.value; saveSettings(); toast('Home currency: ' + settings.home); }
   if (e.target.id === 'units') { settings.units = e.target.value; saveSettings(); }
   if (e.target.id === 'maps-app') { const v = e.target.value; setPrefs((p) => { if (v) p.maps = v; else delete p.maps; }); }

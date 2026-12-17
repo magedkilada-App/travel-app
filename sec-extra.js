@@ -36,7 +36,7 @@ const Device = (() => {
     if (os === 'android') return browser === 'samsung' ? 'android-samsung' : browser === 'chrome' || browser === 'edge' ? 'android-chrome' : 'android-other';
     return browser === 'edge' ? 'desktop-edge' : browser === 'firefox' ? 'firefox' : 'desktop-chrome';
   }
-  const block = (k) => `<p><b>${STEPS[k][0]}</b></p><ol class="steps">${STEPS[k][1].map((x) => `<li>${x}</li>`).join('')}</ol>`;
+  const block = (k) => `<p><b data-no-tr>${STEPS[k][0]}</b></p><ol class="steps">${STEPS[k][1].map((x) => `<li>${x}</li>`).join('')}</ol>`;
   function installHTML(intro = '') {
     const k = key();
     const others = ['iphone-safari', 'iphone-chrome', 'ipad-safari', 'mac-safari', 'mac-chrome', 'android-chrome', 'desktop-chrome', 'desktop-edge'].filter((x) => x !== k);

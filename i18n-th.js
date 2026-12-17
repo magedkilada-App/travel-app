@@ -1674,4 +1674,8 @@ Object.assign(window.TH, {
   "Couldn’t get the weather for these dates. It will try again later.": "ดึงข้อมูลสภาพอากาศของวันที่เหล่านี้ไม่ได้ จะลองใหม่ภายหลัง",
   "Someone": "ใครบางคน",
   "Language and units": "ภาษาและหน่วย",
+  "Translate what people write": "แปลข้อความที่ผู้อื่นเขียน",
+  "In English, what people write in Thai is shown in English; in Thai, what they write in English is shown in Thai. Marked 🌐. Translated once by Claude and saved in the trip.": "เมื่อใช้ภาษาอังกฤษ ข้อความที่เขียนเป็นภาษาไทยจะแสดงเป็นภาษาอังกฤษ เมื่อใช้ภาษาไทย ข้อความที่เขียนเป็นภาษาอังกฤษจะแสดงเป็นภาษาไทย มีเครื่องหมาย 🌐 แปลครั้งเดียวโดย Claude และบันทึกไว้ในทริป",
+  "What people write will be translated": "ข้อความที่ผู้อื่นเขียนจะถูกแปล",
+  "What people write is shown as written": "ข้อความที่ผู้อื่นเขียนจะแสดงตามที่เขียน",
 });

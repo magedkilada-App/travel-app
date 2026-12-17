@@ -1,14 +1,18 @@
-/* Thai → English for the rest of the group.
+/* Thai ↔ English for the rest of the group.
    When someone writes in Thai (a booking title, a to-do, a note), people who use the app in English see
-   it in English, marked 🌐. The Thai stays exactly as written: edit forms show it, and whoever wrote it
+   it in English, marked 🌐; and what someone writes in English is shown in Thai, marked 🌐, to people who
+   use the app in Thai (app wording itself is translated by i18n.js, not here). The Thai stays exactly as written: edit forms show it, and whoever wrote it
    sees it unchanged. Translations are made once by Claude, through the trips-translate Supabase function
    (the API key lives in Supabase, never in the app), and saved inside the trip as data.translations, so
    every device on the trip shows the same English without asking again. People who can only view a trip
    keep their translations on their own device. Offline, or if translation fails, the Thai is shown as it
-   is and the app tries again later. Off in Settings → "Translate Thai into English". */
+   is and the app tries again later. Off in Settings → "Translate what people write". */
 const ThaiEn = (() => {
   const KEY = 'travel.thaiEn', LOCAL = 'travel.thaiEn.cache', MARK = ' 🌐';
   const THAI = /[฀-๿]/;
+  const to = () => I18N.lang === 'th' ? 'th' : 'en';
+  // English worth translating for a Thai reader: real words, not only codes, numbers or a name
+  const ENGLISH = (s) => !THAI.test(s) && !/^(https?:\/\/|www\.)\S+$|^\S+@\S+$/i.test(s.trim()) && /[a-z]{3,}/.test(s) && (/\s/.test(s.trim()) || /^[a-z]/.test(s.trim()));
   const SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'INPUT', 'OPTION', 'SELECT', 'CODE', 'PRE']);
   const MAX_ONE = 4000, MAX_TEXTS = 40, MAX_ALL = 12000, RETRY = 10 * 60 * 1000;
   const norm = (s) => s.replace(/\s+/g, ' ').trim();
@@ -17,7 +21,10 @@ const ThaiEn = (() => {
   let queue = new Set(), timer = null, busy = false, blocked = false, cache = null, obs = null;
 
   const enabled = () => localStorage.getItem(KEY) !== 'off';
-  const active = () => enabled() && I18N.lang === 'en';
+  const active = () => enabled() && (I18N.lang === 'en' || I18N.lang === 'th');
+  // Text this device should translate: Thai on an English device; English people wrote on a Thai device
+  // (app wording i18n.js translates is left to it)
+  const wanted = (k) => to() === 'en' ? THAI.test(k) : ENGLISH(k) && I18N.tr(k) === k;
   function local() { try { return JSON.parse(localStorage.getItem(LOCAL) || '{}'); } catch { return {}; } }
 
   // Every translation this device knows: the ones saved in trips plus its own
@@ -34,8 +41,7 @@ const ThaiEn = (() => {
   function doText(n) {
     const p = n.parentElement; if (!active() || skip(p) || privatePage()) return;
     const raw = orig.get(n) ?? n.nodeValue;
-    if (!THAI.test(raw)) return;
-    const k = norm(raw); if (!k || k.length > MAX_ONE) return;
+    const k = norm(raw); if (!k || k.length > MAX_ONE || !wanted(k)) return;
     const en = known().get(k);
     if (en) {
       const shown = raw.match(/^\s*/)[0] + en + MARK + raw.match(/\s*$/)[0];
@@ -67,8 +73,9 @@ const ThaiEn = (() => {
     obs.observe(document.body, { childList: true, subtree: true, characterData: true });
   }
   function refresh() {
+    queue.clear(); restore();                       // a new language: put back what the other direction showed
     if (active()) { apply(); watch(); }
-    else { obs?.disconnect(); obs = null; queue.clear(); restore(); }
+    else { obs?.disconnect(); obs = null; }
   }
 
   function later(ms = 1200) { clearTimeout(timer); timer = setTimeout(flush, ms); }
@@ -79,20 +86,21 @@ const ThaiEn = (() => {
     const texts = []; let total = 0;
     for (const k of queue) { if (texts.length >= MAX_TEXTS || total + k.length > MAX_ALL) break; texts.push(k); total += k.length; }
     texts.forEach((k) => queue.delete(k));
-    busy = true;
+    const dir = to(); busy = true;
     try {
       const r = await fetch(`${c.url.replace(/\/$/, '')}/functions/v1/trips-translate`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', apikey: c.key, Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ texts }),
+        body: JSON.stringify({ texts, to: dir }),
       });
       if (r.status === 401 || r.status === 404) blocked = true;  // not on a trip yet, or the function is not set up: stop asking
       const out = r.ok ? (await r.json()).translations : null;
       if (!Array.isArray(out)) throw new Error('translate ' + r.status);
+      if (dir !== to()) return;                     // the language changed meanwhile: these are for the other direction
       const got = {};
       texts.forEach((k, i) => { if (out[i]) got[k] = out[i]; else failed.set(k, Date.now()); });
       if (Object.keys(got).length) await save(got);
     } catch (e) {
-      console.warn('Thai → English:', e.message);
+      console.warn('Translate:', e.message);
       texts.forEach((k) => failed.set(k, Date.now()));
     } finally { busy = false; }
     if (queue.size) later(200);
