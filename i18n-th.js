@@ -1,6 +1,10 @@
 /* Thai for the app's own text (see i18n.js). Key = the English exactly as the app shows it;
    {0} {1} … = parts that change. Machine-assisted translation: corrections welcome. */
 window.TH = {
+"🔒 To keep an item to yourself, such as a gift, tap ⋯ and turn on “Only me”. No one else on the trip can see it.": "🔒 หากต้องการเก็บรายการไว้ดูคนเดียว เช่น ของขวัญ ให้แตะ ⋯ แล้วเปิด “เฉพาะฉัน” คนอื่นในทริปจะมองไม่เห็น",
+"🔒 Only me": "🔒 เฉพาะฉัน",
+"Only you will see this item, for example a gift for someone on the trip. It is not counted in Expenses.": "มีเพียงคุณที่เห็นรายการนี้ เช่น ของขวัญสำหรับคนในทริป รายการนี้ไม่นับรวมในค่าใช้จ่าย",
+"🔒 Only you can see this": "🔒 มีเพียงคุณที่เห็นรายการนี้",
 "From your PDF": "จากไฟล์ PDF ของคุณ",
 "⚠️ The PDF says {0}, but this date is a {1}. Check the date.": "⚠️ ในไฟล์ PDF เขียนว่า {0} แต่วันที่นี้ตรงกับ {1} โปรดตรวจสอบวันที่",
 "Share the PDF with trip members": "แชร์ไฟล์ PDF กับสมาชิกทริป",

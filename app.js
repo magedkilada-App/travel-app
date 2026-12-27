@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 123;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 124;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -607,7 +607,7 @@ function tileStatus(t, k) {
     case 'weather': return Places.weatherLine(t);
     case 'todo': { const left = d.todo.filter((x) => !x.done).length; return d.todo.length ? (left ? `${left} left` : 'All done ✓') : ''; }
     case 'packing': return ofDone(myPacking(t, meOnTrip(t)?.id || ''), 'packed');
-    case 'shopping': return ofDone(d.shopping, 'bought');
+    case 'shopping': return ofDone(shopList(t), 'bought');
     case 'notes': return d.notebook.length ? plural(d.notebook.length, 'note') : '';
     case 'tips': return [d.tips.length && plural(d.tips.length, 'tip'), d.phrases.length && plural(d.phrases.length, 'phrase')].filter(Boolean).join(', ');
     case 'documents': { const f = tripFiles(t.id).length, c = tripItems(t.id, 'doccheck'), m = MyDocs.forTrip(t, ['passport', 'id', 'visa', 'licence', 'other']);
@@ -652,7 +652,7 @@ function viewTripHome(t) {
 // The lists in use, within reach at the top of the trip (their tiles are further down the page)
 function listsStrip(t) {
   const d = t.data, left = (l) => l.filter((x) => !x.done).length;
-  const chips = [['shopping', '🛍', 'Shopping', left(d.shopping), d.shopping.length], ['todo', '✅', 'To-do', left(d.todo), d.todo.length], ['packing', '🧳', 'Packing', left(myPacking(t, meOnTrip(t)?.id || '')), myPacking(t, meOnTrip(t)?.id || '').length],
+  const shop = shopList(t), chips = [['shopping', '🛍', 'Shopping', left(shop), shop.length], ['todo', '✅', 'To-do', left(d.todo), d.todo.length], ['packing', '🧳', 'Packing', left(myPacking(t, meOnTrip(t)?.id || '')), myPacking(t, meOnTrip(t)?.id || '').length],
     ['expenses', '💵', 'Expenses', d.expenses.length, d.expenses.length]].filter((c) => c[4]);
   const who = Travellers.chip(t);
   return chips.length || who ? `<div class="passes" role="group" aria-label="Travellers and lists">${who}${chips.map(([k, i, l, n]) => `<a class="pass-chip" href="#/trip/${t.id}/${k}">${i} <span>${l}</span> <b>${n || '✓'}</b></a>`).join('')}</div>` : '';
@@ -1219,7 +1219,7 @@ function checkRow(t, list, x, meta = '', extra = '') {
 }
 // To-do and Shopping: a ticked item stays in its place with a line through it; it only goes when Remove is tapped
 const removeDone = (t, list, x) => x.done ? `<button class="copy-btn danger" data-act="remove-done" data-list="${list}" data-id="${t.id}" data-item="${x.id}" aria-label="Remove “${esc(x.text)}”">Remove</button>` : '';
-const removeAllDone = (t, list, word) => { const n = t.data[list].filter((x) => x.done).length; return n ? `<div class="toolbar"><button class="btn" data-act="remove-all-done" data-list="${list}" data-id="${t.id}">Remove all ${word} (${n})</button></div>` : ''; };
+const removeAllDone = (t, list, word) => { const n = (list === 'shopping' ? shopList(t) : t.data[list]).filter((x) => x.done).length; return n ? `<div class="toolbar"><button class="btn" data-act="remove-all-done" data-list="${list}" data-id="${t.id}">Remove all ${word} (${n})</button></div>` : ''; };
 const progress = (list, word) => list.length ? `<div class="sub" style="margin:0 4px">${list.filter((x) => x.done).length} of ${list.length} ${word}</div><div class="progress"><i style="width:${100 * list.filter((x) => x.done).length / list.length}%"></i></div>` : '';
 // A text box that starts as one line and grows with what is typed; Enter saves, as in a one-line box
 const growBox = (el) => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
@@ -1273,12 +1273,18 @@ const shopCatPerson = (tripId, cat) => shopPeople(tripId).find((n) => `for ${n}`
 const shopWhom = (tripId, x) => whoName(tripId, x.forWhom) || shopCatPerson(tripId, x.cat);
 const shopCat = (tripId, x) => shopCatPerson(tripId, x.cat) ? '' : x.cat || '';
 const newShop = (tripId, text, forWhom) => ({ id: uid(), text, done: false, forWhom: forWhom || shopFor(tripId, text), addedBy: Sync.state.userId || '' });
+// "Only me" shopping items (e.g. a gift for someone on the trip) are private rows of their own, which the
+// database shows only to whoever added them (as private documents). Shared items stay inside the trip.
+const myShop = (tripId) => tripItems(tripId, 'myshop').filter(isMineDoc).map((d) => ({ ...d.data, id: d.id, priv: true }));
+const shopList = (t) => [...t.data.shopping, ...myShop(t.id)];
+const isPrivShop = (id) => { const d = store.docs.get(id); return !!d && d.kind === 'item' && d.data.section === 'myshop'; };
+const shopFields = (x) => { const { id, priv, tripId, section, added, expenseId, ...rest } = x; return rest; };
 VIEWS.shopping = (t) => {
-  const p = t.data.shopping;
+  const p = shopList(t);
   const people = Object.fromEntries(tripMembers(t.id).map((m) => [m.user_id, memberName(m)]));
   const meta = (x, underPerson) => {
-    const bits = [!underPerson && x.forWhom && `for ${whoName(t.id, x.forWhom)}`, x.where && `at ${x.where}`, x.price && `≈ ${fmtMoney(+x.price, x.currency || settings.home)}`, x.buyer && `${people[x.buyer] || 'someone'} buys`, x.due && !x.done && `by ${fmtDay(x.due)}`, x.addedBy && x.addedBy !== Sync.state.userId && people[x.addedBy] && `added by ${people[x.addedBy]}`].filter(Boolean);
-    return `${bits.length ? `<div class="meta">${esc(bits.join(' · '))}</div>` : ''}${x.notes ? `<div class="meta">${linkify(x.notes)}</div>` : ''}${x.done && !x.expenseId ? `<button class="copy-btn" style="margin-top:6px" data-act="shop-expense" data-id="${t.id}" data-item="${x.id}">Log as expense</button>` : x.expenseId ? '<div class="meta">✓ in Expenses</div>' : ''}`;
+    const bits = [x.priv && '🔒 Only you can see this', !underPerson && x.forWhom && `for ${whoName(t.id, x.forWhom)}`, x.where && `at ${x.where}`, x.price && `≈ ${fmtMoney(+x.price, x.currency || settings.home)}`, x.buyer && `${people[x.buyer] || 'someone'} buys`, x.due && !x.done && `by ${fmtDay(x.due)}`, x.addedBy && x.addedBy !== Sync.state.userId && people[x.addedBy] && `added by ${people[x.addedBy]}`].filter(Boolean);
+    return `${bits.length ? `<div class="meta">${esc(bits.join(' · '))}</div>` : ''}${x.notes ? `<div class="meta">${linkify(x.notes)}</div>` : ''}${x.done && !x.expenseId && !x.priv ? `<button class="copy-btn" style="margin-top:6px" data-act="shop-expense" data-id="${t.id}" data-item="${x.id}">Log as expense</button>` : x.expenseId ? '<div class="meta">✓ in Expenses</div>' : ''}`;
   };
   return `${progress(p, 'bought')}
     ${(() => {
@@ -1293,7 +1299,8 @@ VIEWS.shopping = (t) => {
     })()}
     ${removeAllDone(t, 'shopping', 'bought')}
     ${addBar(t, 'add-shopping', 'Add item…', `<select name="who" aria-label="For">${[['', 'For anyone'], ...shopPeople(t.id).map((n) => [n, `For ${n}`])].map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select>`)}
-    <p class="hint">Everyone on the trip can add for anyone, and change or remove any item. Tap ⋯ to change who it’s for, where to buy, a rough price and who’s buying. Once ticked, “Log as expense” fills in an expense for you to check.</p>`;
+    <p class="hint">Everyone on the trip can add for anyone, and change or remove any item. Tap ⋯ to change who it’s for, where to buy, a rough price and who’s buying. Once ticked, “Log as expense” fills in an expense for you to check.</p>
+    <p class="hint">🔒 To keep an item to yourself, such as a gift, tap ⋯ and turn on “Only me”. No one else on the trip can see it.</p>`;
 };
 function todoForm(tripId, item) {
   if (!item) return;
@@ -1334,14 +1341,30 @@ function shopForm(tripId, item, preset = {}) {
       ${fld('Price (est.)', inp('price', item.price || '', 'type="number" inputmode="decimal" step="0.01" min="0"'))}
       ${fld('Currency', sel('currency', [...new Set([cur, settings.home, ...CURRENCIES])].map((c) => [c, c]), cur))}
       ${tripMembers(tripId).length ? fld('Who buys', sel('buyer', memberOpts(tripId, 'Anyone'), item.buyer || '')) : ''}</div>
-      <div class="group" style="margin-top:12px">${fld('Notes', `<textarea name="notes" rows="2" placeholder="Size, model, voltage…">${esc(item.notes || '')}</textarea>`, 'stack')}</div>`,
+      <div class="group" style="margin-top:12px">${fld('Notes', `<textarea name="notes" rows="2" placeholder="Size, model, voltage…">${esc(item.notes || '')}</textarea>`, 'stack')}</div>
+      <div class="group" style="margin-top:12px"><label class="field"><span class="grow" style="text-align:left">🔒 Only me</span><input type="checkbox" name="priv" class="switch" ${item.priv ? 'checked' : ''}></label></div>
+      <p class="hint">Only you will see this item, for example a gift for someone on the trip. It is not counted in Expenses.</p>`,
     async onSave(v) {
       if (!v.text.trim()) return false;
       const set = (x) => ({ ...x, text: v.text.replace(/\s+/g, ' ').trim(), forWhom: v.who === '*' ? v.forWhom.trim() : v.who, cat: v.cat.trim(), where: v.where.trim(), due: v.due, notes: v.notes.trim(), price: v.price, currency: v.currency, buyer: v.buyer ?? x.buyer ?? '' });
-      await updateTrip(tripId, (d) => { if (isNew) d.shopping.push(set(newShop(tripId, v.text.trim()))); else d.shopping = d.shopping.map((x) => x.id === item.id ? set(x) : x); });
+      const priv = !!v.priv;
+      if (priv && item.priv) await updateItem(item.id, (d) => Object.assign(d, set(d)));
+      else if (priv) {   // new private item, or a shared one made private: it leaves the shared list
+        const { id, ...base } = isNew ? newShop(tripId, '') : shopFields(item);
+        await newItem(tripId, 'myshop', set(base), 'private');
+        if (!isNew) await updateTrip(tripId, (d) => { d.shopping = d.shopping.filter((x) => x.id !== item.id); });
+      } else if (item.priv) {   // shared again: everyone sees it from now on
+        const doc = store.docs.get(item.id);
+        await updateTrip(tripId, (d) => { d.shopping.push(set({ ...shopFields(item), id: uid() })); });
+        if (doc) await saveDoc({ ...doc, deleted: true });
+      } else await updateTrip(tripId, (d) => { if (isNew) d.shopping.push(set(newShop(tripId, v.text.trim()))); else d.shopping = d.shopping.map((x) => x.id === item.id ? set(x) : x); });
       render();
     },
-    onDelete: isNew ? null : async () => { await updateTrip(tripId, (d) => { d.shopping = d.shopping.filter((x) => x.id !== item.id); }); render(); },
+    onDelete: isNew ? null : async () => {
+      if (item.priv) { const doc = store.docs.get(item.id); if (doc) await saveDoc({ ...doc, deleted: true }); }
+      else await updateTrip(tripId, (d) => { d.shopping = d.shopping.filter((x) => x.id !== item.id); });
+      render();
+    },
   });
 }
 
@@ -2570,21 +2593,24 @@ Object.assign(ACTIONS, {
     if (e.target.closest('.edit-mini, .copy-btn')) return;
     const list = el.dataset.list;
     let nowDone = false;
-    await updateTrip(el.dataset.id, (d) => { const p = d[list].find((x) => x.id === el.dataset.item); if (p) { p.done = !p.done; nowDone = p.done; } });
+    if (list === 'shopping' && isPrivShop(el.dataset.item)) await updateItem(el.dataset.item, (p) => { p.done = !p.done; nowDone = p.done; });
+    else await updateTrip(el.dataset.id, (d) => { const p = d[list].find((x) => x.id === el.dataset.item); if (p) { p.done = !p.done; nowDone = p.done; } });
     render();
-    if (list === 'shopping' && nowDone) toast('Bought — tap “Log as expense” to add what it cost');
+    if (list === 'shopping' && nowDone && !isPrivShop(el.dataset.item)) toast('Bought — tap “Log as expense” to add what it cost');
   },
   'edit-todo': (el) => todoForm(el.dataset.id, getTrip(el.dataset.id).data.todo.find((x) => x.id === el.dataset.item)),
   // Only the list entry goes: an expense logged from a shopping item is its own record and stays
-  'remove-done': async (el) => { const k = el.dataset.list; await updateTrip(el.dataset.id, (d) => { d[k] = d[k].filter((x) => x.id !== el.dataset.item); }); render(); },
+  'remove-done': async (el) => { const k = el.dataset.list; if (k === 'shopping' && isPrivShop(el.dataset.item)) { await saveDoc({ ...store.docs.get(el.dataset.item), deleted: true }); render(); return; } await updateTrip(el.dataset.id, (d) => { d[k] = d[k].filter((x) => x.id !== el.dataset.item); }); render(); },
   'remove-all-done': async (el) => {
-    const k = el.dataset.list, ids = new Set(getTrip(el.dataset.id).data[k].filter((x) => x.done).map((x) => x.id));
+    const k = el.dataset.list, t = getTrip(el.dataset.id), ids = new Set((k === 'shopping' ? shopList(t) : t.data[k]).filter((x) => x.done).map((x) => x.id));
     const ask = k === 'shopping' ? `Remove all bought items (${ids.size}) for good? Expenses already logged stay.` : `Remove all done to-dos (${ids.size}) for good?`;
     if (!ids.size || !confirm(ask)) return;
-    await updateTrip(el.dataset.id, (d) => { d[k] = d[k].filter((x) => !ids.has(x.id)); }); render();
+    await updateTrip(el.dataset.id, (d) => { d[k] = d[k].filter((x) => !ids.has(x.id)); });
+    for (const id of ids) if (isPrivShop(id)) await saveDoc({ ...store.docs.get(id), deleted: true });
+    render();
   },
   'edit-packing': (el) => packForm(el.dataset.id, getTrip(el.dataset.id).data.packing.find((x) => x.id === el.dataset.item)),
-  'edit-shopping': (el) => shopForm(el.dataset.id, getTrip(el.dataset.id).data.shopping.find((x) => x.id === el.dataset.item)),
+  'edit-shopping': (el) => shopForm(el.dataset.id, shopList(getTrip(el.dataset.id)).find((x) => x.id === el.dataset.item)),
   'new-shopping': (el) => shopForm(el.dataset.id, null, { forWhom: el.dataset.who, cat: el.dataset.cat }),
   'shop-expense': (el) => Money.fromShopping(el.dataset.id, el.dataset.item),
   'use-template': (el) => templatePicker(el.dataset.id),
