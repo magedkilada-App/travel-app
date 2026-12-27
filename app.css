@@ -492,6 +492,15 @@ a.pass-chip b { color: var(--blue); margin-left: 2px; }
 .sync-btn small { font-size: 12px; color: var(--label2); white-space: nowrap; }
 
 .shop-head { display: flex; align-items: center; justify-content: space-between; margin: 14px 4px 6px; }
+/* Long checklist items: the tick and ⋯ stay level with the first line instead of floating mid-row */
+.row.checkrow { align-items: flex-start; }
+.row.checkrow .check { margin-top: -1px; }
+.row.checkrow .edit-mini { margin: -9px -8px -9px 0; }
+.row .meta.where { color: var(--label); }
+.done .meta.where { color: var(--label2); }
+.row .meta.notes { white-space: pre-line; }
+.hint.shop-empty { margin: -2px 4px 4px; }
+.shop-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .field textarea.oneline { min-height: 0; resize: none; overflow: hidden; line-height: 1.35; text-align: left; }
 .add-bar { flex-wrap: wrap; justify-content: flex-end; }
 .add-bar textarea.oneline { flex: 1 1 100%; }

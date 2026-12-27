@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 124;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 125;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -1213,7 +1213,7 @@ function parkedHere(tripId) {
 
 // ---------------------------------------------------------------- checklists: To-do, Packing, Shopping
 function checkRow(t, list, x, meta = '', extra = '') {
-  return `<div class="row ${x.done ? 'done' : ''}" data-act="toggle" data-list="${list}" data-id="${t.id}" data-item="${x.id}" role="checkbox" aria-checked="${!!x.done}" tabindex="0">
+  return `<div class="row checkrow ${x.done ? 'done' : ''}" data-act="toggle" data-list="${list}" data-id="${t.id}" data-item="${x.id}" role="checkbox" aria-checked="${!!x.done}" tabindex="0">
     <span class="check">${x.done ? '✓' : ''}</span><div class="grow"><div class="title">${esc(x.text)}</div>${meta}</div>${extra}
     <button class="edit-mini" data-act="edit-${list}" data-id="${t.id}" data-item="${x.id}" aria-label="Edit">⋯</button></div>`;
 }
@@ -1283,8 +1283,8 @@ VIEWS.shopping = (t) => {
   const p = shopList(t);
   const people = Object.fromEntries(tripMembers(t.id).map((m) => [m.user_id, memberName(m)]));
   const meta = (x, underPerson) => {
-    const bits = [x.priv && '🔒 Only you can see this', !underPerson && x.forWhom && `for ${whoName(t.id, x.forWhom)}`, x.where && `at ${x.where}`, x.price && `≈ ${fmtMoney(+x.price, x.currency || settings.home)}`, x.buyer && `${people[x.buyer] || 'someone'} buys`, x.due && !x.done && `by ${fmtDay(x.due)}`, x.addedBy && x.addedBy !== Sync.state.userId && people[x.addedBy] && `added by ${people[x.addedBy]}`].filter(Boolean);
-    return `${bits.length ? `<div class="meta">${esc(bits.join(' · '))}</div>` : ''}${x.notes ? `<div class="meta">${linkify(x.notes)}</div>` : ''}${x.done && !x.expenseId && !x.priv ? `<button class="copy-btn" style="margin-top:6px" data-act="shop-expense" data-id="${t.id}" data-item="${x.id}">Log as expense</button>` : x.expenseId ? '<div class="meta">✓ in Expenses</div>' : ''}`;
+    const bits = [x.priv && '🔒 Only you can see this', !underPerson && x.forWhom && `for ${whoName(t.id, x.forWhom)}`, x.price && `≈ ${fmtMoney(+x.price, x.currency || settings.home)}`, x.buyer && `${people[x.buyer] || 'someone'} buys`, x.due && !x.done && `by ${fmtDay(x.due)}`, x.addedBy && x.addedBy !== Sync.state.userId && people[x.addedBy] && `added by ${people[x.addedBy]}`].filter(Boolean);
+    return `${bits.length ? `<div class="meta">${esc(bits.join(' · '))}</div>` : ''}${x.where ? `<div class="meta where">${esc(`at ${x.where}`)}</div>` : ''}${x.notes ? `<div class="meta notes">${linkify(x.notes)}</div>` : ''}${x.expenseId ? '<div class="meta">✓ in Expenses</div>' : ''}${x.done ? `<div class="shop-acts">${!x.expenseId && !x.priv ? `<button class="copy-btn" data-act="shop-expense" data-id="${t.id}" data-item="${x.id}">Log as expense</button>` : ''}${removeDone(t, 'shopping', x)}</div>` : ''}`;
   };
   return `${progress(p, 'bought')}
     ${(() => {
@@ -1294,7 +1294,7 @@ VIEWS.shopping = (t) => {
         const rows = p.filter((x) => key(x) === k), name = k.slice(2), person = k[0] === 'p';
         if (!rows.length && !person) return '';
         return `<div class="shop-head"><span class="sub">${person ? `For ${esc(name)}` : esc(name || 'Other')}</span>${canEditTrip(t.id) ? `<button class="copy-btn" data-act="new-shopping" data-id="${t.id}" data-who="${person ? esc(name) : ''}" data-cat="${person ? '' : esc(name)}">+ Add</button>` : ''}</div>
-          ${rows.length ? `<div class="group">${rows.map((x) => checkRow(t, 'shopping', x, meta(x, person), removeDone(t, 'shopping', x))).join('')}</div>` : ''}`;
+          ${rows.length ? `<div class="group">${rows.map((x) => checkRow(t, 'shopping', x, meta(x, person))).join('')}</div>` : person && !p.some((x) => shopWhom(t.id, x) === name) ? '<p class="hint shop-empty">Nothing on it yet</p>' : ''}`;
       }).join('');
     })()}
     ${removeAllDone(t, 'shopping', 'bought')}
