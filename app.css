@@ -278,7 +278,7 @@ ol.steps li { margin: 3px 0; }
 .tile:active { background: var(--fill); }
 .tile .ti-i { font-size: 24px; }
 .tile .ti-n { font-size: 13px; color: var(--label2); align-self: start; font-variant-numeric: tabular-nums; }
-.tile .ti-l { grid-column: 1 / -1; align-self: end; font-weight: 600; font-size: 14px; line-height: 1.2; }
+.tile .ti-l { grid-column: 1 / -1; align-self: end; font-weight: 600; font-size: 14px; line-height: 1.2; min-width: 0; hyphens: auto; -webkit-hyphens: auto; overflow-wrap: break-word; }   /* one long word (Transportation) breaks with a hyphen instead of running past the tile */
 
 /* ---------- notes ---------- */
 .note-card { margin-bottom: 12px; }
@@ -318,6 +318,12 @@ ol.steps li { margin: 3px 0; }
 /* ---------- itinerary ---------- */
 .day-card { scroll-margin-top: 10px; }
 .day-card .row .time { width: 46px; }
+/* Untimed plans carry ↑ ↓ to reorder: stacked in one narrow column so the text keeps its width on a phone */
+.day-card .row { align-items: flex-start; }
+.day-card .row .time { padding-top: 1px; }
+.day-card .row .mv { display: flex; flex-direction: column; flex: none; margin: -10px 0; }
+.day-card .row .edit-mini { min-width: 36px; margin-top: -9px; margin-bottom: -9px; }
+.day-card .row .mv .edit-mini { margin: 0; }
 
 /* ---------- calendar ---------- */
 .legend { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--label2); margin-right: 6px; }
@@ -345,13 +351,13 @@ ol.steps li { margin: 3px 0; }
 
 /* ---------- v4: grouped tiles, collapsing ---------- */
 .tgroup { margin-bottom: 14px; }
-.tg-head { display: flex; justify-content: space-between; align-items: center; width: 100%; background: none; border: 0; padding: 10px 4px 8px; font: inherit; font-size: 20px; font-weight: 700; color: var(--label); cursor: pointer; text-align: left; }
+.tg-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; background: none; border: 0; padding: 10px 4px 8px; font: inherit; font-size: 20px; font-weight: 700; color: var(--label); cursor: pointer; text-align: left; }
 .tg-chev { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 44px; height: 40px; padding: 0 14px; border-radius: 20px; background: var(--fill); color: var(--label); font-size: 17px; font-weight: 600; }
 .tg-chev .ar { font-size: 24px; line-height: 1; }
 .tg-chev.show { background: var(--blue, #0A84FF); color: #fff; height: 34px; font-size: 15px; }
 .tg-head[aria-expanded="false"] .tg-chev { background: var(--blue, #0A84FF); color: #fff; }
 .tile-wrap { position: relative; }
-.tile-wrap .tile { height: 100%; grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; gap: 2px; }
+.tile-wrap .tile { height: 100%; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: 2px; }
 .tile .ti-l { grid-column: auto; align-self: start; margin-top: 4px; }
 .tile .ti-s { font-size: 12px; color: var(--label2); line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-variant-numeric: tabular-nums; }
 .ti-x { position: absolute; top: 2px; right: 2px; width: 34px; height: 34px; border-radius: 17px; border: 0; background: radial-gradient(circle, var(--fill) 14px, transparent 15px); color: var(--label); font-size: 24px; font-weight: 700; line-height: 1; cursor: pointer; }
@@ -499,6 +505,8 @@ a.pass-chip b { color: var(--blue); margin-left: 2px; }
 .row .meta.where { color: var(--label); }
 .done .meta.where { color: var(--label2); }
 .row .meta.notes { white-space: pre-line; }
+/* Bookings and plans: the icon stays level with the name on long entries */
+.row.entry { align-items: flex-start; }
 .hint.shop-empty { margin: -2px 4px 4px; }
 .shop-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .field textarea.oneline { min-height: 0; resize: none; overflow: hidden; line-height: 1.35; text-align: left; }

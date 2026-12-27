@@ -427,8 +427,12 @@ const Places = (() => {
     return `<div class="row" data-act="open-entry" data-id="${t.id}" data-sec="${e.sec}" data-item="${e.x.id}" role="button" tabindex="0" style="border-left:4px solid ${SEC_COLOR[e.sec]}">
       <span class="time">${esc(e.time || '')}</span><div class="grow"><div class="title ${struck(e)}">${e.icon} ${esc(e.label)}</div>${e.sec === 'todo' ? '' : whoTag(t, e.x)}${tripTimes(e)}
       <div class="meta">${esc(e.sec === 'itinerary' ? 'Plan' : e.sec === 'todo' ? 'To-do' : SEC[e.sec].label)}${e.x.conf ? ' · ' + esc(e.x.conf) : ''}</div>${addressLine(e)}</div>
-      ${!e.time && n > 1 ? `<button class="edit-mini" data-act="day-move" data-id="${t.id}" data-day="${iso}" data-key="${esc(e.key)}" data-dir="-1" aria-label="Move up" ${idx === 0 ? 'disabled' : ''}>↑</button><button class="edit-mini" data-act="day-move" data-id="${t.id}" data-day="${iso}" data-key="${esc(e.key)}" data-dir="1" aria-label="Move down" ${idx === n - 1 ? 'disabled' : ''}>↓</button>` : ''}
-      ${canMove ? `<button class="edit-mini" data-act="day-change" data-id="${t.id}" data-sec="${e.sec}" data-item="${e.x.id}" aria-label="Move to another day">⋯</button>` : ''}</div>`;
+      ${(() => {
+        const dots = canMove ? `<button class="edit-mini" data-act="day-change" data-id="${t.id}" data-sec="${e.sec}" data-item="${e.x.id}" aria-label="Move to another day">⋯</button>` : '';
+        if (e.time || n < 2) return dots;
+        const mv = (dir, label, glyph, off) => `<button class="edit-mini" data-act="day-move" data-id="${t.id}" data-day="${iso}" data-key="${esc(e.key)}" data-dir="${dir}" aria-label="${label}" ${off ? 'disabled' : ''}>${glyph}</button>`;
+        return `<span class="mv">${dots}${mv(-1, 'Move up', '↑', idx === 0)}${mv(1, 'Move down', '↓', idx === n - 1)}</span>`;   // one narrow column, so the text keeps its width on a phone
+      })()}</div>`;
   }
   function directions(stops) {
     if (!stops.length) return '';

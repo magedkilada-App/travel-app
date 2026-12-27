@@ -3,7 +3,7 @@
    settings, sharing. Section modules (sec-*.js) add views and actions; main.js boots. */
 'use strict';
 const APP_VERSION = '4.0.0';
-const BUILD = 125;   // = VERSION in sw.js (test/sync-sim.js checks they match)
+const BUILD = 126;   // = VERSION in sw.js (test/sync-sim.js checks they match)
 const VIEWS = {};    // section key → (trip) => html
 const AFTER = {};    // section key → (trip, sameView) => void, after render
 const ACTIONS = {};  // data-act → (el, event) => void
@@ -716,7 +716,7 @@ function itemCard(t, sec, x) {
   const extra = [x.car && `🚘 ${x.car}`, x.insurance && `🛡 ${x.insurance}`, x.fuel && `⛽ ${x.fuel}`, x.mileage && `🛣 ${x.mileage}`, x.spot && `🅿️ ${x.spot}`, x.gate && `Gate ${x.gate}`].filter(Boolean);
   const paid = x.paidUntil ? paidLeft(x.paidUntil) : '';
   const nav = sec === 'car' && x.loc ? `<a href="${Places.mapsURL(x.loc, x.title || 'Car', true)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">🧭 Navigate ${x.type === 'parking' ? 'back to the car' : 'to pick-up'}</a>` : '';
-  return `<div class="row" data-act="edit-item" data-id="${t.id}" data-sec="${sec}" data-item="${x.id}" role="button" tabindex="0">
+  return `<div class="row entry" data-act="edit-item" data-id="${t.id}" data-sec="${sec}" data-item="${x.id}" role="button" tabindex="0">
     <span class="lead">${icon}</span><div class="grow">
     <div class="title"><b>${esc(x.title || rt || typeInfo(sec, x.type)[2])}</b></div>
     ${whoTag(t, x)}
@@ -725,7 +725,7 @@ function itemCard(t, sec, x) {
     ${x.place ? `<div class="meta">${sec === 'transport' ? '📍 ' + linkify(x.place) : Places.placeLink(sec, x.title, x.place) + (x.dropPlace ? ' → ' + Places.placeLink(sec, '', x.dropPlace) : '')}</div>` : ''}
     ${extra.length ? `<div class="meta">${esc(extra.join(' · '))}</div>` : ''}
     ${paid ? `<div class="meta" style="color:${/expired/.test(paid) ? 'var(--red)' : 'var(--orange)'}">⏱ ${esc(paid)}</div>` : ''}
-    ${x.details ? `<div class="meta">${linkify(x.details)}</div>` : ''}
+    ${x.details ? `<div class="meta notes">${linkify(x.details)}</div>` : ''}
     ${x.conf ? `<div class="conf"><code>${esc(x.conf)}</code><button class="copy-btn" data-act="copy" data-text="${esc(x.conf)}">Copy</button></div>` : ''}
     ${x.phone ? `<div class="meta"><a href="tel:${esc(x.phone.replace(/[^\d+]/g, ''))}" onclick="event.stopPropagation()">📞 ${esc(x.phone)}</a></div>` : ''}
     ${x.link ? `<div class="meta"><a href="${esc(x.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${/(^|\.)alltrails\.com$/i.test((() => { try { return new URL(x.link).hostname; } catch { return ''; } })()) ? '🥾 Open in AllTrails ↗' : 'Open link ↗'}</a></div>` : ''}
